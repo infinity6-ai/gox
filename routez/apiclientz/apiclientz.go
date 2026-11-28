@@ -2,6 +2,7 @@ package apiclientz
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/errorz"
 	"github.com/infinity6-ai/gox/commonz/jsonz"
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
+	"github.com/infinity6-ai/gox/httpz/httpz"
 	"github.com/infinity6-ai/gox/httpz/httpzclient"
 	"github.com/infinity6-ai/gox/httpz/httpzrequest"
 	"github.com/infinity6-ai/gox/routez/apiz"
@@ -41,6 +43,22 @@ func Do(ctx context.Context, client *httpzclient.Client, reqResp apiz.Api) (int,
 		return 0, fmt.Errorf("%w: error calling server", err)
 	}
 	defer nResp.Body.Close()
+
+	if nResp.Headers.Get(httpz.HeaderError) == "true" {
+		var data errorz.Data
+		if _, err := jsonz.ParseReader(nResp.Body, &data); err != nil {
+			return nResp.StatusCode, fmt.Errorf("%w: error parsing error response", err)
+		}
+		cause := data.Cause
+		if cause == "" {
+			cause = data.Name
+		}
+		if cause == "" {
+			cause = "server error"
+		}
+		return nResp.StatusCode, errorz.Detail(data.Code, data.Name, data.Payload, data.Business, errors.New(cause))
+	}
+
 	err = writeResponse(nResp, reqResp)
 	return nResp.StatusCode, err
 }
