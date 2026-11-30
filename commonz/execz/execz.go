@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/infinity6-ai/gox/commonz/logz"
@@ -112,7 +111,7 @@ func New(ctx context.Context, opts Options) *Process {
 		waitChan: make(chan struct{}),
 		killChan: make(chan struct{}),
 	}
-	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setupProcessGroup(p.cmd)
 
 	if len(opts.Envs) > 0 {
 		env := os.Environ()
@@ -355,7 +354,7 @@ func (p *Process) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			p.mu.Lock()
 			if p.cmd.Process != nil && p.state == stateStarted {
-				_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+				killProcessGroup(p.cmd.Process.Pid, p.cmd)
 			}
 			p.mu.Unlock()
 		case <-p.waitChan:
@@ -464,9 +463,7 @@ func (p *Process) Kill(ctx context.Context, graceTimeout time.Duration) error {
 	p.mu.Unlock()
 
 	logger.Info(ctx, "sending SIGTERM", map[string]any{"pid": pid})
-	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
-		_ = p.cmd.Process.Signal(syscall.SIGTERM)
-	}
+	terminateProcessGroup(pid, p.cmd)
 
 	if graceTimeout > 0 {
 		var cancel context.CancelFunc
@@ -491,9 +488,7 @@ func (p *Process) Kill(ctx context.Context, graceTimeout time.Duration) error {
 	case <-ctx.Done():
 		logger.Info(ctx, "grace period expired or context cancelled, killing", map[string]any{"pid": pid})
 		p.closeKillOnce.Do(func() { close(p.killChan) })
-		if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
-			_ = p.cmd.Process.Kill()
-		}
+		killProcessGroup(pid, p.cmd)
 		if p.stdoutPipe != nil {
 			_ = p.stdoutPipe.Close()
 		}
