@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"syscall"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/blobz"
 	"github.com/infinity6-ai/gox/commonz/errorz"
@@ -21,17 +20,21 @@ import (
 // path or a file descriptor specified with the `@` prefix (e.g., `@1` for stdout).
 // It panics if any error occurs.
 func Write(dest string, payload []byte) {
-	fd := -1
 	if strings.HasPrefix(dest, "@") {
 		fdStr := strings.TrimPrefix(dest, "@")
-		fd = strconvz.MustParseNumber[int](fdStr)
-	} else {
-		file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+		fd := strconvz.MustParseNumber[uintptr](fdStr)
+		file := os.NewFile(fd, fmt.Sprintf("fd_%d", fd))
+		if fd > 2 {
+			defer file.Close()
+		}
+		_, err := file.Write(payload)
 		errorz.Check(err)
-		defer file.Close()
-		fd = int(file.Fd())
+		return
 	}
-	_, err := syscall.Write(fd, payload)
+	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0644)
+	errorz.Check(err)
+	defer file.Close()
+	_, err = file.Write(payload)
 	errorz.Check(err)
 }
 
