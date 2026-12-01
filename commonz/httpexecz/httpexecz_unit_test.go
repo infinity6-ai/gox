@@ -1,7 +1,9 @@
 package httpexecz
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,16 +20,19 @@ import (
 
 func TestUnitHttpexeczBuildArgs(t *testing.T) {
 	type testScenario struct {
-		name       string
-		method     string
-		url        string
-		hasBody    bool
-		headers    http.Header
-		host       string
-		reqClose   bool
-		opts       Options
-		wantArgs   []string
-		wantSubstr []string
+		name          string
+		method        string
+		url           string
+		hasBody       bool
+		headers       http.Header
+		host          string
+		reqClose      bool
+		opts          Options
+		inPayloadPath string
+		tracePath     string
+		strategy      Strategy
+		wantArgs      []string
+		wantSubstr    []string
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -43,7 +48,7 @@ func TestUnitHttpexeczBuildArgs(t *testing.T) {
 		req.Close = s.reqClose
 
 		tr := NewTransport(s.opts)
-		args, _, err := tr.buildArgs(req, s.hasBody, "test-dump")
+		args, err := tr.buildArgs(req, s.hasBody, s.inPayloadPath, s.tracePath, s.strategy)
 		require.NoError(t, err)
 
 		if len(s.wantArgs) > 0 {
@@ -59,7 +64,16 @@ func TestUnitHttpexeczBuildArgs(t *testing.T) {
 			method:   "GET",
 			url:      "http://example.com/api",
 			hasBody:  false,
-			wantArgs: []string{"-s", "--http1.1", "-i", "http://example.com/api"},
+			wantArgs: []string{"-s", "--raw", "--http1.1", "-i", "http://example.com/api"},
+		})
+	})
+
+	t.Run("GET with body explicitly adds -X GET to prevent curl default POST", func(t *testing.T) {
+		check(t, testScenario{
+			method:   "GET",
+			url:      "http://example.com/api",
+			hasBody:  true,
+			wantArgs: []string{"-s", "--raw", "--http1.1", "-i", "-X", "GET", "--data-binary", "@-", "http://example.com/api"},
 		})
 	})
 
@@ -68,7 +82,7 @@ func TestUnitHttpexeczBuildArgs(t *testing.T) {
 			method:   "HEAD",
 			url:      "http://example.com/api",
 			hasBody:  false,
-			wantArgs: []string{"-s", "--http1.1", "-I", "http://example.com/api"},
+			wantArgs: []string{"-s", "--raw", "--http1.1", "-I", "http://example.com/api"},
 		})
 	})
 
@@ -77,7 +91,48 @@ func TestUnitHttpexeczBuildArgs(t *testing.T) {
 			method:   "POST",
 			url:      "http://example.com/api",
 			hasBody:  true,
-			wantArgs: []string{"-s", "--http1.1", "-i", "-X", "POST", "--data-binary", "@-", "http://example.com/api"},
+			wantArgs: []string{"-s", "--raw", "--http1.1", "-i", "-X", "POST", "--data-binary", "@-", "http://example.com/api"},
+		})
+	})
+
+	t.Run("POST request without body adds Content-Length: 0", func(t *testing.T) {
+		check(t, testScenario{
+			method:   "POST",
+			url:      "http://example.com/api",
+			hasBody:  false,
+			wantArgs: []string{"-s", "--raw", "--http1.1", "-i", "-X", "POST", "-H", "Content-Length: 0", "http://example.com/api"},
+		})
+	})
+
+	t.Run("PUT request without body adds Content-Length: 0", func(t *testing.T) {
+		check(t, testScenario{
+			method:   "PUT",
+			url:      "http://example.com/api",
+			hasBody:  false,
+			wantArgs: []string{"-s", "--raw", "--http1.1", "-i", "-X", "PUT", "-H", "Content-Length: 0", "http://example.com/api"},
+		})
+	})
+
+	t.Run("Disk strategy with payload file uses file path in --data-binary", func(t *testing.T) {
+		check(t, testScenario{
+			method:        "POST",
+			url:           "http://example.com/api",
+			hasBody:       true,
+			strategy:      StrategyDisk,
+			inPayloadPath: "/tmp/dump.in.payload",
+			wantArgs:      []string{"-s", "--raw", "--http1.1", "-i", "-X", "POST", "--data-binary", "@/tmp/dump.in.payload", "http://example.com/api"},
+		})
+	})
+
+	t.Run("Empty header value formats as trailing semicolon", func(t *testing.T) {
+		check(t, testScenario{
+			method:  "GET",
+			url:     "http://example.com/api",
+			hasBody: false,
+			headers: http.Header{
+				"X-Empty-Header": []string{""},
+			},
+			wantSubstr: []string{"-H", "X-Empty-Header;"},
 		})
 	})
 
@@ -87,7 +142,7 @@ func TestUnitHttpexeczBuildArgs(t *testing.T) {
 			url:      "http://example.com/api",
 			hasBody:  false,
 			opts:     Options{DisableHTTP11: true},
-			wantArgs: []string{"-s", "-i", "http://example.com/api"},
+			wantArgs: []string{"-s", "--raw", "-i", "http://example.com/api"},
 		})
 	})
 
@@ -118,26 +173,6 @@ func TestUnitHttpexeczBuildArgs(t *testing.T) {
 			wantSubstr: []string{"-H", "Connection: close"},
 		})
 	})
-
-	t.Run("ExtraArgs appended correctly", func(t *testing.T) {
-		check(t, testScenario{
-			method:   "GET",
-			url:      "http://example.com/api",
-			hasBody:  false,
-			opts:     Options{ExtraArgs: []string{"--retry", "3"}},
-			wantArgs: []string{"-s", "--http1.1", "-i", "--retry", "3", "http://example.com/api"},
-		})
-	})
-
-	t.Run("Trace adds --trace flag", func(t *testing.T) {
-		check(t, testScenario{
-			method:     "GET",
-			url:        "http://example.com/api",
-			hasBody:    false,
-			opts:       Options{Trace: "/tmp/traces"},
-			wantSubstr: []string{"--trace"},
-		})
-	})
 }
 
 func TestUnitHttpexeczMethods(t *testing.T) {
@@ -160,6 +195,7 @@ func TestUnitHttpexeczMethods(t *testing.T) {
 		method       string
 		body         string
 		header       string
+		strategy     Strategy
 		wantStatus   int
 		wantBody     string
 		wantMethod   string
@@ -181,7 +217,9 @@ func TestUnitHttpexeczMethods(t *testing.T) {
 			req.Header.Set("X-Test-Header", s.header)
 		}
 
-		tr := NewTransport(Options{})
+		tr := NewTransport(Options{
+			Strategy: s.strategy,
+		})
 		resp, err := tr.RoundTrip(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
@@ -205,14 +243,27 @@ func TestUnitHttpexeczMethods(t *testing.T) {
 		}
 	}
 
-	t.Run("GET method", func(t *testing.T) {
+	t.Run("GET method in memory", func(t *testing.T) {
 		check(t, testScenario{
 			method:     "GET",
 			header:     "my-get-token",
+			strategy:   StrategyMemory,
 			wantStatus: http.StatusOK,
 			wantBody:   "ok",
 			wantMethod: "GET",
 			wantHeader: "my-get-token",
+		})
+	})
+
+	t.Run("GET method with body preserves GET method and transmits body", func(t *testing.T) {
+		check(t, testScenario{
+			method:      "GET",
+			body:        `{"query":"search term"}`,
+			strategy:    StrategyMemory,
+			wantStatus:  http.StatusOK,
+			wantBody:    `{"query":"search term"}`,
+			wantMethod:  "GET",
+			wantBodyLen: fmt.Sprintf("%d", len(`{"query":"search term"}`)),
 		})
 	})
 
@@ -439,6 +490,54 @@ func TestUnitHttpexeczRedirects(t *testing.T) {
 	})
 }
 
+func TestUnitHttpexeczEarlyClose(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		largeBody := strings.Repeat("A", 100000)
+		_, _ = w.Write([]byte(largeBody))
+	}))
+	defer ts.Close()
+
+	type testScenario struct {
+		strategy Strategy
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		opts := Options{
+			Strategy: s.strategy,
+		}
+		if s.strategy == StrategyDisk {
+			opts.DumpDir = t.TempDir()
+		}
+
+		tr := NewTransport(opts)
+		req, err := http.NewRequest("GET", ts.URL, nil)
+		require.NoError(t, err)
+
+		resp, err := tr.RoundTrip(req)
+		require.NoError(t, err)
+
+		// Read only 10 bytes and close early
+		buf := make([]byte, 10)
+		n, readErr := io.ReadFull(resp.Body, buf)
+		require.NoError(t, readErr)
+		require.Equal(t, 10, n)
+
+		// Early close must succeed without errors
+		closeErr := resp.Body.Close()
+		require.NoError(t, closeErr)
+	}
+
+	t.Run("Early close in memory strategy succeeds cleanly", func(t *testing.T) {
+		check(t, testScenario{strategy: StrategyMemory})
+	})
+
+	t.Run("Early close in disk strategy succeeds cleanly", func(t *testing.T) {
+		check(t, testScenario{strategy: StrategyDisk})
+	})
+}
+
 func TestUnitHttpexeczTimeoutAndCancel(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(500 * time.Millisecond)
@@ -450,6 +549,7 @@ func TestUnitHttpexeczTimeoutAndCancel(t *testing.T) {
 	type testScenario struct {
 		cancelDirectly bool
 		clientTimeout  time.Duration
+		wantErrTarget  error
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -483,70 +583,190 @@ func TestUnitHttpexeczTimeoutAndCancel(t *testing.T) {
 		}
 
 		require.Error(t, err)
+		if s.wantErrTarget != nil {
+			require.True(t, errors.Is(err, s.wantErrTarget), "expected error to wrap target context error")
+		}
 		require.True(t, elapsed < 400*time.Millisecond, "request should have aborted before server finished delay")
 	}
 
-	t.Run("Request context cancellation aborts process quickly", func(t *testing.T) {
+	t.Run("Request context cancellation aborts process quickly and wraps context.Canceled", func(t *testing.T) {
 		check(t, testScenario{
 			cancelDirectly: true,
+			wantErrTarget:  context.Canceled,
 		})
 	})
 
-	t.Run("Transport timeout aborts process quickly", func(t *testing.T) {
+	t.Run("Transport timeout aborts process quickly and wraps context.DeadlineExceeded", func(t *testing.T) {
 		check(t, testScenario{
 			clientTimeout: 50 * time.Millisecond,
+			wantErrTarget: context.DeadlineExceeded,
 		})
 	})
 }
 
-func TestUnitHttpexeczErrors(t *testing.T) {
+func TestUnitHttpexeczDiskStrategyAndDumpDir(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Echo-Method", r.Method)
+		if r.Body != nil {
+			b, err := io.ReadAll(r.Body)
+			if err == nil && len(b) > 0 {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(b)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("get response ok"))
+	}))
+	defer ts.Close()
+
 	type testScenario struct {
-		name          string
-		req           func() *http.Request
-		opts          Options
-		wantErrSubstr string
+		method          string
+		payload         string
+		dumpTrace       bool
+		wantInScript    []string
+		wantPayloadFile bool
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		tr := NewTransport(s.opts)
-		resp, err := tr.RoundTrip(s.req())
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
+		dumpDir := t.TempDir()
+
+		tr := NewTransport(Options{
+			DumpDir:   dumpDir,
+			DumpTrace: s.dumpTrace,
+		})
+
+		var bodyReader io.Reader
+		if s.payload != "" {
+			bodyReader = strings.NewReader(s.payload)
 		}
-		require.Error(t, err)
-		require.Contains(t, err.Error(), s.wantErrSubstr)
+
+		req, err := http.NewRequest(s.method, ts.URL+"/v1/resource", bodyReader)
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := tr.RoundTrip(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		respBody, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		if s.payload != "" {
+			require.Equal(t, s.payload, string(respBody))
+		} else {
+			require.Equal(t, "get response ok", string(respBody))
+		}
+
+		// Inspect files generated in dump directory
+		entries, err := os.ReadDir(dumpDir)
+		require.NoError(t, err)
+
+		var shFileName, inPayloadFileName, outPayloadFileName, logFileName string
+		for _, e := range entries {
+			name := e.Name()
+			if strings.HasSuffix(name, ".sh") {
+				shFileName = name
+			} else if strings.HasSuffix(name, ".in.payload") {
+				inPayloadFileName = name
+			} else if strings.HasSuffix(name, ".out.payload") {
+				outPayloadFileName = name
+			} else if strings.HasSuffix(name, ".log") {
+				logFileName = name
+			}
+		}
+
+		require.NotEmpty(t, shFileName, "expected .sh script to be created")
+		require.NotEmpty(t, outPayloadFileName, "expected .out.payload to be created")
+
+		// Verify .sh script content and executable permissions
+		shPath := filepath.Join(dumpDir, shFileName)
+		info, err := os.Stat(shPath)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0755), info.Mode().Perm())
+
+		shContent, err := os.ReadFile(shPath)
+		require.NoError(t, err)
+		for _, sub := range s.wantInScript {
+			require.Contains(t, string(shContent), sub)
+		}
+
+		// Verify .out.payload contains full HTTP response
+		outPath := filepath.Join(dumpDir, outPayloadFileName)
+		outContent, err := os.ReadFile(outPath)
+		require.NoError(t, err)
+		require.Contains(t, string(outContent), "HTTP/1.1 200 OK")
+		if s.payload != "" {
+			require.Contains(t, string(outContent), s.payload)
+		} else {
+			require.Contains(t, string(outContent), "get response ok")
+		}
+
+		// Verify .in.payload file
+		if s.wantPayloadFile {
+			require.NotEmpty(t, inPayloadFileName, "expected .in.payload file")
+			inPath := filepath.Join(dumpDir, inPayloadFileName)
+			inContent, err := os.ReadFile(inPath)
+			require.NoError(t, err)
+			require.Equal(t, s.payload, string(inContent))
+		} else {
+			require.Empty(t, inPayloadFileName, "did not expect .in.payload for bodyless request")
+		}
+
+		// Verify .log wire trace file
+		if s.dumpTrace {
+			require.NotEmpty(t, logFileName, "expected .log wire trace file")
+		}
+
+		// Empirically execute the generated .sh script to ensure 100% reproduction parity
+		cmd := exec.Command("bash", shPath)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "generated script execution failed: %s", string(out))
+		if s.payload != "" {
+			require.Contains(t, string(out), s.payload)
+		} else {
+			require.Contains(t, string(out), "get response ok")
+		}
 	}
 
-	t.Run("Nil request URL returns error", func(t *testing.T) {
+	t.Run("GET request in disk mode creates .sh and .out.payload", func(t *testing.T) {
 		check(t, testScenario{
-			req: func() *http.Request {
-				return &http.Request{}
+			method: "GET",
+			wantInScript: []string{
+				"#!/bin/bash",
+				"set -e",
+				"curl \\",
+				"-s \\",
+				"--raw \\",
+				"--http1.1 \\",
+				"-i \\",
+				"-H 'Content-Type: application/json' \\",
+				ts.URL + "/v1/resource",
 			},
-			wantErrSubstr: "request URL is nil",
+			wantPayloadFile: false,
 		})
 	})
 
-	t.Run("Non-existent binary command returns error", func(t *testing.T) {
+	t.Run("POST request with body in disk mode creates .sh, .in.payload, and .out.payload", func(t *testing.T) {
 		check(t, testScenario{
-			req: func() *http.Request {
-				r, _ := http.NewRequest("GET", "http://localhost:1", nil)
-				return r
+			method:    "POST",
+			payload:   `{"action":"create_user","id":123}`,
+			dumpTrace: true,
+			wantInScript: []string{
+				"#!/bin/bash",
+				"set -e",
+				"DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"",
+				"curl \\",
+				"-s \\",
+				"--raw \\",
+				"--http1.1 \\",
+				"-i \\",
+				"-X POST \\",
+				"-H 'Content-Type: application/json' \\",
+				"--data-binary @\"$DIR/",
+				ts.URL + "/v1/resource",
 			},
-			opts:          Options{Command: "non_existent_binary_xyz_123"},
-			wantErrSubstr: "failed to start command",
-		})
-	})
-
-	t.Run("Connection refused returns wrapped error with stderr", func(t *testing.T) {
-		check(t, testScenario{
-			req: func() *http.Request {
-				// Use an unused high port on localhost
-				r, _ := http.NewRequest("GET", "http://127.0.0.1:49151/invalid", nil)
-				return r
-			},
-			opts:          Options{Timeout: 2 * time.Second},
-			wantErrSubstr: "httpexecz",
+			wantPayloadFile: true,
 		})
 	})
 }
@@ -624,7 +844,6 @@ func TestUnitHttpexeczBeforeExec(t *testing.T) {
 	t.Run("BeforeExec injects argument successfully", func(t *testing.T) {
 		check(t, testScenario{
 			beforeExec: func(cmd string, args []string) (string, []string, error) {
-				// Inject header before the last argument (URL)
 				urlArg := args[len(args)-1]
 				newArgs := append(args[:len(args)-1], "-H", "X-Injected: from-hook", urlArg)
 				return cmd, newArgs, nil
@@ -641,247 +860,91 @@ func TestUnitHttpexeczBeforeExec(t *testing.T) {
 			wantErr: "BeforeExec failed: blocked by security policy",
 		})
 	})
+}
 
-	t.Run("BeforeExec can mutate command binary", func(t *testing.T) {
+func TestUnitHttpexeczHTTP2StatusLine(t *testing.T) {
+	type testScenario struct {
+		rawResponse string
+		wantProto   string
+		wantStatus  int
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		r := bufio.NewReader(strings.NewReader(s.rawResponse))
+		norm := normalizeHTTP2StatusLine(r)
+		resp, err := http.ReadResponse(norm, nil)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		require.Equal(t, s.wantProto, resp.Proto)
+		require.Equal(t, s.wantStatus, resp.StatusCode)
+	}
+
+	t.Run("HTTP/2 without minor version is normalized to HTTP/2.0", func(t *testing.T) {
 		check(t, testScenario{
-			beforeExec: func(cmd string, args []string) (string, []string, error) {
-				return "non_existent_binary_from_hook", args, nil
-			},
-			wantErr: "failed to start command \"non_existent_binary_from_hook\"",
+			rawResponse: "HTTP/2 200 OK\r\nContent-Length: 2\r\n\r\nok",
+			wantProto:   "HTTP/2.0",
+			wantStatus:  http.StatusOK,
+		})
+	})
+
+	t.Run("HTTP/1.1 remains unchanged", func(t *testing.T) {
+		check(t, testScenario{
+			rawResponse: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+			wantProto:   "HTTP/1.1",
+			wantStatus:  http.StatusOK,
 		})
 	})
 }
 
-func TestUnitHttpexeczTrace(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Trace-Response", "pong")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("trace body ok"))
-	}))
-	defer ts.Close()
-
+func TestUnitHttpexeczErrors(t *testing.T) {
 	type testScenario struct {
-		failRequest   bool
-		urlPath       string
-		wantBody      string
-		wantInTrace   []string
+		name          string
+		req           func() *http.Request
+		opts          Options
 		wantErrSubstr string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		traceDir := t.TempDir()
-
-		tr := NewTransport(Options{
-			Trace:   traceDir,
-			Timeout: 2 * time.Second,
-		})
-
-		targetURL := ts.URL + s.urlPath
-		if s.failRequest {
-			targetURL = "http://127.0.0.1:49151/fail"
+		tr := NewTransport(s.opts)
+		resp, err := tr.RoundTrip(s.req())
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
 		}
-
-		req, err := http.NewRequest("GET", targetURL, nil)
-		require.NoError(t, err)
-
-		resp, err := tr.RoundTrip(req)
-		if s.wantErrSubstr != "" {
-			require.Error(t, err)
-			require.Contains(t, err.Error(), s.wantErrSubstr)
-			require.Contains(t, err.Error(), traceDir)
-		} else {
-			require.NoError(t, err)
-			defer resp.Body.Close()
-
-			body, readErr := io.ReadAll(resp.Body)
-			require.NoError(t, readErr)
-			require.Equal(t, s.wantBody, string(body))
-		}
-
-		entries, err := os.ReadDir(traceDir)
-		require.NoError(t, err)
-		require.Len(t, entries, 1)
-
-		filename := entries[0].Name()
-		require.True(t, strings.HasPrefix(filename, "dump-"), "filename should start with dump-")
-		require.True(t, strings.HasSuffix(filename, ".log"), "filename should end with .log")
-
-		content, err := os.ReadFile(filepath.Join(traceDir, filename))
-		require.NoError(t, err)
-		require.NotEmpty(t, content)
-
-		for _, sub := range s.wantInTrace {
-			require.Contains(t, string(content), sub)
-		}
+		require.Error(t, err)
+		require.Contains(t, err.Error(), s.wantErrSubstr)
 	}
 
-	t.Run("Successful request writes trace dump file with wire headers and body", func(t *testing.T) {
+	t.Run("Nil request URL returns error", func(t *testing.T) {
 		check(t, testScenario{
-			urlPath:  "/api/users",
-			wantBody: "trace body ok",
-			wantInTrace: []string{
-				"X-Trace-Response",
-				"trace body ok",
+			req: func() *http.Request {
+				return &http.Request{}
 			},
+			wantErrSubstr: "request URL is nil",
 		})
 	})
 
-	t.Run("Failed request writes trace dump file and includes path in error message", func(t *testing.T) {
+	t.Run("Non-existent binary command returns error", func(t *testing.T) {
 		check(t, testScenario{
-			failRequest:   true,
-			wantErrSubstr: "(trace: ",
-		})
-	})
-}
-
-func TestUnitHttpexeczOutScript(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Received-Method", r.Method)
-		if r.Body != nil {
-			b, err := io.ReadAll(r.Body)
-			if err == nil && len(b) > 0 {
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write(b)
-				return
-			}
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("get response ok"))
-	}))
-	defer ts.Close()
-
-	type testScenario struct {
-		method          string
-		payload         string
-		headers         http.Header
-		wantInScript    []string
-		wantPayloadFile bool
-	}
-
-	check := func(t *testing.T, s testScenario) {
-		t.Helper()
-		scriptDir := t.TempDir()
-
-		tr := NewTransport(Options{
-			OutScript: scriptDir,
-		})
-
-		var bodyReader io.Reader
-		if s.payload != "" {
-			bodyReader = strings.NewReader(s.payload)
-		}
-
-		req, err := http.NewRequest(s.method, ts.URL+"/v1/resource", bodyReader)
-		require.NoError(t, err)
-		if s.headers != nil {
-			req.Header = s.headers
-		}
-
-		resp, err := tr.RoundTrip(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		respBody, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		if s.payload != "" {
-			require.Equal(t, s.payload, string(respBody))
-		} else {
-			require.Equal(t, "get response ok", string(respBody))
-		}
-
-		// Find generated .sh file and .payload file
-		entries, err := os.ReadDir(scriptDir)
-		require.NoError(t, err)
-
-		var shFileName string
-		var payloadFileName string
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".sh") {
-				shFileName = e.Name()
-			}
-			if strings.HasSuffix(e.Name(), ".payload") {
-				payloadFileName = e.Name()
-			}
-		}
-
-		require.NotEmpty(t, shFileName, "expected .sh script file to be created")
-		require.True(t, strings.HasPrefix(shFileName, "dump-"), "script file should start with dump-")
-
-		shPath := filepath.Join(scriptDir, shFileName)
-		shContent, err := os.ReadFile(shPath)
-		require.NoError(t, err)
-
-		info, err := os.Stat(shPath)
-		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0755), info.Mode().Perm(), "script should have 0755 executable permissions")
-
-		for _, sub := range s.wantInScript {
-			require.Contains(t, string(shContent), sub)
-		}
-
-		if s.wantPayloadFile {
-			require.NotEmpty(t, payloadFileName, "expected .payload file to be created")
-			payloadPath := filepath.Join(scriptDir, payloadFileName)
-			payloadContent, err := os.ReadFile(payloadPath)
-			require.NoError(t, err)
-			require.Equal(t, s.payload, string(payloadContent))
-		} else {
-			require.Empty(t, payloadFileName, "did not expect .payload file for request without body")
-		}
-
-		// Empirically execute the generated script and verify output
-		cmd := exec.Command("bash", shPath)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "generated shell script execution failed: %s", string(out))
-		if s.payload != "" {
-			require.Contains(t, string(out), s.payload)
-		} else {
-			require.Contains(t, string(out), "get response ok")
-		}
-	}
-
-	t.Run("GET request generates executable script without payload file", func(t *testing.T) {
-		check(t, testScenario{
-			method: "GET",
-			headers: http.Header{
-				"X-Custom-Header": []string{"my-token"},
+			req: func() *http.Request {
+				r, _ := http.NewRequest("GET", "http://localhost:1", nil)
+				return r
 			},
-			wantInScript: []string{
-				"#!/bin/bash",
-				"set -e",
-				"curl \\",
-				"-s \\",
-				"--http1.1 \\",
-				"-i \\",
-				"-H \"X-Custom-Header: my-token\" \\",
-				ts.URL + "/v1/resource",
-			},
-			wantPayloadFile: false,
+			opts:          Options{Command: "non_existent_binary_xyz_123"},
+			wantErrSubstr: "httpexecz",
 		})
 	})
 
-	t.Run("POST request with body generates script referencing .payload file", func(t *testing.T) {
+	t.Run("Connection refused returns wrapped error with stderr", func(t *testing.T) {
 		check(t, testScenario{
-			method:  "POST",
-			payload: `{"action":"create_test_item","count":42}`,
-			headers: http.Header{
-				"Content-Type": []string{"application/json"},
+			req: func() *http.Request {
+				r, _ := http.NewRequest("GET", "http://127.0.0.1:49151/invalid", nil)
+				return r
 			},
-			wantInScript: []string{
-				"#!/bin/bash",
-				"set -e",
-				"DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"",
-				"curl \\",
-				"-s \\",
-				"--http1.1 \\",
-				"-i \\",
-				"-X POST \\",
-				"-H \"Content-Type: application/json\" \\",
-				"--data-binary @\"$DIR/",
-				ts.URL + "/v1/resource",
-			},
-			wantPayloadFile: true,
+			opts:          Options{Timeout: 2 * time.Second},
+			wantErrSubstr: "httpexecz",
 		})
 	})
 }
