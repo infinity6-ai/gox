@@ -13,7 +13,7 @@ import (
 
 func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.Typedef, *typeastz.Typedefs) {
 	if v == nil {
-		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "any", JsonTyp: "any", GoTyp: "any"}}, nil
+		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "any", JsonTyp: typeastz.JsonTypUnknown, GoTyp: "any"}}, nil
 	}
 
 	val := reflect.ValueOf(v)

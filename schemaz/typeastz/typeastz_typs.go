@@ -15,6 +15,7 @@ const (
 	JsonTypBoolean = "boolean"
 	JsonTypArray   = "array"
 	JsonTypObject  = "object"
+	JsonTypUnknown = "unknown"
 )
 
 var typTime = Typedef{Head: &Tuple{Typ: "string", JsonTyp: JsonTypString, Name: TypTime, Summary: "Missing Summary"}}

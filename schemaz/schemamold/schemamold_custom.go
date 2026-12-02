@@ -2,6 +2,7 @@ package schemamold
 
 import (
 	"reflect"
+	"strings"
 
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
 	"github.com/infinity6-ai/gox/schemaz/typeastz"
@@ -24,6 +25,28 @@ func KindToJsonTyp(k reflect.Kind) string {
 		return typeastz.JsonTypObject
 	default:
 		return ""
+	}
+}
+
+// JsTypeToJsonTyp maps a JS type string or reflect.Kind to a canonical typeastz.JsonTyp.
+func JsTypeToJsonTyp(jsType string, k reflect.Kind) string {
+	switch jsType {
+	case typeastz.TypString, typeastz.TypTime:
+		return typeastz.JsonTypString
+	case typeastz.TypNumber:
+		return typeastz.JsonTypNumber
+	case typeastz.TypBoolean:
+		return typeastz.JsonTypBoolean
+	case typeastz.TypObject, typeastz.TypFileStat:
+		return typeastz.JsonTypObject
+	default:
+		if strings.HasPrefix(jsType, "Array<") || strings.HasSuffix(jsType, "[]") {
+			return typeastz.JsonTypArray
+		}
+		if strings.HasPrefix(jsType, "Record<") {
+			return typeastz.JsonTypObject
+		}
+		return KindToJsonTyp(k)
 	}
 }
 
@@ -72,14 +95,14 @@ func fillSimple(typ string, rv reflect.Value) *typeastz.Typedef {
 	for underlying.IsValid() && (underlying.Kind() == reflect.Pointer || underlying.Kind() == reflect.Interface) {
 		underlying = underlying.Elem()
 	}
-	var jsonTyp string
+	var k reflect.Kind
 	if underlying.IsValid() {
-		jsonTyp = KindToJsonTyp(underlying.Kind())
+		k = underlying.Kind()
 	}
 	return &typeastz.Typedef{
 		Head: &typeastz.Tuple{
 			Typ:     typ,
-			JsonTyp: jsonTyp,
+			JsonTyp: JsTypeToJsonTyp(typ, k),
 			GoTyp:   rv.Type().String(),
 		},
 	}
@@ -93,8 +116,12 @@ func validate(typedef *typeastz.Typedef, typedefs *typeastz.Typedefs, rv reflect
 		underlying = underlying.Elem()
 	}
 
-	if typedef.Head.JsonTyp == "" && underlying.IsValid() {
-		typedef.Head.JsonTyp = KindToJsonTyp(underlying.Kind())
+	if typedef.Head.JsonTyp == "" {
+		var k reflect.Kind
+		if underlying.IsValid() {
+			k = underlying.Kind()
+		}
+		typedef.Head.JsonTyp = JsTypeToJsonTyp(typedef.Head.Typ, k)
 	}
 
 	if typedefs != nil && typedef.Head.JsonTyp != "" {
