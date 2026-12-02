@@ -99,7 +99,7 @@ func (p *Parser) ParseApi(ctx context.Context, api apiz.Api) *Api {
 		td, tdfs := p.schemaParser.ParseSchema(ctx, fieldName, s)
 		checker.Equal("object", td.Head.Typ, "must be object")
 		out.Properties = &typeastz.Tuples{}
-		out.Head = &typeastz.Tuple{Typ: fieldName, Name: suffix}
+		out.Head = &typeastz.Tuple{Typ: fieldName, JsonTyp: typeastz.JsonTypObject, Name: suffix}
 		td.Head.Summary = fmt.Sprintf("%s %s", ret.Spec.CamelId, suffix)
 		ret.Typedefs.ExtractFrom(tdfs)
 		ret.Typedefs.Add(td)
@@ -152,34 +152,34 @@ func buildReqTypedef(apiId string, api *Api) (typeastz.Typedef, bool) {
 	hasReq := hasParams || hasQuery || hasReqHeaders || hasPayload
 
 	reqTypedef := typeastz.Typedef{
-		Head:       &typeastz.Tuple{Typ: "object", Name: apiId + "Req", Summary: apiId + " Request"},
+		Head:       &typeastz.Tuple{Typ: "object", JsonTyp: typeastz.JsonTypObject, Name: apiId + "Req", Summary: apiId + " Request"},
 		Properties: &typeastz.Tuples{},
 	}
 	if hasParams {
-		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Params.Head.Typ, GoTyp: api.Req.Params.Head.GoTyp, Name: "params"})
+		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Params.Head.Typ, JsonTyp: api.Req.Params.Head.JsonTyp, GoTyp: api.Req.Params.Head.GoTyp, Name: "params"})
 	}
 	if hasQuery {
-		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Query.Head.Typ, GoTyp: api.Req.Query.Head.GoTyp, Name: "query"})
+		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Query.Head.Typ, JsonTyp: api.Req.Query.Head.JsonTyp, GoTyp: api.Req.Query.Head.GoTyp, Name: "query"})
 	}
 	if hasReqHeaders {
-		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Headers.Head.Typ, GoTyp: api.Req.Headers.Head.GoTyp, Name: "headers"})
+		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Headers.Head.Typ, JsonTyp: api.Req.Headers.Head.JsonTyp, GoTyp: api.Req.Headers.Head.GoTyp, Name: "headers"})
 	}
 	if hasPayload {
-		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Payload.Head.Typ, GoTyp: api.Req.Payload.Head.GoTyp, Name: "payload"})
+		reqTypedef.Properties.Add(typeastz.Tuple{Typ: api.Req.Payload.Head.Typ, JsonTyp: api.Req.Payload.Head.JsonTyp, GoTyp: api.Req.Payload.Head.GoTyp, Name: "payload"})
 	}
 	return reqTypedef, hasReq
 }
 
 func buildRespTypedef(apiId string, api *Api) typeastz.Typedef {
 	respTypedef := typeastz.Typedef{
-		Head:       &typeastz.Tuple{Typ: "object", Name: apiId + "Resp", Summary: apiId + " Response"},
+		Head:       &typeastz.Tuple{Typ: "object", JsonTyp: typeastz.JsonTypObject, Name: apiId + "Resp", Summary: apiId + " Response"},
 		Properties: &typeastz.Tuples{},
 	}
 	if api.Resp.Headers.Head != nil {
-		respTypedef.Properties.Add(typeastz.Tuple{Typ: api.Resp.Headers.Head.Typ, GoTyp: api.Resp.Headers.Head.GoTyp, Name: "headers"})
+		respTypedef.Properties.Add(typeastz.Tuple{Typ: api.Resp.Headers.Head.Typ, JsonTyp: api.Resp.Headers.Head.JsonTyp, GoTyp: api.Resp.Headers.Head.GoTyp, Name: "headers"})
 	}
 	if api.Resp.Payload.Head != nil {
-		respTypedef.Properties.Add(typeastz.Tuple{Typ: api.Resp.Payload.Head.Typ, GoTyp: api.Resp.Payload.Head.GoTyp, Name: "payload"})
+		respTypedef.Properties.Add(typeastz.Tuple{Typ: api.Resp.Payload.Head.Typ, JsonTyp: api.Resp.Payload.Head.JsonTyp, GoTyp: api.Resp.Payload.Head.GoTyp, Name: "payload"})
 	}
 	return respTypedef
 }

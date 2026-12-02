@@ -11,6 +11,7 @@ import (
 
 type Tuple struct {
 	Typ     string `json:"typ"`
+	JsonTyp string `json:"json_typ,omitempty"`
 	GoTyp   string `json:"go_typ,omitempty"`
 	Name    string `json:"name"`
 	Summary string `json:"summary"`

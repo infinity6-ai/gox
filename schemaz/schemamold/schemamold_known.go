@@ -26,9 +26,23 @@ func New() *Parser {
 // Supports fluent chaining: p.AddKnownType(...).AddKnownType(...)
 func (p *Parser) AddKnownType(sample any, jsType string) *Parser {
 	t := reflect.TypeOf(sample)
+	var jsonTyp string
+	switch jsType {
+	case typeastz.TypString, typeastz.TypTime:
+		jsonTyp = typeastz.JsonTypString
+	case typeastz.TypNumber:
+		jsonTyp = typeastz.JsonTypNumber
+	case typeastz.TypBoolean:
+		jsonTyp = typeastz.JsonTypBoolean
+	case typeastz.TypObject, typeastz.TypFileStat:
+		jsonTyp = typeastz.JsonTypObject
+	default:
+		jsonTyp = KindToJsonTyp(t.Kind())
+	}
 	p.known[t] = &typeastz.Tuple{
-		Typ:   jsType,
-		GoTyp: t.String(),
+		Typ:     jsType,
+		JsonTyp: jsonTyp,
+		GoTyp:   t.String(),
 	}
 	return p
 }
@@ -53,8 +67,9 @@ func (p *Parser) knownTypes(ctx context.Context, baseId string, val reflect.Valu
 	if tuple, ok := p.known[t]; ok {
 		return &typeastz.Typedef{
 			Head: &typeastz.Tuple{
-				Typ:   tuple.Typ,
-				GoTyp: tuple.GoTyp,
+				Typ:     tuple.Typ,
+				JsonTyp: tuple.JsonTyp,
+				GoTyp:   tuple.GoTyp,
 			},
 		}, nil
 	}

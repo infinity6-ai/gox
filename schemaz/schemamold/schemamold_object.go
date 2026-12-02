@@ -12,7 +12,7 @@ import (
 
 func (p *Parser) ParseSchemaObject(ctx context.Context, baseId string, obj map[string]*schemaz.Schema) (*typeastz.Typedef, *typeastz.Typedefs) {
 	ret := typeastz.Typedef{
-		Head:       &typeastz.Tuple{Typ: typeastz.TypObject},
+		Head:       &typeastz.Tuple{Typ: typeastz.TypObject, JsonTyp: typeastz.JsonTypObject},
 		Properties: &typeastz.Tuples{},
 	}
 	tdfs := &typeastz.Typedefs{}
@@ -28,6 +28,7 @@ func (p *Parser) ParseSchemaObject(ctx context.Context, baseId string, obj map[s
 		ret.Properties.Add(typeastz.Tuple{
 			Name:    field,
 			Typ:     typ,
+			JsonTyp: s.Head.JsonTyp,
 			GoTyp:   s.Head.GoTyp,
 			Summary: DescSummary(schema.Desc),
 		})

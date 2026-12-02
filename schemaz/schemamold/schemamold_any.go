@@ -13,7 +13,7 @@ import (
 
 func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.Typedef, *typeastz.Typedefs) {
 	if v == nil {
-		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "any", GoTyp: "any"}}, nil
+		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "any", JsonTyp: "any", GoTyp: "any"}}, nil
 	}
 
 	val := reflect.ValueOf(v)
@@ -33,7 +33,7 @@ func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.
 			b = &typeastz.Typedefs{}
 		}
 		b.Add(a)
-		a = &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "i6JsonEmbedded<" + a.Head.Name + ">", GoTyp: ""}}
+		a = &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "i6JsonEmbedded<" + a.Head.Name + ">", JsonTyp: typeastz.JsonTypString, GoTyp: ""}}
 		return a, b
 	}
 
@@ -57,13 +57,13 @@ func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
-		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: typeastz.TypNumber, GoTyp: t.String()}}, nil
+		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: typeastz.TypNumber, JsonTyp: typeastz.JsonTypNumber, GoTyp: t.String()}}, nil
 
 	case reflect.String:
-		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: typeastz.TypString, GoTyp: t.String()}}, nil
+		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: typeastz.TypString, JsonTyp: typeastz.JsonTypString, GoTyp: t.String()}}, nil
 
 	case reflect.Bool:
-		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: typeastz.TypBoolean, GoTyp: t.String()}}, nil
+		return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: typeastz.TypBoolean, JsonTyp: typeastz.JsonTypBoolean, GoTyp: t.String()}}, nil
 
 	case reflect.Slice, reflect.Array:
 		var allTdfs typeastz.Typedefs
@@ -79,7 +79,7 @@ func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.
 		allTdfs.Add(elemTdf)
 
 		return &typeastz.Typedef{
-			Head: &typeastz.Tuple{Typ: fmt.Sprintf("Array<%s>", elemTdf.Head.Name)},
+			Head: &typeastz.Tuple{Typ: fmt.Sprintf("Array<%s>", elemTdf.Head.Name), JsonTyp: typeastz.JsonTypArray},
 		}, &allTdfs
 
 	case reflect.Map:
@@ -106,7 +106,7 @@ func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.
 		allTdfs.Add(keyTdf, valTdf)
 
 		return &typeastz.Typedef{
-			Head: &typeastz.Tuple{Typ: fmt.Sprintf("Record<%s, %s>", keyTdf.Head.Name, valTdf.Head.Name)},
+			Head: &typeastz.Tuple{Typ: fmt.Sprintf("Record<%s, %s>", keyTdf.Head.Name, valTdf.Head.Name), JsonTyp: typeastz.JsonTypObject},
 		}, &allTdfs
 
 	default:

@@ -115,6 +115,7 @@ func TestUnitParseSchemaCustomType(t *testing.T) {
 	td, tds := parser.ParseSchema(ctx, "testReq", schema)
 	require.NotNil(t, td)
 	require.Equal(t, "SampleCustomEnum", td.Properties.All()[0].Typ)
+	require.Equal(t, typeastz.JsonTypNumber, td.Properties.All()[0].JsonTyp)
 
 	var found bool
 	for _, d := range tds.All() {
@@ -122,7 +123,46 @@ func TestUnitParseSchemaCustomType(t *testing.T) {
 			found = true
 			require.Equal(t, "1 | 2 | 4 | number", d.Head.Typ)
 			require.Equal(t, "sampleCustomEnum", d.Head.GoTyp)
+			require.Equal(t, typeastz.JsonTypNumber, d.Head.JsonTyp)
 		}
 	}
 	require.True(t, found)
+}
+
+func TestUnitParseSchemaJsonTyp(t *testing.T) {
+	ctx := t.Context()
+
+	var strVal string
+	var numVal int64
+	var boolVal bool
+	var sliceVal []string
+	var mapVal map[string]int
+
+	schema := &schemaz.Schema{
+		Object: func(_ bool) map[string]*schemaz.Schema {
+			return map[string]*schemaz.Schema{
+				"str_field":   {Field: func() any { return &strVal }},
+				"num_field":   {Field: func() any { return &numVal }},
+				"bool_field":  {Field: func() any { return &boolVal }},
+				"slice_field": {Field: func() any { return &sliceVal }},
+				"map_field":   {Field: func() any { return &mapVal }},
+			}
+		},
+	}
+
+	parser := schemamold.New()
+	td, _ := parser.ParseSchema(ctx, "sampleReq", schema)
+	require.NotNil(t, td)
+	require.Equal(t, typeastz.JsonTypObject, td.Head.JsonTyp)
+
+	propMap := make(map[string]typeastz.Tuple)
+	for _, p := range td.Properties.All() {
+		propMap[p.Name] = p
+	}
+
+	require.Equal(t, typeastz.JsonTypString, propMap["str_field"].JsonTyp)
+	require.Equal(t, typeastz.JsonTypNumber, propMap["num_field"].JsonTyp)
+	require.Equal(t, typeastz.JsonTypBoolean, propMap["bool_field"].JsonTyp)
+	require.Equal(t, typeastz.JsonTypArray, propMap["slice_field"].JsonTyp)
+	require.Equal(t, typeastz.JsonTypObject, propMap["map_field"].JsonTyp)
 }

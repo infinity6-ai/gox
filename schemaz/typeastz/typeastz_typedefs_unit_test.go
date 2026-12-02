@@ -47,16 +47,30 @@ func TestUnitTuples(t *testing.T) {
 	t.Run("tuples preserves fields through creation and serialization", func(t *testing.T) {
 		check(t, testScenario{
 			tuples: []typeastz.Tuple{
+				{Typ: typeastz.TypString, JsonTyp: typeastz.JsonTypString, Name: "id", Summary: "Identifier"},
+				{Typ: typeastz.TypNumber, JsonTyp: typeastz.JsonTypNumber, Name: "count", Summary: "Counter"},
+			},
+			wantTuples: []typeastz.Tuple{
+				{Typ: typeastz.TypString, JsonTyp: typeastz.JsonTypString, Name: "id", Summary: "Identifier"},
+				{Typ: typeastz.TypNumber, JsonTyp: typeastz.JsonTypNumber, Name: "count", Summary: "Counter"},
+			},
+			wantJSON: `[
+				{"typ":"string","json_typ":"string","name":"id","summary":"Identifier"},
+				{"typ":"number","json_typ":"number","name":"count","summary":"Counter"}
+			]`,
+		})
+	})
+
+	t.Run("tuples without json_typ omits field in json", func(t *testing.T) {
+		check(t, testScenario{
+			tuples: []typeastz.Tuple{
 				{Typ: typeastz.TypString, Name: "id", Summary: "Identifier"},
-				{Typ: typeastz.TypNumber, Name: "count", Summary: "Counter"},
 			},
 			wantTuples: []typeastz.Tuple{
 				{Typ: typeastz.TypString, Name: "id", Summary: "Identifier"},
-				{Typ: typeastz.TypNumber, Name: "count", Summary: "Counter"},
 			},
 			wantJSON: `[
-				{"typ":"string","name":"id","summary":"Identifier"},
-				{"typ":"number","name":"count","summary":"Counter"}
+				{"typ":"string","name":"id","summary":"Identifier"}
 			]`,
 		})
 	})
@@ -142,4 +156,26 @@ func TestUnitTypedefs(t *testing.T) {
 			tds.Add(td2)
 		})
 	})
+}
+
+func TestUnitBasicTypes(t *testing.T) {
+	tds := typeastz.BasicTypes()
+	require.NotNil(t, tds)
+
+	var foundTime, foundFileStat bool
+	for _, td := range tds.All() {
+		if td.Head.Name == typeastz.TypTime {
+			foundTime = true
+			require.Equal(t, typeastz.JsonTypString, td.Head.JsonTyp)
+		}
+		if td.Head.Name == typeastz.TypFileStat {
+			foundFileStat = true
+			require.Equal(t, typeastz.JsonTypObject, td.Head.JsonTyp)
+			for _, p := range td.Properties.All() {
+				require.NotEmpty(t, p.JsonTyp)
+			}
+		}
+	}
+	require.True(t, foundTime)
+	require.True(t, foundFileStat)
 }
