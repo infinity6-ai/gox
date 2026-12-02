@@ -80,13 +80,66 @@ function cmd_force_delete_version() {
   git push --delete origin "$_version" || true
 }
 
+function cmd_release_exists() {
+  local _version="${1:-$(./comp.sh versionz run version)}"
+  [ ! -z "$_version" ]
+  git fetch --tags origin 2>/dev/null || git fetch --tags 2>/dev/null || true
+  git rev-parse -q --verify "refs/tags/$_version" >/dev/null 2>&1 || \
+    git rev-parse -q --verify "refs/tags/$_version^{commit}" >/dev/null 2>&1 || \
+    git tag -l | grep -q "$_version$" || \
+    [ -n "$(git ls-remote --tags origin "refs/tags/$_version" 2>/dev/null)" ]
+}
+
 function cmd_release() {
   if find . -name '*.go' | xargs grep go.code.infinity6.ai; then false gox cannot use private deps; fi
   if find . -name 'go.mod' | xargs grep go.code.infinity6.ai; then false gox cannot use private deps; fi
   [ -z "$(git status -s "$@")" ]
-  [ "x0" == "x$(git rev-list --count @{u}..HEAD)" ]
+  if git rev-parse --verify '@{u}' >/dev/null 2>&1; then
+    [ "x0" == "x$(git rev-list --count '@{u}..HEAD')" ]
+  fi
   local _version="$(./comp.sh versionz run version)"
   [ ! -z "$_version" ]
+  if cmd_release_exists "$_version" >/dev/null; then
+    echo "release already exists: $_version" 1>&2
+    false
+  fi
+
+  local _repo_dir="$(git rev-parse --show-toplevel)"
+  export GOPROXY=direct
+  export GOPRIVATE="github.com/infinity6-ai/*"
+  export GONOSUMDB="github.com/infinity6-ai/*"
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0="url.${_repo_dir}/.git.insteadOf"
+  export GIT_CONFIG_VALUE_0="https://github.com/infinity6-ai/gox"
+
+  GOWORK= cmd_codegen
+  GOWORK=off cmd_comps_run release "$_version"
+  git tag "$_version"
+  git push origin "$_version"
+}
+
+function cmd_release_resume() {
+  local _repo_dir="$(git rev-parse --show-toplevel)"
+  export GOPROXY=direct
+  export GOPRIVATE="github.com/infinity6-ai/*"
+  export GONOSUMDB="github.com/infinity6-ai/*"
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0="url.${_repo_dir}/.git.insteadOf"
+  export GIT_CONFIG_VALUE_0="https://github.com/infinity6-ai/gox"
+
+  GOWORK= cmd_codegen
+  if find . -name '*.go' | xargs grep go.code.infinity6.ai; then false gox cannot use private deps; fi
+  if find . -name 'go.mod' | xargs grep go.code.infinity6.ai; then false gox cannot use private deps; fi
+  [ -z "$(git status -s "$@")" ]
+  if git rev-parse --verify '@{u}' >/dev/null 2>&1; then
+    [ "x0" == "x$(git rev-list --count '@{u}..HEAD')" ]
+  fi
+  local _version="$(./comp.sh versionz run version)"
+  [ ! -z "$_version" ]
+  if cmd_release_exists "^$_version$" >/dev/null; then
+    echo "release already exists: $_version" 1>&2
+    false
+  fi
   GOWORK=off cmd_comps_run release "$_version"
   git tag "$_version"
   git push origin "$_version"
