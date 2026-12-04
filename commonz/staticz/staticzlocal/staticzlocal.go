@@ -46,7 +46,12 @@ func LookupCurrentDir(name any) (*pathz.Path, error) {
 		}
 		strContent := strings.TrimSpace(content.String())
 		if strContent != fmt.Sprintf("%s", name) {
-			return nil, fmt.Errorf("wrong name, expected: %s, but was: %s", name, strContent)
+			ncurrent := filepath.Dir(current)
+			if ncurrent == "" || ncurrent == current {
+				return nil, fmt.Errorf("%w: not found %s", ErrNotFound, original)
+			}
+			current = ncurrent
+			continue
 		}
 		ret, err := pathz.Parse(filepath.Join(current, "stzfiles"))
 		return ret, err

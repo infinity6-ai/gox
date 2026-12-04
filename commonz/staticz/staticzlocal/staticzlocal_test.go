@@ -75,4 +75,10 @@ func TestUnitWalkAndLookup(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, entry)
 	})
+
+	t.Run("Lookup different pack name returns nil without error", func(t *testing.T) {
+		entry, err := staticzlocal.Lookup(ctx, "unrelated_pack_name", pathz.MustParse("some/file.txt"))
+		require.NoError(t, err)
+		require.Nil(t, entry)
+	})
 }
