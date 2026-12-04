@@ -66,10 +66,10 @@ github.com/googleapis/gax-go/v2 v2.24.1 h1:AtqTN21IXMMWo99LiEVAiBfNNQmO40d8xUfZI
 github.com/googleapis/gax-go/v2 v2.24.1/go.mod h1:bWeBei0NVwaNZKb2y1HUBS7gLXIF3/Tu3pq7j8D2Tb0=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
-github.com/infinity6-ai/gox/commonz v0.0.89 h1:yunnKzrTmmGAXjlyEtpq18qrFKnOrhAiK25MfumDdbI=
-github.com/infinity6-ai/gox/commonz v0.0.89/go.mod h1:ekVM8wMIZPJJY/Vt5TBe4sD6UZoq62aQvv1q72kFkpw=
-github.com/infinity6-ai/gox/versionz v0.0.89 h1:NdUzUWR6+MRc7F0D3IOjo+2bn5uyrZwIo9YajhGBQus=
-github.com/infinity6-ai/gox/versionz v0.0.89/go.mod h1:/wIO1egpVS5CZ8hdbGDIeItr54luGEOcqcb7TnMUqsY=
+github.com/infinity6-ai/gox/commonz v0.0.90 h1:Atb1BcSmx5M9FS80mGZVMiODNCdl5fcYdxyw5UQfkGY=
+github.com/infinity6-ai/gox/commonz v0.0.90/go.mod h1:7+1BRSGZJ5te8yER4t6cqlL7awMdvu9JJ3KC3/sRXXk=
+github.com/infinity6-ai/gox/versionz v0.0.90 h1:PQFs+NY2A6STcJJgKVryPivRY5IuWGoC5k2k12PzpMo=
+github.com/infinity6-ai/gox/versionz v0.0.90/go.mod h1:/wIO1egpVS5CZ8hdbGDIeItr54luGEOcqcb7TnMUqsY=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
