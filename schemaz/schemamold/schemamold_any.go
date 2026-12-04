@@ -20,6 +20,9 @@ func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.
 
 	for val.Kind() == reflect.Pointer || val.Kind() == reflect.Interface {
 		if val.IsNil() {
+			if val.Kind() == reflect.Interface || val.Type().Elem().Kind() == reflect.Interface {
+				return &typeastz.Typedef{Head: &typeastz.Tuple{Typ: "any", JsonTyp: typeastz.JsonTypUnknown, GoTyp: "any"}}, nil
+			}
 			val = reflect.Zero(val.Type().Elem())
 			break
 		}
