@@ -1,4 +1,4 @@
-package linechannelz
+package linewriterchannelz
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/ioz/linewriterz"
 )
 
-// EventType defines the type of event emitted by LineChannel.
+// EventType defines the type of event emitted by LineWriterChannel.
 type EventType int
 
 const (
@@ -33,7 +33,7 @@ func (e EventType) String() string {
 	}
 }
 
-// Event represents an event emitted to the LineChannel.
+// Event represents an event emitted to the LineWriterChannel.
 type Event[T any] struct {
 	Type   EventType
 	State  T
@@ -41,9 +41,9 @@ type Event[T any] struct {
 	Writer *linewriterz.LineWriter
 }
 
-// LineChannel multiplexes events from multiple LineWriters into a single channel.
+// LineWriterChannel multiplexes events from multiple LineWriters into a single channel.
 // It is safe for concurrent use by multiple goroutines.
-type LineChannel[T any] struct {
+type LineWriterChannel[T any] struct {
 	events chan Event[T]
 	done   chan struct{}
 	closed bool
@@ -51,35 +51,38 @@ type LineChannel[T any] struct {
 	wg     sync.WaitGroup
 }
 
-// New creates a new LineChannel with the specified buffer capacity.
+// LineChannel is an alias for LineWriterChannel.
+type LineChannel[T any] = LineWriterChannel[T]
+
+// New creates a new LineWriterChannel with the specified buffer capacity.
 // If capacity is negative, an unbuffered channel is created.
-func New[T any](capacity int) *LineChannel[T] {
+func New[T any](capacity int) *LineWriterChannel[T] {
 	if capacity < 0 {
 		capacity = 0
 	}
-	return &LineChannel[T]{
+	return &LineWriterChannel[T]{
 		events: make(chan Event[T], capacity),
 		done:   make(chan struct{}),
 	}
 }
 
 // Channel returns the receive-only channel of events.
-func (lc *LineChannel[T]) Channel() <-chan Event[T] {
+func (lc *LineWriterChannel[T]) Channel() <-chan Event[T] {
 	return lc.events
 }
 
-// IsClosed returns true if the LineChannel has been closed.
-func (lc *LineChannel[T]) IsClosed() bool {
+// IsClosed returns true if the LineWriterChannel has been closed.
+func (lc *LineWriterChannel[T]) IsClosed() bool {
 	lc.mu.Lock()
 	defer lc.mu.Unlock()
 	return lc.closed
 }
 
-func (lc *LineChannel[T]) send(event Event[T]) error {
+func (lc *LineWriterChannel[T]) send(event Event[T]) error {
 	lc.mu.Lock()
 	if lc.closed {
 		lc.mu.Unlock()
-		return fmt.Errorf("line channel is closed")
+		return fmt.Errorf("line writer channel is closed")
 	}
 	lc.wg.Add(1)
 	lc.mu.Unlock()
@@ -87,7 +90,7 @@ func (lc *LineChannel[T]) send(event Event[T]) error {
 
 	select {
 	case <-lc.done:
-		return fmt.Errorf("line channel is closed")
+		return fmt.Errorf("line writer channel is closed")
 	case lc.events <- event:
 		return nil
 	}
@@ -96,8 +99,8 @@ func (lc *LineChannel[T]) send(event Event[T]) error {
 // NewWriter creates and registers a new LineWriter for the given state.
 // Emits an EventWriterOpen event to the channel.
 // If max is provided, the first value specifies the maximum line length for the writer.
-// Returns an error if the LineChannel is closed.
-func (lc *LineChannel[T]) NewWriter(state T, max ...int) (*linewriterz.LineWriter, error) {
+// Returns an error if the LineWriterChannel is closed.
+func (lc *LineWriterChannel[T]) NewWriter(state T, max ...int) (*linewriterz.LineWriter, error) {
 	maxVal := 0
 	if len(max) > 0 {
 		maxVal = max[0]
@@ -144,9 +147,9 @@ func (lc *LineChannel[T]) NewWriter(state T, max ...int) (*linewriterz.LineWrite
 	return writer, nil
 }
 
-// Close closes the LineChannel, unblocks any pending sends, and closes the event channel.
+// Close closes the LineWriterChannel, unblocks any pending sends, and closes the event channel.
 // Subsequent calls to Close are no-ops and return nil.
-func (lc *LineChannel[T]) Close() error {
+func (lc *LineWriterChannel[T]) Close() error {
 	lc.mu.Lock()
 	if lc.closed {
 		lc.mu.Unlock()
