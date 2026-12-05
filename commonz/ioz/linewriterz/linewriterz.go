@@ -8,13 +8,13 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/linez"
 	"github.com/infinity6-ai/gox/commonz/errorz"
-	"github.com/infinity6-ai/gox/commonz/validation/checker"
 )
 
 // DefaultMax is the default maximum byte size of a line fragment (64 KB).
 const DefaultMax = 64 * 1024
 
 // LineWriter buffers written data and emits lines or chunks to the OnLine callback.
+// Note: LineWriter is not safe for concurrent use by multiple goroutines.
 type LineWriter struct {
 	// Max is the maximum number of bytes allowed in a single line or line chunk.
 	// If 0, DefaultMax (64 KB) is used.
@@ -25,6 +25,7 @@ type LineWriter struct {
 	// OnClose is optionally invoked when Close() is called, after flushing all remaining data.
 	OnClose func() error
 	buf     bytes.Buffer
+	closed  bool
 }
 
 func (l *LineWriter) max() int {
@@ -38,6 +39,9 @@ func (l *LineWriter) max() int {
 }
 
 func (l *LineWriter) Write(data []byte) (int, error) {
+	if l.closed {
+		return 0, fmt.Errorf("write on closed LineWriter")
+	}
 	if len(data) == 0 {
 		return 0, nil
 	}
@@ -63,12 +67,8 @@ func (l *LineWriter) drain(flush bool) error {
 				contentLen--
 			}
 			if contentLen <= max {
-				lineBuf := make([]byte, idx+1)
-				read, err := l.buf.Read(lineBuf)
-				errorz.Check(err)
-				checker.Equal(idx+1, read, "failed to read full line from buffer")
-
-				err = l.send(string(lineBuf[:contentLen]), false)
+				lineBytes := l.buf.Next(idx + 1)
+				err := l.send(string(lineBytes[:contentLen]), false)
 				if err != nil {
 					return fmt.Errorf("failed to send complete line: %w", err)
 				}
@@ -77,12 +77,8 @@ func (l *LineWriter) drain(flush bool) error {
 		}
 
 		if l.buf.Len() >= max {
-			lineBuf := make([]byte, max)
-			read, err := l.buf.Read(lineBuf)
-			errorz.Check(err)
-			checker.Equal(max, read, "failed to read max chunk from buffer")
-
-			err = l.send(string(lineBuf), true)
+			chunk := l.buf.Next(max)
+			err := l.send(string(chunk), true)
 			if err != nil {
 				return fmt.Errorf("failed to send chunk line: %w", err)
 			}
@@ -90,14 +86,9 @@ func (l *LineWriter) drain(flush bool) error {
 		}
 
 		if flush {
-			n := l.buf.Len()
-			lineBuf := make([]byte, n)
-			read, err := l.buf.Read(lineBuf)
-			errorz.Check(err)
-			checker.Equal(n, read, "failed to read flush chunk from buffer")
-
-			content := strings.TrimSuffix(string(lineBuf), "\r")
-			err = l.send(content, true)
+			lineBytes := l.buf.Next(l.buf.Len())
+			content := strings.TrimSuffix(string(lineBytes), "\r")
+			err := l.send(content, true)
 			if err != nil {
 				return fmt.Errorf("failed to send flushed line: %w", err)
 			}
@@ -122,6 +113,9 @@ func (l *LineWriter) send(content string, incomplete bool) error {
 
 // Flush emits any remaining buffered bytes as an incomplete line.
 func (l *LineWriter) Flush() error {
+	if l.closed {
+		return fmt.Errorf("flush on closed LineWriter")
+	}
 	err := l.drain(true)
 	if err != nil {
 		return fmt.Errorf("failed to flush line buffer: %w", err)
@@ -129,9 +123,15 @@ func (l *LineWriter) Flush() error {
 	return nil
 }
 
-// Close flushes any remaining buffered bytes and invokes OnClose if defined.
+// Close flushes any remaining buffered bytes, invokes OnClose if defined, and marks the writer as closed.
+// Subsequent calls to Close are no-ops and return nil.
 func (l *LineWriter) Close() error {
-	err := l.Flush()
+	if l.closed {
+		return nil
+	}
+	l.closed = true
+
+	err := l.drain(true)
 	if err != nil {
 		return fmt.Errorf("failed to flush line buffer during close: %w", err)
 	}

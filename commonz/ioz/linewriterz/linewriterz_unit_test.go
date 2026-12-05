@@ -11,24 +11,28 @@ import (
 
 func TestUnitLineWriter(t *testing.T) {
 	type testScenario struct {
-		max       int
-		writes    []string
-		flush     bool
-		close     bool
-		want      []linez.Line
-		lineErr   error
-		closeErr  error
-		writeErr  string
-		flushErr  string
-		nilCb     bool
-		withClose bool
-		wantClose bool
+		max          int
+		writes       []string
+		flush        bool
+		close        bool
+		doubleClose  bool
+		writeAfter   string
+		flushAfter   bool
+		want         []linez.Line
+		lineErr      error
+		closeErr     error
+		writeErr     string
+		flushErr     string
+		postCloseErr string
+		nilCb        bool
+		withClose    bool
+		wantCloseCnt int
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		var got []linez.Line
-		closedCalled := false
+		closeCount := 0
 
 		w := &linewriterz.LineWriter{
 			Max: s.max,
@@ -43,7 +47,7 @@ func TestUnitLineWriter(t *testing.T) {
 
 		if s.withClose {
 			w.OnClose = func() error {
-				closedCalled = true
+				closeCount++
 				return s.closeErr
 			}
 		}
@@ -79,8 +83,25 @@ func TestUnitLineWriter(t *testing.T) {
 			require.NoError(t, err)
 		}
 
+		if s.doubleClose {
+			err := w.Close()
+			require.NoError(t, err)
+		}
+
+		if s.writeAfter != "" {
+			_, err := w.Write([]byte(s.writeAfter))
+			require.Error(t, err)
+			require.Contains(t, err.Error(), s.postCloseErr)
+		}
+
+		if s.flushAfter {
+			err := w.Flush()
+			require.Error(t, err)
+			require.Contains(t, err.Error(), s.postCloseErr)
+		}
+
 		if s.withClose {
-			require.Equal(t, s.wantClose, closedCalled)
+			require.Equal(t, s.wantCloseCnt, closeCount)
 		}
 
 		if len(s.want) == 0 {
@@ -260,10 +281,10 @@ func TestUnitLineWriter(t *testing.T) {
 
 	t.Run("OnClose invoked successfully on Close", func(t *testing.T) {
 		check(t, testScenario{
-			writes:    []string{"partial"},
-			close:     true,
-			withClose: true,
-			wantClose: true,
+			writes:       []string{"partial"},
+			close:        true,
+			withClose:    true,
+			wantCloseCnt: 1,
 			want: []linez.Line{
 				{Line: "partial", Incomplete: true},
 			},
@@ -272,12 +293,12 @@ func TestUnitLineWriter(t *testing.T) {
 
 	t.Run("OnClose returns error on Close", func(t *testing.T) {
 		check(t, testScenario{
-			writes:    []string{"done\n"},
-			close:     true,
-			withClose: true,
-			closeErr:  errors.New("close failure"),
-			flushErr:  "onClose callback failed: close failure",
-			wantClose: true,
+			writes:       []string{"done\n"},
+			close:        true,
+			withClose:    true,
+			closeErr:     errors.New("close failure"),
+			flushErr:     "onClose callback failed: close failure",
+			wantCloseCnt: 1,
 			want: []linez.Line{
 				{Line: "done", Incomplete: false},
 			},
@@ -286,12 +307,49 @@ func TestUnitLineWriter(t *testing.T) {
 
 	t.Run("OnClose not called if flush fails during Close", func(t *testing.T) {
 		check(t, testScenario{
-			writes:    []string{"pending"},
-			close:     true,
-			withClose: true,
-			lineErr:   errors.New("flush line failure"),
-			flushErr:  "failed to flush line buffer during close: failed to flush line buffer: failed to send flushed line: onLine callback failed: flush line failure",
-			wantClose: false,
+			writes:       []string{"pending"},
+			close:        true,
+			withClose:    true,
+			lineErr:      errors.New("flush line failure"),
+			flushErr:     "failed to flush line buffer during close: failed to send flushed line: onLine callback failed: flush line failure",
+			wantCloseCnt: 0,
+		})
+	})
+
+	t.Run("Close is idempotent and OnClose is only called once", func(t *testing.T) {
+		check(t, testScenario{
+			writes:       []string{"data\n"},
+			close:        true,
+			doubleClose:  true,
+			withClose:    true,
+			wantCloseCnt: 1,
+			want: []linez.Line{
+				{Line: "data", Incomplete: false},
+			},
+		})
+	})
+
+	t.Run("Write on closed LineWriter fails", func(t *testing.T) {
+		check(t, testScenario{
+			writes:       []string{"data\n"},
+			close:        true,
+			writeAfter:   "more",
+			postCloseErr: "write on closed LineWriter",
+			want: []linez.Line{
+				{Line: "data", Incomplete: false},
+			},
+		})
+	})
+
+	t.Run("Flush on closed LineWriter fails", func(t *testing.T) {
+		check(t, testScenario{
+			writes:       []string{"data\n"},
+			close:        true,
+			flushAfter:   true,
+			postCloseErr: "flush on closed LineWriter",
+			want: []linez.Line{
+				{Line: "data", Incomplete: false},
+			},
 		})
 	})
 }
