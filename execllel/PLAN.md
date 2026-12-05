@@ -40,24 +40,25 @@ import (
     "github.com/infinity6-ai/gox/execllel/execllel"
 )
 
-// Command pairs an execllel.Command with its DAG execution dependencies.
+// Command pairs an execllel.Command with its DAG execution dependencies and error handling policy.
 type Command struct {
     Command      execllel.Command `json:"command"`
     Dependencies []string         `json:"dependencies,omitempty"`
+    IgnoreError  bool             `json:"ignore_error,omitempty"`
 }
 
 // Plan defines a batch of planned commands with DAG dependencies, concurrency, and environment settings.
 type Plan struct {
-    Name           string                                `json:"name,omitempty"`
-    MaxConcurrency int                                   `json:"max_concurrency,omitempty"`
-    BaseDir        string                                `json:"base_dir,omitempty"`
-    Env            []string                              `json:"env,omitempty"`
-    BeforeProcess  func(cmd *Command) error              `json:"-"`
-    AfterProcess   func(res *Result) error               `json:"-"`
-    Commands       []Command                             `json:"commands"`
+    Name           string                                                  `json:"name,omitempty"`
+    MaxConcurrency int                                                     `json:"max_concurrency,omitempty"`
+    BaseDir        string                                                  `json:"base_dir,omitempty"`
+    Env            []string                                                `json:"env,omitempty"`
+    BeforeProcess  func(cmd *Command) error                                `json:"-"`
+    AfterProcess   func(res *Result) (ignoreError bool, err error)         `json:"-"`
+    Commands       []Command                                               `json:"commands"`
 
     // Results is populated upon return of Run().
-    Results        []Result                              `json:"results,omitempty"`
+    Results        []Result                                                `json:"results,omitempty"`
 }
 
 // Result captures the outcome of a planned command execution.
@@ -80,15 +81,18 @@ func Run(ctx context.Context, plan *Plan) error
     - Dynamically attach custom `Stdout` / `Stderr` writers (e.g. prefixing logs with `[cmd-id]`).
     - Modify `cmd.Command.Dir` or append dynamic environment variables (`cmd.Command.Env`).
     - Inspect dependencies, acquire locks, or fetch credentials at runtime.
-- **`AfterProcess func(res *Result) error`**:
+- **`AfterProcess func(res *Result) (ignoreError bool, err error)`**:
   - Invoked immediately after a command finishes execution (or is skipped).
   - If executed: `res.IsSkipped == false`, and `res.Result` contains the `*execllel.CommandResult` (with `Status`, `ExitCode`, `StartTime`, `EndTime`, and `ErrMessage`).
   - If skipped: `res.IsSkipped == true`, and `res.Result == nil`.
-  - If it returns an error, the task is marked as `StatusFailed` (even if the subprocess had exited 0).
+  - Returning `ignoreError: true` suppresses process failure from skipping downstream dependents or failing `Run()`. (Defaults to `cmd.IgnoreError` if hook is `nil`).
+  - Returning `err != nil`:
+    - If `ignoreError: false` and command failed, errors are joined via `fmt.Errorf("%w; %w", processErr, hookErr)`.
+    - If command succeeded, marks task as `StatusFailed` with the hook error.
   - Allows callers to:
     - Close writers/files opened in `BeforeProcess` and verify post-conditions.
-    - Log completion status or skip notifications in real time without waiting for the full plan to complete.
-    - Send progress events.
+    - Dynamically decide based on `res.Result.ExitCode` whether to ignore or fail.
+    - Log completion status or skip notifications in real time.
 
 ---
 

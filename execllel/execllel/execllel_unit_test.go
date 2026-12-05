@@ -511,14 +511,14 @@ func TestUnitExecllel_AfterProcess(t *testing.T) {
 		)
 
 		pool := execllel.New(t.Context(), execllel.Options{
-			AfterProcess: func(res *execllel.CommandResult) error {
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				called = true
 				capturedCmd = res.Command
 				capturedRes = res
 				hookFinished = true
-				return nil
+				return false, nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
@@ -614,11 +614,11 @@ func TestUnitExecllel_ProcessLifecycleHooksOrder(t *testing.T) {
 				c.Stdout = &outBuf
 				return nil
 			},
-			AfterProcess: func(res *execllel.CommandResult) error {
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				events = append(events, "after:"+res.Command.ID)
-				return nil
+				return false, nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
@@ -662,20 +662,19 @@ func TestUnitExecllel_BeforeProcessError(t *testing.T) {
 			BeforeProcess: func(cmd *execllel.Command) error {
 				return s.hookErr
 			},
-			AfterProcess: func(res *execllel.CommandResult) error {
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				afterCalled = true
 				afterStatus = res.Status
-				return nil
+				return s.ignoreError, nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
 
 		job := pool.Push(execllel.Command{
-			ID:          "before-err-test",
-			Cmd:         sampleCmd(t, "echo", "should-not-run"),
-			IgnoreError: s.ignoreError,
+			ID:  "before-err-test",
+			Cmd: sampleCmd(t, "echo", "should-not-run"),
 		})
 
 		waitErr := job.Wait()
@@ -730,16 +729,15 @@ func TestUnitExecllel_AfterProcessError(t *testing.T) {
 		t.Helper()
 
 		pool := execllel.New(t.Context(), execllel.Options{
-			AfterProcess: func(res *execllel.CommandResult) error {
-				return s.hookErr
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
+				return s.ignoreError, s.hookErr
 			},
 		})
 		defer func() { _ = pool.Close() }()
 
 		job := pool.Push(execllel.Command{
-			ID:          "after-err-test",
-			Cmd:         sampleCmd(t, "echo", "executed-ok"),
-			IgnoreError: s.ignoreError,
+			ID:  "after-err-test",
+			Cmd: sampleCmd(t, "echo", "executed-ok"),
 		})
 
 		waitErr := job.Wait()
@@ -776,6 +774,52 @@ func TestUnitExecllel_AfterProcessError(t *testing.T) {
 			ignoreError: true,
 			wantPoolErr: false,
 		})
+	})
+}
+
+func TestUnitExecllel_AfterProcessIgnoreAndJoinError(t *testing.T) {
+	t.Run("AfterProcess returns ignoreError=true to suppress command failure in pool", func(t *testing.T) {
+		pool := execllel.New(t.Context(), execllel.Options{
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
+				if res.ExitCode != nil && *res.ExitCode == 7 {
+					return true, nil
+				}
+				return false, nil
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:  "exit-7",
+			Cmd: sampleCmd(t, "exit", "7"),
+		})
+
+		require.Error(t, job.Wait())
+		require.NoError(t, pool.Wait())
+	})
+
+	t.Run("AfterProcess returns ignoreError=false with error joining process and hook errors", func(t *testing.T) {
+		pool := execllel.New(t.Context(), execllel.Options{
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
+				return false, fmt.Errorf("cleanup failed")
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:  "exit-join",
+			Cmd: sampleCmd(t, "exit", "5"),
+		})
+
+		waitErr := job.Wait()
+		require.Error(t, waitErr)
+		require.Contains(t, waitErr.Error(), "exited with code 5")
+		require.Contains(t, waitErr.Error(), "cleanup failed")
+
+		poolErr := pool.Wait()
+		require.Error(t, poolErr)
+		require.Contains(t, poolErr.Error(), "exited with code 5")
+		require.Contains(t, poolErr.Error(), "cleanup failed")
 	})
 }
 

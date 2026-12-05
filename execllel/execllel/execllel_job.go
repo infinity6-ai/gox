@@ -28,15 +28,14 @@ func (s JobStatus) String() string {
 
 // Command defines a single command to be executed.
 type Command struct {
-	ID          string        `json:"id,omitempty"`
-	Name        string        `json:"name,omitempty"`
-	Cmd         []string      `json:"cmd"`
-	Dir         string        `json:"dir,omitempty"`
-	Env         []string      `json:"env,omitempty"`
-	Stdout      io.Writer     `json:"-"`
-	Stderr      io.Writer     `json:"-"`
-	Timeout     time.Duration `json:"timeout,omitempty"`
-	IgnoreError bool          `json:"ignore_error,omitempty"`
+	ID      string        `json:"id,omitempty"`
+	Name    string        `json:"name,omitempty"`
+	Cmd     []string      `json:"cmd"`
+	Dir     string        `json:"dir,omitempty"`
+	Env     []string      `json:"env,omitempty"`
+	Stdout  io.Writer     `json:"-"`
+	Stderr  io.Writer     `json:"-"`
+	Timeout time.Duration `json:"timeout,omitempty"`
 }
 
 // CommandResult stores the execution outcome of a job.
