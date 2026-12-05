@@ -3,10 +3,9 @@ package linewriterz
 import (
 	"bytes"
 
-	"git/hub.com/infinity6-ai/gox/commonz/validation/checker"
-
 	"github.com/infinity6-ai/gox/commonz/constraintz/linez"
 	"github.com/infinity6-ai/gox/commonz/errorz"
+	"github.com/infinity6-ai/gox/commonz/validation/checker"
 )
 
 type LineWriter struct {
