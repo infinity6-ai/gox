@@ -2,57 +2,131 @@ package linewriterz
 
 import (
 	"bytes"
+	"fmt"
+	"math"
+	"strings"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/linez"
 	"github.com/infinity6-ai/gox/commonz/errorz"
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
 )
 
+// DefaultMax is the default maximum byte size of a line fragment (64 KB).
+const DefaultMax = 64 * 1024
+
+// LineWriter buffers written data and emits lines or chunks to the Line callback.
 type LineWriter struct {
+	// Max is the maximum number of bytes allowed in a single line or line chunk.
+	// If 0, DefaultMax (64 KB) is used.
+	// If negative, no maximum length limit is enforced.
 	Max  int
 	Line func(line *linez.Line) error
 	buf  bytes.Buffer
+}
+
+func (l *LineWriter) max() int {
+	if l.Max == 0 {
+		return DefaultMax
+	}
+	if l.Max < 0 {
+		return math.MaxInt
+	}
+	return l.Max
 }
 
 func (l *LineWriter) Write(data []byte) (int, error) {
 	if len(data) == 0 {
 		return 0, nil
 	}
-	prevLen := l.buf.Len()
 	_, err := l.buf.Write(data)
 	errorz.Check(err)
-	lf := bytes.IndexByte(data, 10)
-	complete := lf >= 0
-	if complete {
-		lf = lf + prevLen
-	} else {
-		lf = l.buf.Len()
+
+	err = l.drain(false)
+	if err != nil {
+		return len(data), fmt.Errorf("failed to drain line buffer: %w", err)
 	}
-	if lf >= l.Max {
-		lf = l.Max
-	}
-	if complete || lf >= l.Max {
-		err = l.send(lf, !complete)
-	}
-	return len(data), err
+	return len(data), nil
 }
 
-func (l *LineWriter) send(n int, incomplete bool) error {
-	if n == 0 {
-		return nil
+func (l *LineWriter) drain(flush bool) error {
+	max := l.max()
+	for l.buf.Len() > 0 {
+		bufBytes := l.buf.Bytes()
+		idx := bytes.IndexByte(bufBytes, '\n')
+
+		if idx >= 0 {
+			contentLen := idx
+			if contentLen > 0 && bufBytes[contentLen-1] == '\r' {
+				contentLen--
+			}
+			if contentLen <= max {
+				lineBuf := make([]byte, idx+1)
+				read, err := l.buf.Read(lineBuf)
+				errorz.Check(err)
+				checker.Equal(idx+1, read, "failed to read full line from buffer")
+
+				err = l.send(string(lineBuf[:contentLen]), false)
+				if err != nil {
+					return fmt.Errorf("failed to send complete line: %w", err)
+				}
+				continue
+			}
+		}
+
+		if l.buf.Len() >= max {
+			lineBuf := make([]byte, max)
+			read, err := l.buf.Read(lineBuf)
+			errorz.Check(err)
+			checker.Equal(max, read, "failed to read max chunk from buffer")
+
+			err = l.send(string(lineBuf), true)
+			if err != nil {
+				return fmt.Errorf("failed to send chunk line: %w", err)
+			}
+			continue
+		}
+
+		if flush {
+			n := l.buf.Len()
+			lineBuf := make([]byte, n)
+			read, err := l.buf.Read(lineBuf)
+			errorz.Check(err)
+			checker.Equal(n, read, "failed to read flush chunk from buffer")
+
+			content := strings.TrimSuffix(string(lineBuf), "\r")
+			err = l.send(content, true)
+			if err != nil {
+				return fmt.Errorf("failed to send flushed line: %w", err)
+			}
+			continue
+		}
+
+		break
 	}
-	lineBuf := make([]byte, n)
-	read, err := l.buf.Read(lineBuf)
-	errorz.Check(err)
-	checker.Equal(n, read, "wrong")
-	err = l.Line(&linez.Line{Line: string(lineBuf), Incomplete: incomplete})
-	return err
+	return nil
 }
 
+func (l *LineWriter) send(content string, incomplete bool) error {
+	if l.Line == nil {
+		return fmt.Errorf("line callback is nil")
+	}
+	err := l.Line(&linez.Line{Line: content, Incomplete: incomplete})
+	if err != nil {
+		return fmt.Errorf("line callback failed: %w", err)
+	}
+	return nil
+}
+
+// Flush emits any remaining buffered bytes as an incomplete line.
 func (l *LineWriter) Flush() error {
-	return l.send(l.buf.Len(), true)
+	err := l.drain(true)
+	if err != nil {
+		return fmt.Errorf("failed to flush line buffer: %w", err)
+	}
+	return nil
 }
 
+// Close flushes any remaining buffered bytes and closes the writer.
 func (l *LineWriter) Close() error {
-	return l.Close()
+	return l.Flush()
 }
