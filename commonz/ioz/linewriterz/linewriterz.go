@@ -38,10 +38,21 @@ func (l *LineWriter) Write(data []byte) (int, error) {
 }
 
 func (l *LineWriter) send(n int, incomplete bool) error {
+	if n == 0 {
+		return nil
+	}
 	lineBuf := make([]byte, n)
 	read, err := l.buf.Read(lineBuf)
 	errorz.Check(err)
 	checker.Equal(n, read, "wrong")
 	err = l.Line(&linez.Line{Line: string(lineBuf), Incomplete: incomplete})
 	return err
+}
+
+func (l *LineWriter) Flush() error {
+	return l.send(l.buf.Len(), true)
+}
+
+func (l *LineWriter) Close() error {
+	return l.Close()
 }
