@@ -77,9 +77,9 @@ func NewCommand(ctx context.Context) *cobra.Command {
 					return fmt.Errorf("failed to encode results as json: %w", jsonErr)
 				}
 				switch flags.results {
-				case "-", "-stdout":
+				case "-", ":stdout":
 					fmt.Fprintln(outWriter, string(encoded))
-				case "-stderr":
+				case ":stderr":
 					fmt.Fprintln(errWriter, string(encoded))
 				default:
 					if writeErr := os.WriteFile(flags.results, append(encoded, '\n'), 0644); writeErr != nil {
@@ -120,7 +120,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 
 	cmd.Flags().IntVarP(&flags.maxProcs, "max-procs", "j", 0, "Maximum number of parallel processes (default: unlimited)")
 	cmd.Flags().BoolVarP(&flags.verbose, "verbose", "v", false, "Display execution summary")
-	cmd.Flags().StringVar(&flags.results, "results", "", "Write JSON execution results to destination (file path, '-', '-stdout', or '-stderr')")
+	cmd.Flags().StringVar(&flags.results, "results", "", "Write JSON execution results to destination (file path, '-', ':stdout', or ':stderr')")
 
 	return cmd
 }

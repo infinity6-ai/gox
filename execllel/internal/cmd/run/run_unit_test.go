@@ -90,7 +90,7 @@ func TestUnitRun_Execute(t *testing.T) {
 			]
 		}`
 		check(t, testScenario{
-			args:       []string{"--results", "-", "-"},
+			args:       []string{"--results", ":stdout", "-"},
 			stdinInput: validPlan,
 			wantOutput: `"id": "j1"`,
 		})
@@ -103,7 +103,7 @@ func TestUnitRun_Execute(t *testing.T) {
 			]
 		}`
 		check(t, testScenario{
-			args:          []string{"--results", "-stderr", "-"},
+			args:          []string{"--results", ":stderr", "-"},
 			stdinInput:    validPlan,
 			wantErrOutput: `"id": "err-j1"`,
 		})
