@@ -19,6 +19,10 @@ type Options struct {
 	// BeforeProcess is an optional hook invoked before each command executes,
 	// allowing modification of Dir, Env, Stdout, Stderr, etc.
 	BeforeProcess func(cmd *Command) `json:"-"`
+
+	// AfterProcess is an optional hook invoked after each command finishes executing,
+	// providing the final result for cleanup, logging, or metrics.
+	AfterProcess func(cmd *Command, res *CommandResult) `json:"-"`
 }
 
 // Execllel manages concurrent process execution with dependency handling and lifecycle controls.
@@ -164,8 +168,13 @@ func (x *Execllel) executeJob(job *Job) {
 		job.err = fmt.Errorf("command is empty")
 		job.result.Status = StatusFailed
 		job.result.ErrMessage = job.err.Error()
-		close(job.doneChan)
 		job.mu.Unlock()
+
+		if x.opts.AfterProcess != nil {
+			x.opts.AfterProcess(&job.cmd, job.result)
+		}
+
+		close(job.doneChan)
 		x.wg.Done()
 		return
 	}
@@ -224,12 +233,17 @@ func (x *Execllel) executeJob(job *Job) {
 		job.result.ExitCode = &exitCode
 		job.result.EndTime = &endTime
 		job.result.ErrMessage = job.err.Error()
-		close(job.doneChan)
 		job.mu.Unlock()
 
 		if !job.cmd.IgnoreError {
 			x.recordError(job.err)
 		}
+
+		if x.opts.AfterProcess != nil {
+			x.opts.AfterProcess(&job.cmd, job.result)
+		}
+
+		close(job.doneChan)
 		return
 	}
 
@@ -274,12 +288,17 @@ func (x *Execllel) executeJob(job *Job) {
 	if finalErr != nil {
 		job.result.ErrMessage = finalErr.Error()
 	}
-	close(job.doneChan)
 	job.mu.Unlock()
 
 	if status == StatusFailed && !job.cmd.IgnoreError {
 		x.recordError(finalErr)
 	}
+
+	if x.opts.AfterProcess != nil {
+		x.opts.AfterProcess(&job.cmd, job.result)
+	}
+
+	close(job.doneChan)
 }
 
 // Stop initiates graceful shutdown: stops dispatching pending jobs and sends SIGTERM to active jobs.

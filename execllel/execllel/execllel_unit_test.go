@@ -488,3 +488,152 @@ func TestUnitExecllel_ResultAnytime(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitExecllel_AfterProcess(t *testing.T) {
+	type testScenario struct {
+		cmd        execllel.Command
+		wantStatus execllel.JobStatus
+		wantExit   int
+		wantErr    bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		var (
+			mu           sync.Mutex
+			called       bool
+			capturedCmd  *execllel.Command
+			capturedRes  *execllel.CommandResult
+			hookFinished bool
+		)
+
+		pool := execllel.New(t.Context(), execllel.Options{
+			AfterProcess: func(c *execllel.Command, res *execllel.CommandResult) {
+				mu.Lock()
+				defer mu.Unlock()
+				called = true
+				capturedCmd = c
+				capturedRes = res
+				hookFinished = true
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(s.cmd)
+		err := job.Wait()
+		if s.wantErr {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		require.True(t, called, "AfterProcess should have been called")
+		require.True(t, hookFinished, "AfterProcess hook should have finished before Wait returned")
+		require.NotNil(t, capturedCmd)
+		require.NotNil(t, capturedRes)
+		require.Equal(t, s.cmd.ID, capturedCmd.ID)
+		require.Equal(t, s.wantStatus, capturedRes.Status)
+		if capturedRes.ExitCode != nil {
+			require.Equal(t, s.wantExit, *capturedRes.ExitCode)
+		}
+	}
+
+	t.Run("Invokes AfterProcess on successful command completion", func(t *testing.T) {
+		check(t, testScenario{
+			cmd: execllel.Command{
+				ID:  "after-success",
+				Cmd: sampleCmd(t, "echo", "success-hook"),
+			},
+			wantStatus: execllel.StatusCompleted,
+			wantExit:   0,
+			wantErr:    false,
+		})
+	})
+
+	t.Run("Invokes AfterProcess on non-zero exit code failure", func(t *testing.T) {
+		check(t, testScenario{
+			cmd: execllel.Command{
+				ID:  "after-fail",
+				Cmd: sampleCmd(t, "exit", "7"),
+			},
+			wantStatus: execllel.StatusFailed,
+			wantExit:   7,
+			wantErr:    true,
+		})
+	})
+
+	t.Run("Invokes AfterProcess on empty command validation failure", func(t *testing.T) {
+		check(t, testScenario{
+			cmd: execllel.Command{
+				ID:  "after-empty",
+				Cmd: []string{},
+			},
+			wantStatus: execllel.StatusFailed,
+			wantErr:    true,
+		})
+	})
+
+	t.Run("Invokes AfterProcess on binary start failure", func(t *testing.T) {
+		check(t, testScenario{
+			cmd: execllel.Command{
+				ID:  "after-start-fail",
+				Cmd: []string{"/nonexistent/binary/path/that/cannot/exist"},
+			},
+			wantStatus: execllel.StatusFailed,
+			wantExit:   -1,
+			wantErr:    true,
+		})
+	})
+}
+
+func TestUnitExecllel_ProcessLifecycleHooksOrder(t *testing.T) {
+	type testScenario struct {
+		cmd execllel.Command
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		var (
+			mu     sync.Mutex
+			events []string
+			outBuf bytes.Buffer
+		)
+
+		pool := execllel.New(t.Context(), execllel.Options{
+			BeforeProcess: func(c *execllel.Command) {
+				mu.Lock()
+				defer mu.Unlock()
+				events = append(events, "before:"+c.ID)
+				c.Stdout = &outBuf
+			},
+			AfterProcess: func(c *execllel.Command, res *execllel.CommandResult) {
+				mu.Lock()
+				defer mu.Unlock()
+				events = append(events, "after:"+c.ID)
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(s.cmd)
+		require.NoError(t, job.Wait())
+
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []string{"before:" + s.cmd.ID, "after:" + s.cmd.ID}, events)
+		require.Contains(t, outBuf.String(), "lifecycle-test")
+	}
+
+	t.Run("Lifecycle hooks are called in order around process execution", func(t *testing.T) {
+		check(t, testScenario{
+			cmd: execllel.Command{
+				ID:  "lifecycle-1",
+				Cmd: sampleCmd(t, "echo", "lifecycle-test"),
+			},
+		})
+	})
+}
+
