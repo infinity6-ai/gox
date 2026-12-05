@@ -48,15 +48,16 @@ type Command struct {
 
 // Plan defines a batch of planned commands with DAG dependencies, concurrency, and environment settings.
 type Plan struct {
-    Name           string             `json:"name,omitempty"`
-    MaxConcurrency int                `json:"max_concurrency,omitempty"`
-    BaseDir        string             `json:"base_dir,omitempty"`
-    Env            []string           `json:"env,omitempty"`
-    BeforeProcess  func(cmd *Command) `json:"-"`
-    Commands       []Command          `json:"commands"`
+    Name           string                                `json:"name,omitempty"`
+    MaxConcurrency int                                   `json:"max_concurrency,omitempty"`
+    BaseDir        string                                `json:"base_dir,omitempty"`
+    Env            []string                              `json:"env,omitempty"`
+    BeforeProcess  func(cmd *Command)                    `json:"-"`
+    AfterProcess   func(cmd *Command, res *Result)       `json:"-"`
+    Commands       []Command                             `json:"commands"`
 
     // Results is populated upon return of Run().
-    Results        []Result           `json:"results,omitempty"`
+    Results        []Result                              `json:"results,omitempty"`
 }
 
 // Status describes the execution state of a planned command.
@@ -74,10 +75,11 @@ const (
 
 // Result captures the outcome of a planned command execution.
 type Result struct {
-    Command    Command    `json:"command"`
+    Command    *Command   `json:"command"`
     Status     Status     `json:"status"`
     ExitCode   *int       `json:"exit_code,omitempty"`
     ErrMessage string     `json:"err_message,omitempty"`
+    Err        error      `json:"-"`
     StartTime  *time.Time `json:"start_time,omitempty"`
     EndTime    *time.Time `json:"end_time,omitempty"`
 }
@@ -87,13 +89,19 @@ type Result struct {
 func Run(ctx context.Context, plan *Plan) error
 ```
 
-### Purpose of `BeforeProcess` Hook:
-- Signature: `func(cmd *Command)`
-- Invoked right before `cmd.Command` is pushed to `execllel.Execllel`.
-- Allows callers to:
-  - Dynamically attach custom `Stdout` / `Stderr` writers (e.g. prefixing logs with `[cmd-id]`).
-  - Modify `cmd.Command.Dir` or append dynamic environment variables (`cmd.Command.Env`).
-  - Inspect dependencies or inject credentials at runtime.
+### Purpose of Lifecycle Hooks:
+- **`BeforeProcess func(cmd *Command)`**:
+  - Invoked right before `cmd.Command` is pushed to `execllel.Execllel`.
+  - Allows callers to:
+    - Dynamically attach custom `Stdout` / `Stderr` writers (e.g. prefixing logs with `[cmd-id]`).
+    - Modify `cmd.Command.Dir` or append dynamic environment variables (`cmd.Command.Env`).
+    - Inspect dependencies or inject credentials at runtime.
+- **`AfterProcess func(cmd *Command, res *Result)`**:
+  - Invoked immediately after a command finishes execution (or is skipped/failed).
+  - Allows callers to:
+    - Close writers/files opened in `BeforeProcess`.
+    - Log completion status and duration in real time without waiting for the full plan to complete.
+    - Send notifications or stream progress events.
 
 ---
 
@@ -131,7 +139,8 @@ func Run(ctx context.Context, plan *Plan) error
    - Ensures pool cleanup via `defer pool.Close()`.
 4. **DAG Scheduling Loop:**
    - Ready tasks (whose dependencies are all `StatusCompleted`) invoke `plan.BeforeProcess(&cmd)` (if defined) and are then dispatched via `pool.Push(cmd.Command)`.
-   - Once a task finishes, its dependents are notified immediately via Go channels.
+   - Once a task finishes (or is skipped/failed), `plan.AfterProcess(&cmd, &res)` is invoked (if defined).
+   - Downstream dependents are notified immediately via Go channels.
 5. **Cascading Failure & Skips:**
    - If a dependency fails (`StatusFailed`) and `cmd.Command.IgnoreError` is `false`:
      - Downstream dependent tasks are **never pushed to `execllel`**.
