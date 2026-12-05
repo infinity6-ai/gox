@@ -1,0 +1,106 @@
+package run_test
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/infinity6-ai/gox/execllel/internal/cmd/run"
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
+)
+
+func TestUnitRun_NewCommand(t *testing.T) {
+	ctx := context.Background()
+	cmd := run.NewCommand(ctx)
+
+	require.NotNil(t, cmd)
+	require.Equal(t, "run [plan.json | -]", cmd.Use)
+
+	flag := cmd.Flags().Lookup("max-procs")
+	require.NotNil(t, flag)
+	require.Equal(t, "j", flag.Shorthand)
+}
+
+func TestUnitRun_Execute(t *testing.T) {
+	type testScenario struct {
+		args        []string
+		stdinInput  string
+		wantOutput  string
+		wantErr     bool
+		errContains string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+		rootCmd := &cobra.Command{Use: "execllel"}
+		run.Prepare(ctx, rootCmd)
+
+		var outBuf, errBuf bytes.Buffer
+		rootCmd.SetOut(&outBuf)
+		rootCmd.SetErr(&errBuf)
+		if s.stdinInput != "" {
+			rootCmd.SetIn(strings.NewReader(s.stdinInput))
+		}
+		rootCmd.SetArgs(append([]string{"run"}, s.args...))
+
+		err := rootCmd.ExecuteContext(ctx)
+		if s.wantErr {
+			require.Error(t, err)
+			if s.errContains != "" {
+				require.Contains(t, err.Error(), s.errContains)
+			}
+			return
+		}
+		require.NoError(t, err)
+		if s.wantOutput != "" {
+			require.Contains(t, outBuf.String(), s.wantOutput)
+		}
+	}
+
+	t.Run("Valid plan executes via stdin", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"id": "c1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "internal-run-ok"]}
+			]
+		}`
+		check(t, testScenario{
+			args:       []string{"-"},
+			stdinInput: validPlan,
+			wantOutput: "internal-run-ok",
+		})
+	})
+
+	t.Run("JSON format flag produces json output", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"id": "j1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "json-test"]}
+			]
+		}`
+		check(t, testScenario{
+			args:       []string{"-o", "json", "-"},
+			stdinInput: validPlan,
+			wantOutput: `"id": "j1"`,
+		})
+	})
+
+	t.Run("Invalid json input returns error", func(t *testing.T) {
+		check(t, testScenario{
+			args:        []string{"-"},
+			stdinInput:  `invalid-json`,
+			wantErr:     true,
+			errContains: "invalid plan format",
+		})
+	})
+
+	t.Run("Missing plan returns error", func(t *testing.T) {
+		check(t, testScenario{
+			args:        []string{"-"},
+			stdinInput:  "",
+			wantErr:     true,
+			errContains: "no plan provided",
+		})
+	})
+}

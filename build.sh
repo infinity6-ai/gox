@@ -15,6 +15,7 @@ function cmd_comps_list() {
   echo "storez"
   echo "bqz"
   echo "brwjsz"
+  echo "execllel"
 }
 
 function cmd_comps_exec() {

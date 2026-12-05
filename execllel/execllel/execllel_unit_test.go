@@ -1,0 +1,490 @@
+package execllel_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/infinity6-ai/gox/execllel/execllel"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	sampleBinOnce sync.Once
+	sampleBinPath string
+	sampleBinErr  error
+)
+
+func getSampleBin(t *testing.T) string {
+	t.Helper()
+	sampleBinOnce.Do(func() {
+		tmpDir, err := os.MkdirTemp("", "execllel-sample-*")
+		if err != nil {
+			sampleBinErr = err
+			return
+		}
+		binPath := filepath.Join(tmpDir, "sample")
+		cmd := exec.Command("go", "build", "-o", binPath, "github.com/infinity6-ai/gox/execllel/sample")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			sampleBinErr = fmt.Errorf("failed to build sample: %s: %w", string(out), err)
+			return
+		}
+		sampleBinPath = binPath
+	})
+	require.NoError(t, sampleBinErr)
+	return sampleBinPath
+}
+
+func sampleCmd(t *testing.T, args ...string) []string {
+	t.Helper()
+	return append([]string{getSampleBin(t)}, args...)
+}
+
+func TestUnitExecllel_PushAndFutureWait(t *testing.T) {
+	type testScenario struct {
+		name       string
+		commands   []execllel.Command
+		wantOutput string
+		wantExit   int
+		wantErr    bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		var outBuf bytes.Buffer
+		pool := execllel.New(t.Context(), execllel.Options{
+			BeforeProcess: func(c *execllel.Command) {
+				c.Stdout = &outBuf
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		var lastJob *execllel.Job
+		for _, cmd := range s.commands {
+			lastJob = pool.Push(cmd)
+		}
+
+		err := lastJob.Wait()
+		if s.wantErr {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+		}
+
+		res, resErr := lastJob.Result()
+		if s.wantErr {
+			require.Error(t, resErr)
+		} else {
+			require.NoError(t, resErr)
+		}
+		require.NotNil(t, res)
+		require.NotNil(t, res.ExitCode)
+		require.Equal(t, s.wantExit, *res.ExitCode)
+		if s.wantOutput != "" {
+			require.Contains(t, outBuf.String(), s.wantOutput)
+		}
+	}
+
+	t.Run("Successful single command execution", func(t *testing.T) {
+		check(t, testScenario{
+			commands: []execllel.Command{
+				{ID: "test-echo", Cmd: sampleCmd(t, "echo", "execllel-rocks")},
+			},
+			wantOutput: "execllel-rocks",
+			wantExit:   0,
+		})
+	})
+
+	t.Run("Command exiting with non-zero returns error and code", func(t *testing.T) {
+		check(t, testScenario{
+			commands: []execllel.Command{
+				{ID: "test-fail", Cmd: sampleCmd(t, "exit", "42")},
+			},
+			wantExit: 42,
+			wantErr:  true,
+		})
+	})
+}
+
+func TestUnitExecllel_DeveloperFlowControl(t *testing.T) {
+	type testScenario struct {
+		step1Output string
+		step2Output string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		var outBuf1 bytes.Buffer
+		j1 := pool.Push(execllel.Command{
+			ID:     "step1",
+			Cmd:    sampleCmd(t, "echo", s.step1Output),
+			Stdout: &outBuf1,
+		})
+		require.NoError(t, j1.Wait())
+		out1 := strings.TrimSpace(outBuf1.String())
+		require.Equal(t, s.step1Output, out1)
+
+		var outBuf2 bytes.Buffer
+		j2 := pool.Push(execllel.Command{
+			ID:     "step2",
+			Cmd:    sampleCmd(t, "echo", out1+"-"+s.step2Output),
+			Stdout: &outBuf2,
+		})
+		require.NoError(t, j2.Wait())
+		out2 := strings.TrimSpace(outBuf2.String())
+		require.Equal(t, s.step1Output+"-"+s.step2Output, out2)
+	}
+
+	t.Run("Developer controls sequential execution order", func(t *testing.T) {
+		check(t, testScenario{
+			step1Output: "hello",
+			step2Output: "world",
+		})
+	})
+}
+
+func TestUnitExecllel_BatchWaitAll(t *testing.T) {
+	type testScenario struct {
+		failSecond bool
+		wantErr    bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		cmd2 := sampleCmd(t, "echo", "second")
+		if s.failSecond {
+			cmd2 = sampleCmd(t, "exit", "1")
+		}
+
+		j1 := pool.Push(execllel.Command{ID: "j1", Cmd: sampleCmd(t, "echo", "first")})
+		j2 := pool.Push(execllel.Command{ID: "j2", Cmd: cmd2})
+		j3 := pool.Push(execllel.Command{ID: "j3", Cmd: sampleCmd(t, "echo", "third")})
+
+		err := execllel.WaitAll(j1, j2, j3)
+		if s.wantErr {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, execllel.StatusCompleted, j1.Status())
+			require.Equal(t, execllel.StatusCompleted, j2.Status())
+			require.Equal(t, execllel.StatusCompleted, j3.Status())
+		}
+	}
+
+	t.Run("WaitAll succeeds when all jobs succeed", func(t *testing.T) {
+		check(t, testScenario{failSecond: false, wantErr: false})
+	})
+
+	t.Run("WaitAll returns error when any job fails", func(t *testing.T) {
+		check(t, testScenario{failSecond: true, wantErr: true})
+	})
+}
+
+func TestUnitExecllel_BatchStopAllAndKillAll(t *testing.T) {
+	type testScenario struct {
+		useKill bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		j1 := pool.Push(execllel.Command{ID: "sleep1", Cmd: sampleCmd(t, "sleep", "10s")})
+		j2 := pool.Push(execllel.Command{ID: "sleep2", Cmd: sampleCmd(t, "sleep", "10s")})
+
+		time.Sleep(50 * time.Millisecond)
+
+		if s.useKill {
+			require.NoError(t, execllel.KillAll(j1, j2))
+			_ = execllel.WaitAll(j1, j2)
+			require.Equal(t, execllel.StatusKilled, j1.Status())
+			require.Equal(t, execllel.StatusKilled, j2.Status())
+		} else {
+			require.NoError(t, execllel.StopAll(j1, j2))
+			_ = execllel.WaitAll(j1, j2)
+			require.Equal(t, execllel.StatusStopped, j1.Status())
+			require.Equal(t, execllel.StatusStopped, j2.Status())
+		}
+	}
+
+	t.Run("StopAll gracefully terminates batch of jobs", func(t *testing.T) {
+		check(t, testScenario{useKill: false})
+	})
+
+	t.Run("KillAll forcefully terminates batch of jobs", func(t *testing.T) {
+		check(t, testScenario{useKill: true})
+	})
+}
+
+func TestUnitExecllel_BeforeProcess(t *testing.T) {
+	type testScenario struct {
+		envKey string
+		envVal string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		var streamBuf bytes.Buffer
+
+		pool := execllel.New(t.Context(), execllel.Options{
+			BeforeProcess: func(cmd *execllel.Command) {
+				cmd.Env = append(cmd.Env, s.envKey+"="+s.envVal)
+				cmd.Stdout = &streamBuf
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:  "hook-test",
+			Cmd: sampleCmd(t, "env", s.envKey),
+		})
+
+		require.NoError(t, job.Wait())
+		res, resErr := job.Result()
+		require.NoError(t, resErr)
+		require.NotNil(t, res)
+		require.Equal(t, execllel.StatusCompleted, res.Status)
+
+		require.Contains(t, streamBuf.String(), s.envVal)
+	}
+
+	t.Run("BeforeProcess hook injects environment and streams stdout", func(t *testing.T) {
+		check(t, testScenario{
+			envKey: "TEST_HOOK_ENV",
+			envVal: "hook-works-wonderfully",
+		})
+	})
+}
+
+func TestUnitExecllel_JobStatusString(t *testing.T) {
+	type testScenario struct {
+		status execllel.JobStatus
+		want   string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		require.Equal(t, s.want, string(s.status))
+		require.Equal(t, s.want, s.status.String())
+	}
+
+	t.Run("StatusPending has correct string value", func(t *testing.T) {
+		check(t, testScenario{status: execllel.StatusPending, want: "pending"})
+	})
+
+	t.Run("StatusRunning has correct string value", func(t *testing.T) {
+		check(t, testScenario{status: execllel.StatusRunning, want: "running"})
+	})
+
+	t.Run("StatusCompleted has correct string value", func(t *testing.T) {
+		check(t, testScenario{status: execllel.StatusCompleted, want: "completed"})
+	})
+
+	t.Run("StatusFailed has correct string value", func(t *testing.T) {
+		check(t, testScenario{status: execllel.StatusFailed, want: "failed"})
+	})
+
+	t.Run("StatusStopped has correct string value", func(t *testing.T) {
+		check(t, testScenario{status: execllel.StatusStopped, want: "stopped"})
+	})
+
+	t.Run("StatusKilled has correct string value", func(t *testing.T) {
+		check(t, testScenario{status: execllel.StatusKilled, want: "killed"})
+	})
+}
+
+func TestUnitExecllel_JobStopAndKill(t *testing.T) {
+	type testScenario struct {
+		useKill bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:  "sleep-job",
+			Cmd: sampleCmd(t, "sleep", "10s"),
+		})
+
+		time.Sleep(50 * time.Millisecond)
+		require.Equal(t, execllel.StatusRunning, job.Status())
+
+		var err error
+		if s.useKill {
+			err = job.Kill()
+		} else {
+			err = job.Stop()
+		}
+		require.NoError(t, err)
+
+		_ = job.Wait()
+		if s.useKill {
+			require.Equal(t, execllel.StatusKilled, job.Status())
+		} else {
+			require.Equal(t, execllel.StatusStopped, job.Status())
+		}
+	}
+
+	t.Run("Stop gracefully terminates long running process", func(t *testing.T) {
+		check(t, testScenario{useKill: false})
+	})
+
+	t.Run("Kill forcefully terminates long running process", func(t *testing.T) {
+		check(t, testScenario{useKill: true})
+	})
+}
+
+func TestUnitExecllel_ManagerStopKillClose(t *testing.T) {
+	type testScenario struct {
+		action string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pool := execllel.New(t.Context(), execllel.Options{})
+
+		j1 := pool.Push(execllel.Command{
+			ID:  "sleep-1",
+			Cmd: sampleCmd(t, "sleep", "10s"),
+		})
+		j2 := pool.Push(execllel.Command{
+			ID:  "sleep-2",
+			Cmd: sampleCmd(t, "sleep", "10s"),
+		})
+
+		time.Sleep(50 * time.Millisecond)
+
+		switch s.action {
+		case "stop":
+			require.NoError(t, pool.Stop())
+			_ = pool.Wait()
+			require.Equal(t, execllel.StatusStopped, j1.Status())
+			require.Equal(t, execllel.StatusStopped, j2.Status())
+		case "kill":
+			require.NoError(t, pool.Kill())
+			_ = pool.Wait()
+			require.Equal(t, execllel.StatusKilled, j1.Status())
+			require.Equal(t, execllel.StatusKilled, j2.Status())
+		case "close":
+			require.NoError(t, pool.Close())
+			require.Equal(t, execllel.StatusKilled, j1.Status())
+			require.Equal(t, execllel.StatusKilled, j2.Status())
+		}
+	}
+
+	t.Run("Stop terminates all active jobs", func(t *testing.T) {
+		check(t, testScenario{action: "stop"})
+	})
+
+	t.Run("Kill terminates all active jobs immediately", func(t *testing.T) {
+		check(t, testScenario{action: "kill"})
+	})
+
+	t.Run("Close kills and waits for all jobs", func(t *testing.T) {
+		check(t, testScenario{action: "close"})
+	})
+}
+
+func TestUnitExecllel_CommandResultJSON(t *testing.T) {
+	type testScenario struct {
+		result   execllel.CommandResult
+		contains []string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		data, err := json.Marshal(s.result)
+		require.NoError(t, err)
+		str := string(data)
+		for _, substr := range s.contains {
+			require.Contains(t, str, substr)
+		}
+	}
+
+	t.Run("Serializes with snake_case keys", func(t *testing.T) {
+		exitCode := 0
+		now := time.Now()
+		check(t, testScenario{
+			result: execllel.CommandResult{
+				Command: &execllel.Command{
+					ID:  "cmd-1",
+					Cmd: sampleCmd(t, "echo", "ok"),
+				},
+				Status:     execllel.StatusCompleted,
+				ExitCode:   &exitCode,
+				ErrMessage: "simulated error",
+				StartTime:  &now,
+				EndTime:    &now,
+			},
+			contains: []string{
+				`"command":`,
+				`"id":"cmd-1"`,
+				`"status":"completed"`,
+				`"exit_code":0`,
+				`"err_message":"simulated error"`,
+				`"start_time":`,
+				`"end_time":`,
+			},
+		})
+	})
+}
+
+func TestUnitExecllel_ResultAnytime(t *testing.T) {
+	type testScenario struct {
+		cmd execllel.Command
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(s.cmd)
+
+		// 1. Result() is immediately safe to call before/during execution
+		initialRes, initialErr := job.Result()
+		require.NoError(t, initialErr)
+		require.NotNil(t, initialRes)
+		require.NotNil(t, initialRes.Command)
+		require.Equal(t, s.cmd.ID, initialRes.Command.ID)
+
+		// 2. Wait for completion
+		require.NoError(t, job.Wait())
+
+		// 3. Result() after completion contains terminal metadata
+		finalRes, finalErr := job.Result()
+		require.NoError(t, finalErr)
+		require.NotNil(t, finalRes)
+		require.Equal(t, execllel.StatusCompleted, finalRes.Status)
+		require.NotNil(t, finalRes.ExitCode)
+		require.Equal(t, 0, *finalRes.ExitCode)
+		require.NotNil(t, finalRes.StartTime)
+		require.NotNil(t, finalRes.EndTime)
+		require.True(t, finalRes.EndTime.Sub(*finalRes.StartTime) >= 0)
+	}
+
+	t.Run("Result is valid and safe at any point in lifecycle", func(t *testing.T) {
+		check(t, testScenario{
+			cmd: execllel.Command{
+				ID:  "test-anytime",
+				Cmd: sampleCmd(t, "echo", "anytime"),
+			},
+		})
+	})
+}
