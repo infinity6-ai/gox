@@ -21,7 +21,7 @@ All work for this feature will be implemented in:
   - Requires no further changes; fully tested and independent.
 - **`execllel/plannedllel/` (High-Level DAG & Planning Engine):**
   - Manages dependency resolution, default chaining rules, cycle detection, and DAG scheduling.
-  - Defines its own `plannedllel.Command`, `plannedllel.Plan`, `plannedllel.Status`, and `plannedllel.Result`.
+  - Defines its own `plannedllel.Command`, `plannedllel.Plan`, and `plannedllel.Result`.
   - Dispatches tasks to `execllel.Execllel` only when their dependencies have completed, eliminating semaphore deadlock risks.
 
 ---
