@@ -11,28 +11,40 @@ import (
 
 func TestUnitLineWriter(t *testing.T) {
 	type testScenario struct {
-		max      int
-		writes   []string
-		flush    bool
-		close    bool
-		want     []linez.Line
-		lineErr  error
-		writeErr string
-		flushErr string
-		nilCb    bool
+		max       int
+		writes    []string
+		flush     bool
+		close     bool
+		want      []linez.Line
+		lineErr   error
+		closeErr  error
+		writeErr  string
+		flushErr  string
+		nilCb     bool
+		withClose bool
+		wantClose bool
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		var got []linez.Line
+		closedCalled := false
+
 		w := &linewriterz.LineWriter{
 			Max: s.max,
 		}
 
 		if !s.nilCb {
-			w.Line = func(line *linez.Line) error {
+			w.OnLine = func(line *linez.Line) error {
 				got = append(got, *line)
 				return s.lineErr
+			}
+		}
+
+		if s.withClose {
+			w.OnClose = func() error {
+				closedCalled = true
+				return s.closeErr
 			}
 		}
 
@@ -65,6 +77,10 @@ func TestUnitLineWriter(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		}
+
+		if s.withClose {
+			require.Equal(t, s.wantClose, closedCalled)
 		}
 
 		if len(s.want) == 0 {
@@ -207,7 +223,6 @@ func TestUnitLineWriter(t *testing.T) {
 	})
 
 	t.Run("Unlimited max uses math.MaxInt", func(t *testing.T) {
-		// Use -1 to trigger math.MaxInt
 		longStr := string(make([]byte, 100000))
 		check(t, testScenario{
 			max:    -1,
@@ -218,19 +233,19 @@ func TestUnitLineWriter(t *testing.T) {
 		})
 	})
 
-	t.Run("Line callback returns error", func(t *testing.T) {
+	t.Run("OnLine callback returns error", func(t *testing.T) {
 		check(t, testScenario{
 			writes:   []string{"hello\n"},
 			lineErr:  errors.New("callback error"),
-			writeErr: "failed to drain line buffer: failed to send complete line: line callback failed: callback error",
+			writeErr: "failed to drain line buffer: failed to send complete line: onLine callback failed: callback error",
 		})
 	})
 
-	t.Run("Nil line callback returns error", func(t *testing.T) {
+	t.Run("Nil OnLine callback returns error", func(t *testing.T) {
 		check(t, testScenario{
 			nilCb:    true,
 			writes:   []string{"hello\n"},
-			writeErr: "failed to drain line buffer: failed to send complete line: line callback is nil",
+			writeErr: "failed to drain line buffer: failed to send complete line: onLine callback is nil",
 		})
 	})
 
@@ -239,7 +254,44 @@ func TestUnitLineWriter(t *testing.T) {
 			writes:   []string{"partial"},
 			lineErr:  errors.New("callback error"),
 			flush:    true,
-			flushErr: "failed to flush line buffer: failed to send flushed line: line callback failed: callback error",
+			flushErr: "failed to flush line buffer: failed to send flushed line: onLine callback failed: callback error",
+		})
+	})
+
+	t.Run("OnClose invoked successfully on Close", func(t *testing.T) {
+		check(t, testScenario{
+			writes:    []string{"partial"},
+			close:     true,
+			withClose: true,
+			wantClose: true,
+			want: []linez.Line{
+				{Line: "partial", Incomplete: true},
+			},
+		})
+	})
+
+	t.Run("OnClose returns error on Close", func(t *testing.T) {
+		check(t, testScenario{
+			writes:    []string{"done\n"},
+			close:     true,
+			withClose: true,
+			closeErr:  errors.New("close failure"),
+			flushErr:  "onClose callback failed: close failure",
+			wantClose: true,
+			want: []linez.Line{
+				{Line: "done", Incomplete: false},
+			},
+		})
+	})
+
+	t.Run("OnClose not called if flush fails during Close", func(t *testing.T) {
+		check(t, testScenario{
+			writes:    []string{"pending"},
+			close:     true,
+			withClose: true,
+			lineErr:   errors.New("flush line failure"),
+			flushErr:  "failed to flush line buffer during close: failed to flush line buffer: failed to send flushed line: onLine callback failed: flush line failure",
+			wantClose: false,
 		})
 	})
 }

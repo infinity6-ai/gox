@@ -14,14 +14,17 @@ import (
 // DefaultMax is the default maximum byte size of a line fragment (64 KB).
 const DefaultMax = 64 * 1024
 
-// LineWriter buffers written data and emits lines or chunks to the Line callback.
+// LineWriter buffers written data and emits lines or chunks to the OnLine callback.
 type LineWriter struct {
 	// Max is the maximum number of bytes allowed in a single line or line chunk.
 	// If 0, DefaultMax (64 KB) is used.
 	// If negative, no maximum length limit is enforced.
-	Max  int
-	Line func(line *linez.Line) error
-	buf  bytes.Buffer
+	Max int
+	// OnLine is invoked whenever a full line or a line chunk is emitted.
+	OnLine func(line *linez.Line) error
+	// OnClose is optionally invoked when Close() is called, after flushing all remaining data.
+	OnClose func() error
+	buf     bytes.Buffer
 }
 
 func (l *LineWriter) max() int {
@@ -107,12 +110,12 @@ func (l *LineWriter) drain(flush bool) error {
 }
 
 func (l *LineWriter) send(content string, incomplete bool) error {
-	if l.Line == nil {
-		return fmt.Errorf("line callback is nil")
+	if l.OnLine == nil {
+		return fmt.Errorf("onLine callback is nil")
 	}
-	err := l.Line(&linez.Line{Line: content, Incomplete: incomplete})
+	err := l.OnLine(&linez.Line{Line: content, Incomplete: incomplete})
 	if err != nil {
-		return fmt.Errorf("line callback failed: %w", err)
+		return fmt.Errorf("onLine callback failed: %w", err)
 	}
 	return nil
 }
@@ -126,7 +129,17 @@ func (l *LineWriter) Flush() error {
 	return nil
 }
 
-// Close flushes any remaining buffered bytes and closes the writer.
+// Close flushes any remaining buffered bytes and invokes OnClose if defined.
 func (l *LineWriter) Close() error {
-	return l.Flush()
+	err := l.Flush()
+	if err != nil {
+		return fmt.Errorf("failed to flush line buffer during close: %w", err)
+	}
+	if l.OnClose != nil {
+		err = l.OnClose()
+		if err != nil {
+			return fmt.Errorf("onClose callback failed: %w", err)
+		}
+	}
+	return nil
 }
