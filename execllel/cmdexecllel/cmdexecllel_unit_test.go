@@ -26,7 +26,7 @@ func TestUnitCmdExecllel_Prepare(t *testing.T) {
 	runCmd, _, err := cmd.Find([]string{"run"})
 	require.NoError(t, err)
 	require.NotNil(t, runCmd)
-	require.Equal(t, "run [plan.json | -]", runCmd.Use)
+	require.Equal(t, "run <plan.json | ->", runCmd.Use)
 }
 
 func TestUnitCmdExecllel_Version(t *testing.T) {

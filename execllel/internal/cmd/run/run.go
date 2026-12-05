@@ -29,20 +29,20 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	flags := &runFlags{}
 
 	cmd := &cobra.Command{
-		Use:   "run [plan.json | -]",
+		Use:   "run <plan.json | ->",
 		Short: "Execute an execllel parallel plan",
-		Args:  cobra.MaximumNArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var data []byte
 			var err error
 
-			if len(args) == 0 || args[0] == "-" {
+			if args[0] == "-" {
 				data, err = io.ReadAll(cmd.InOrStdin())
 				if err != nil {
 					return fmt.Errorf("failed to read plan from stdin: %w", err)
 				}
 				if len(data) == 0 {
-					return fmt.Errorf("no plan provided via stdin or file argument")
+					return fmt.Errorf("no plan provided via stdin")
 				}
 			} else {
 				data, err = os.ReadFile(args[0])

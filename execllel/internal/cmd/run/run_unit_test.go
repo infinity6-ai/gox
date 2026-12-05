@@ -18,7 +18,7 @@ func TestUnitRun_NewCommand(t *testing.T) {
 	cmd := run.NewCommand(ctx)
 
 	require.NotNil(t, cmd)
-	require.Equal(t, "run [plan.json | -]", cmd.Use)
+	require.Equal(t, "run <plan.json | ->", cmd.Use)
 
 	maxProcsFlag := cmd.Flags().Lookup("max-procs")
 	require.NotNil(t, maxProcsFlag)
@@ -135,12 +135,20 @@ func TestUnitRun_Execute(t *testing.T) {
 		})
 	})
 
-	t.Run("Missing plan returns error", func(t *testing.T) {
+	t.Run("Missing required argument returns error", func(t *testing.T) {
+		check(t, testScenario{
+			args:        []string{},
+			wantErr:     true,
+			errContains: "accepts 1 arg(s), received 0",
+		})
+	})
+
+	t.Run("Missing plan on stdin returns error", func(t *testing.T) {
 		check(t, testScenario{
 			args:        []string{"-"},
 			stdinInput:  "",
 			wantErr:     true,
-			errContains: "no plan provided",
+			errContains: "no plan provided via stdin",
 		})
 	})
 }
