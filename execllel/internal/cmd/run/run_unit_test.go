@@ -3,6 +3,8 @@ package run_test
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,18 +20,23 @@ func TestUnitRun_NewCommand(t *testing.T) {
 	require.NotNil(t, cmd)
 	require.Equal(t, "run [plan.json | -]", cmd.Use)
 
-	flag := cmd.Flags().Lookup("max-procs")
-	require.NotNil(t, flag)
-	require.Equal(t, "j", flag.Shorthand)
+	maxProcsFlag := cmd.Flags().Lookup("max-procs")
+	require.NotNil(t, maxProcsFlag)
+	require.Equal(t, "j", maxProcsFlag.Shorthand)
+
+	resultsFlag := cmd.Flags().Lookup("results")
+	require.NotNil(t, resultsFlag)
+	require.Equal(t, "", resultsFlag.DefValue)
 }
 
 func TestUnitRun_Execute(t *testing.T) {
 	type testScenario struct {
-		args        []string
-		stdinInput  string
-		wantOutput  string
-		wantErr     bool
-		errContains string
+		args          []string
+		stdinInput    string
+		wantOutput    string
+		wantErrOutput string
+		wantErr       bool
+		errContains   string
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -58,6 +65,9 @@ func TestUnitRun_Execute(t *testing.T) {
 		if s.wantOutput != "" {
 			require.Contains(t, outBuf.String(), s.wantOutput)
 		}
+		if s.wantErrOutput != "" {
+			require.Contains(t, errBuf.String(), s.wantErrOutput)
+		}
 	}
 
 	t.Run("Valid plan executes via stdin", func(t *testing.T) {
@@ -73,17 +83,47 @@ func TestUnitRun_Execute(t *testing.T) {
 		})
 	})
 
-	t.Run("JSON format flag produces json output", func(t *testing.T) {
+	t.Run("Results flag to stdout produces json output", func(t *testing.T) {
 		validPlan := `{
 			"commands": [
 				{"command": {"id": "j1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "json-test"]}}
 			]
 		}`
 		check(t, testScenario{
-			args:       []string{"-o", "json", "-"},
+			args:       []string{"--results", "-", "-"},
 			stdinInput: validPlan,
 			wantOutput: `"id": "j1"`,
 		})
+	})
+
+	t.Run("Results flag to stderr produces json on stderr", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "err-j1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "stderr-json-test"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:          []string{"--results", "-stderr", "-"},
+			stdinInput:    validPlan,
+			wantErrOutput: `"id": "err-j1"`,
+		})
+	})
+
+	t.Run("Results flag to file destination writes json to disk", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		outFile := filepath.Join(tmpDir, "results.json")
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "file-j1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "file-test"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:       []string{"--results", outFile, "-"},
+			stdinInput: validPlan,
+		})
+		content, err := os.ReadFile(outFile)
+		require.NoError(t, err)
+		require.Contains(t, string(content), `"id": "file-j1"`)
 	})
 
 	t.Run("Invalid json input returns error", func(t *testing.T) {

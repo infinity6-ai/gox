@@ -16,7 +16,7 @@ import (
 type runFlags struct {
 	maxProcs int
 	verbose  bool
-	output   string
+	results  string
 }
 
 // Prepare registers the run command under the given parent command.
@@ -71,13 +71,24 @@ func NewCommand(ctx context.Context) *cobra.Command {
 
 			waitErr := plannedllel.Run(cmd.Context(), &plan)
 
-			if flags.output == "json" {
+			if flags.results != "" {
 				encoded, jsonErr := json.MarshalIndent(plan.Results, "", "  ")
 				if jsonErr != nil {
 					return fmt.Errorf("failed to encode results as json: %w", jsonErr)
 				}
-				fmt.Fprintln(outWriter, string(encoded))
-			} else if flags.verbose {
+				switch flags.results {
+				case "-", "-stdout":
+					fmt.Fprintln(outWriter, string(encoded))
+				case "-stderr":
+					fmt.Fprintln(errWriter, string(encoded))
+				default:
+					if writeErr := os.WriteFile(flags.results, append(encoded, '\n'), 0644); writeErr != nil {
+						return fmt.Errorf("failed to write results to %s: %w", flags.results, writeErr)
+					}
+				}
+			}
+
+			if flags.verbose {
 				fmt.Fprintln(outWriter, "\n--- Execution Summary ---")
 				for _, r := range plan.Results {
 					if r.IsSkipped {
@@ -109,7 +120,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 
 	cmd.Flags().IntVarP(&flags.maxProcs, "max-procs", "j", 0, "Maximum number of parallel processes (default: unlimited)")
 	cmd.Flags().BoolVarP(&flags.verbose, "verbose", "v", false, "Display execution summary")
-	cmd.Flags().StringVarP(&flags.output, "output", "o", "text", "Output format (text or json)")
+	cmd.Flags().StringVar(&flags.results, "results", "", "Write JSON execution results to destination (file path, '-', '-stdout', or '-stderr')")
 
 	return cmd
 }
