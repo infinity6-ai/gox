@@ -60,8 +60,9 @@ func TestUnitExecllel_PushAndFutureWait(t *testing.T) {
 		t.Helper()
 		var outBuf bytes.Buffer
 		pool := execllel.New(t.Context(), execllel.Options{
-			BeforeProcess: func(c *execllel.Command) {
+			BeforeProcess: func(c *execllel.Command) error {
 				c.Stdout = &outBuf
+				return nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
@@ -241,9 +242,10 @@ func TestUnitExecllel_BeforeProcess(t *testing.T) {
 		var streamBuf bytes.Buffer
 
 		pool := execllel.New(t.Context(), execllel.Options{
-			BeforeProcess: func(cmd *execllel.Command) {
+			BeforeProcess: func(cmd *execllel.Command) error {
 				cmd.Env = append(cmd.Env, s.envKey+"="+s.envVal)
 				cmd.Stdout = &streamBuf
+				return nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
@@ -509,13 +511,14 @@ func TestUnitExecllel_AfterProcess(t *testing.T) {
 		)
 
 		pool := execllel.New(t.Context(), execllel.Options{
-			AfterProcess: func(res *execllel.CommandResult) {
+			AfterProcess: func(res *execllel.CommandResult) error {
 				mu.Lock()
 				defer mu.Unlock()
 				called = true
 				capturedCmd = res.Command
 				capturedRes = res
 				hookFinished = true
+				return nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
@@ -604,16 +607,18 @@ func TestUnitExecllel_ProcessLifecycleHooksOrder(t *testing.T) {
 		)
 
 		pool := execllel.New(t.Context(), execllel.Options{
-			BeforeProcess: func(c *execllel.Command) {
+			BeforeProcess: func(c *execllel.Command) error {
 				mu.Lock()
 				defer mu.Unlock()
 				events = append(events, "before:"+c.ID)
 				c.Stdout = &outBuf
+				return nil
 			},
-			AfterProcess: func(res *execllel.CommandResult) {
+			AfterProcess: func(res *execllel.CommandResult) error {
 				mu.Lock()
 				defer mu.Unlock()
 				events = append(events, "after:"+res.Command.ID)
+				return nil
 			},
 		})
 		defer func() { _ = pool.Close() }()
@@ -633,6 +638,143 @@ func TestUnitExecllel_ProcessLifecycleHooksOrder(t *testing.T) {
 				ID:  "lifecycle-1",
 				Cmd: sampleCmd(t, "echo", "lifecycle-test"),
 			},
+		})
+	})
+}
+
+func TestUnitExecllel_BeforeProcessError(t *testing.T) {
+	type testScenario struct {
+		hookErr     error
+		ignoreError bool
+		wantPoolErr bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		var (
+			mu          sync.Mutex
+			afterCalled bool
+			afterStatus execllel.JobStatus
+		)
+
+		pool := execllel.New(t.Context(), execllel.Options{
+			BeforeProcess: func(cmd *execllel.Command) error {
+				return s.hookErr
+			},
+			AfterProcess: func(res *execllel.CommandResult) error {
+				mu.Lock()
+				defer mu.Unlock()
+				afterCalled = true
+				afterStatus = res.Status
+				return nil
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:          "before-err-test",
+			Cmd:         sampleCmd(t, "echo", "should-not-run"),
+			IgnoreError: s.ignoreError,
+		})
+
+		waitErr := job.Wait()
+		require.Error(t, waitErr)
+		require.Contains(t, waitErr.Error(), "before process hook failed")
+		require.Contains(t, waitErr.Error(), s.hookErr.Error())
+
+		res, resErr := job.Result()
+		require.Error(t, resErr)
+		require.NotNil(t, res)
+		require.Equal(t, execllel.StatusFailed, res.Status)
+		require.Nil(t, res.ExitCode, "process should not have been executed")
+
+		poolErr := pool.Wait()
+		if s.wantPoolErr {
+			require.Error(t, poolErr)
+		} else {
+			require.NoError(t, poolErr)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		require.True(t, afterCalled, "AfterProcess should be called after BeforeProcess fails")
+		require.Equal(t, execllel.StatusFailed, afterStatus)
+	}
+
+	t.Run("BeforeProcess error aborts execution and marks job as failed", func(t *testing.T) {
+		check(t, testScenario{
+			hookErr:     fmt.Errorf("simulated setup failure"),
+			ignoreError: false,
+			wantPoolErr: true,
+		})
+	})
+
+	t.Run("BeforeProcess error with IgnoreError does not fail pool", func(t *testing.T) {
+		check(t, testScenario{
+			hookErr:     fmt.Errorf("ignorable setup failure"),
+			ignoreError: true,
+			wantPoolErr: false,
+		})
+	})
+}
+
+func TestUnitExecllel_AfterProcessError(t *testing.T) {
+	type testScenario struct {
+		hookErr     error
+		ignoreError bool
+		wantPoolErr bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		pool := execllel.New(t.Context(), execllel.Options{
+			AfterProcess: func(res *execllel.CommandResult) error {
+				return s.hookErr
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:          "after-err-test",
+			Cmd:         sampleCmd(t, "echo", "executed-ok"),
+			IgnoreError: s.ignoreError,
+		})
+
+		waitErr := job.Wait()
+		require.Error(t, waitErr)
+		require.Contains(t, waitErr.Error(), "after process hook failed")
+		require.Contains(t, waitErr.Error(), s.hookErr.Error())
+
+		res, resErr := job.Result()
+		require.Error(t, resErr)
+		require.NotNil(t, res)
+		require.Equal(t, execllel.StatusFailed, res.Status)
+		require.NotNil(t, res.ExitCode)
+		require.Equal(t, 0, *res.ExitCode, "original process exited successfully")
+
+		poolErr := pool.Wait()
+		if s.wantPoolErr {
+			require.Error(t, poolErr)
+		} else {
+			require.NoError(t, poolErr)
+		}
+	}
+
+	t.Run("AfterProcess error overrides successful command to failed", func(t *testing.T) {
+		check(t, testScenario{
+			hookErr:     fmt.Errorf("simulated cleanup failure"),
+			ignoreError: false,
+			wantPoolErr: true,
+		})
+	})
+
+	t.Run("AfterProcess error with IgnoreError does not fail pool", func(t *testing.T) {
+		check(t, testScenario{
+			hookErr:     fmt.Errorf("ignorable cleanup failure"),
+			ignoreError: true,
+			wantPoolErr: false,
 		})
 	})
 }

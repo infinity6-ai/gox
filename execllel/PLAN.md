@@ -52,8 +52,8 @@ type Plan struct {
     MaxConcurrency int                                   `json:"max_concurrency,omitempty"`
     BaseDir        string                                `json:"base_dir,omitempty"`
     Env            []string                              `json:"env,omitempty"`
-    BeforeProcess  func(cmd *Command)                    `json:"-"`
-    AfterProcess   func(res *Result)                     `json:"-"`
+    BeforeProcess  func(cmd *Command) error              `json:"-"`
+    AfterProcess   func(res *Result) error               `json:"-"`
     Commands       []Command                             `json:"commands"`
 
     // Results is populated upon return of Run().
@@ -73,18 +73,20 @@ func Run(ctx context.Context, plan *Plan) error
 ```
 
 ### Purpose of Lifecycle Hooks:
-- **`BeforeProcess func(cmd *Command)`**:
+- **`BeforeProcess func(cmd *Command) error`**:
   - Invoked right before `cmd.Command` is pushed to `execllel.Execllel`.
+  - If it returns an error, process launch is aborted and the task is marked as `StatusFailed`.
   - Allows callers to:
     - Dynamically attach custom `Stdout` / `Stderr` writers (e.g. prefixing logs with `[cmd-id]`).
     - Modify `cmd.Command.Dir` or append dynamic environment variables (`cmd.Command.Env`).
-    - Inspect dependencies or inject credentials at runtime.
-- **`AfterProcess func(res *Result)`**:
+    - Inspect dependencies, acquire locks, or fetch credentials at runtime.
+- **`AfterProcess func(res *Result) error`**:
   - Invoked immediately after a command finishes execution (or is skipped).
   - If executed: `res.IsSkipped == false`, and `res.Result` contains the `*execllel.CommandResult` (with `Status`, `ExitCode`, `StartTime`, `EndTime`, and `ErrMessage`).
   - If skipped: `res.IsSkipped == true`, and `res.Result == nil`.
+  - If it returns an error, the task is marked as `StatusFailed` (even if the subprocess had exited 0).
   - Allows callers to:
-    - Close writers/files opened in `BeforeProcess`.
+    - Close writers/files opened in `BeforeProcess` and verify post-conditions.
     - Log completion status or skip notifications in real time without waiting for the full plan to complete.
     - Send progress events.
 

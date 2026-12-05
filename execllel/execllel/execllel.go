@@ -18,11 +18,13 @@ type Options struct {
 
 	// BeforeProcess is an optional hook invoked before each command executes,
 	// allowing modification of Dir, Env, Stdout, Stderr, etc.
-	BeforeProcess func(cmd *Command) `json:"-"`
+	// If it returns an error, process execution is aborted and the job is marked as StatusFailed.
+	BeforeProcess func(cmd *Command) error `json:"-"`
 
 	// AfterProcess is an optional hook invoked after each command finishes executing,
 	// providing the final result for cleanup, logging, or metrics.
-	AfterProcess func(res *CommandResult) `json:"-"`
+	// If it returns an error, the job is marked as StatusFailed.
+	AfterProcess func(res *CommandResult) error `json:"-"`
 }
 
 // Execllel manages concurrent process execution with dependency handling and lifecycle controls.
@@ -160,7 +162,31 @@ func (x *Execllel) executeJob(job *Job) {
 	}
 
 	if x.opts.BeforeProcess != nil {
-		x.opts.BeforeProcess(&job.cmd)
+		if err := x.opts.BeforeProcess(&job.cmd); err != nil {
+			hookErr := fmt.Errorf("before process hook failed for command %s: %w", job.id, err)
+			job.status = StatusFailed
+			job.err = hookErr
+			job.result.Status = StatusFailed
+			job.result.ErrMessage = hookErr.Error()
+			job.mu.Unlock()
+
+			if !job.cmd.IgnoreError {
+				x.recordError(hookErr)
+			}
+
+			if x.opts.AfterProcess != nil {
+				if afterErr := x.opts.AfterProcess(job.result); afterErr != nil {
+					job.mu.Lock()
+					job.err = fmt.Errorf("%w; after process hook failed: %w", hookErr, afterErr)
+					job.result.ErrMessage = job.err.Error()
+					job.mu.Unlock()
+				}
+			}
+
+			close(job.doneChan)
+			x.wg.Done()
+			return
+		}
 	}
 
 	if len(job.cmd.Cmd) == 0 {
@@ -171,7 +197,12 @@ func (x *Execllel) executeJob(job *Job) {
 		job.mu.Unlock()
 
 		if x.opts.AfterProcess != nil {
-			x.opts.AfterProcess(job.result)
+			if afterErr := x.opts.AfterProcess(job.result); afterErr != nil {
+				job.mu.Lock()
+				job.err = fmt.Errorf("%w; after process hook failed: %w", job.err, afterErr)
+				job.result.ErrMessage = job.err.Error()
+				job.mu.Unlock()
+			}
 		}
 
 		close(job.doneChan)
@@ -240,7 +271,12 @@ func (x *Execllel) executeJob(job *Job) {
 		}
 
 		if x.opts.AfterProcess != nil {
-			x.opts.AfterProcess(job.result)
+			if afterErr := x.opts.AfterProcess(job.result); afterErr != nil {
+				job.mu.Lock()
+				job.err = fmt.Errorf("%w; after process hook failed: %w", job.err, afterErr)
+				job.result.ErrMessage = job.err.Error()
+				job.mu.Unlock()
+			}
 		}
 
 		close(job.doneChan)
@@ -295,7 +331,23 @@ func (x *Execllel) executeJob(job *Job) {
 	}
 
 	if x.opts.AfterProcess != nil {
-		x.opts.AfterProcess(job.result)
+		if afterErr := x.opts.AfterProcess(job.result); afterErr != nil {
+			hookErr := fmt.Errorf("after process hook failed for command %s: %w", job.id, afterErr)
+			job.mu.Lock()
+			job.status = StatusFailed
+			if job.err != nil {
+				job.err = fmt.Errorf("%w; %w", job.err, hookErr)
+			} else {
+				job.err = hookErr
+			}
+			job.result.Status = StatusFailed
+			job.result.ErrMessage = job.err.Error()
+			job.mu.Unlock()
+
+			if !job.cmd.IgnoreError {
+				x.recordError(job.err)
+			}
+		}
 	}
 
 	close(job.doneChan)

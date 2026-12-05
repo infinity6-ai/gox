@@ -75,9 +75,10 @@ func NewCommand(ctx context.Context) *cobra.Command {
 
 			opts := execllel.Options{
 				MaxConcurrency: maxConcurrency,
-				BeforeProcess: func(c *execllel.Command) {
+				BeforeProcess: func(c *execllel.Command) error {
 					c.Stdout = outWriter
 					c.Stderr = errWriter
+					return nil
 				},
 			}
 
