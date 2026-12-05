@@ -9,18 +9,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/infinity6-ai/gox/execllel/execllel"
+	"github.com/infinity6-ai/gox/execllel/plannedllel"
 	"github.com/spf13/cobra"
 )
-
-// Plan defines a declarative batch of commands with concurrency and environment settings.
-type Plan struct {
-	Name           string             `json:"name,omitempty"`
-	MaxConcurrency int                `json:"max_concurrency,omitempty"`
-	BaseDir        string             `json:"base_dir,omitempty"`
-	Env            []string           `json:"env,omitempty"`
-	Commands       []execllel.Command `json:"commands"`
-}
 
 type runFlags struct {
 	maxProcs int
@@ -60,62 +51,52 @@ func NewCommand(ctx context.Context) *cobra.Command {
 				}
 			}
 
-			var plan Plan
+			var plan plannedllel.Plan
 			if err := json.Unmarshal(data, &plan); err != nil {
 				return fmt.Errorf("invalid plan format: %w", err)
 			}
 
-			maxConcurrency := plan.MaxConcurrency
 			if cmd.Flags().Changed("max-procs") || flags.maxProcs > 0 {
-				maxConcurrency = flags.maxProcs
+				plan.MaxConcurrency = flags.maxProcs
 			}
 
 			outWriter := cmd.OutOrStdout()
 			errWriter := cmd.ErrOrStderr()
 
-			opts := execllel.Options{
-				MaxConcurrency: maxConcurrency,
-				BeforeProcess: func(c *execllel.Command) error {
-					c.Stdout = outWriter
-					c.Stderr = errWriter
-					return nil
-				},
+			plan.BeforeProcess = func(c *plannedllel.Command) error {
+				c.Command.Stdout = outWriter
+				c.Command.Stderr = errWriter
+				return nil
 			}
 
-			pool := execllel.New(cmd.Context(), opts)
-			defer func() { _ = pool.Close() }()
+			waitErr := plannedllel.Run(cmd.Context(), &plan)
 
-			for _, c := range plan.Commands {
-				if c.Dir == "" && plan.BaseDir != "" {
-					c.Dir = plan.BaseDir
-				}
-				if len(plan.Env) > 0 {
-					c.Env = append(plan.Env, c.Env...)
-				}
-				pool.Push(c)
-			}
-
-			waitErr := pool.Wait()
-
-			results := pool.Results()
 			if flags.output == "json" {
-				encoded, jsonErr := json.MarshalIndent(results, "", "  ")
+				encoded, jsonErr := json.MarshalIndent(plan.Results, "", "  ")
 				if jsonErr != nil {
 					return fmt.Errorf("failed to encode results as json: %w", jsonErr)
 				}
 				fmt.Fprintln(outWriter, string(encoded))
 			} else if flags.verbose {
 				fmt.Fprintln(outWriter, "\n--- Execution Summary ---")
-				for _, r := range results {
+				for _, r := range plan.Results {
+					if r.IsSkipped {
+						fmt.Fprintf(outWriter, "[%s] %s (skipped)\n", "skipped", r.Command.Command.ID)
+						continue
+					}
 					exitStr := "none"
-					if r.ExitCode != nil {
-						exitStr = fmt.Sprintf("%d", *r.ExitCode)
-					}
 					durStr := "unknown"
-					if r.StartTime != nil && r.EndTime != nil {
-						durStr = r.EndTime.Sub(*r.StartTime).String()
+					statusStr := "unknown"
+					if r.Result != nil {
+						statusStr = string(r.Result.Status)
+						if r.Result.ExitCode != nil {
+							exitStr = fmt.Sprintf("%d", *r.Result.ExitCode)
+						}
+						if r.Result.StartTime != nil && r.Result.EndTime != nil {
+							durStr = r.Result.EndTime.Sub(*r.Result.StartTime).String()
+						}
 					}
-					fmt.Fprintf(outWriter, "[%s] %s (exit: %s, duration: %s)\n", r.Status, r.Command.ID, exitStr, durStr)
+					fmt.Fprintf(outWriter, "[%s] %s (exit: %s, duration: %s)\n", statusStr, r.Command.Command.ID, exitStr, durStr)
 				}
 			}
 
