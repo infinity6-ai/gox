@@ -15,11 +15,11 @@ All work for this feature will be implemented in:
 
 **Plannedllel** is a declarative DAG (Directed Acyclic Graph) process orchestration engine layered on top of **`execllel`**.
 
-### Zero-Touch Architecture for `execllel`
-- **`execllel` remains 100% UNTOUCHED:**
-  - Zero modifications to `execllel.Command`, `execllel.Execllel`, or `execllel.JobStatus`.
-  - Serves strictly as the rock-solid, low-level execution engine (handling OS processes, process groups, timeouts, SIGTERM/SIGKILL, streaming I/O, and concurrency semaphore).
-- **`execllel/plannedllel/` handles all DAG logic & state:**
+### Separation of Concerns
+- **`execllel` (Complete Low-Level Execution Engine):**
+  - Provides process management, process groups, timeouts, SIGTERM/SIGKILL, streaming I/O, concurrency semaphore, and per-process `BeforeProcess` / `AfterProcess` hooks.
+  - Requires no further changes; fully tested and independent.
+- **`execllel/plannedllel/` (High-Level DAG & Planning Engine):**
   - Manages dependency resolution, default chaining rules, cycle detection, and DAG scheduling.
   - Defines its own `plannedllel.Command`, `plannedllel.Plan`, `plannedllel.Status`, and `plannedllel.Result`.
   - Dispatches tasks to `execllel.Execllel` only when their dependencies have completed, eliminating semaphore deadlock risks.
@@ -60,28 +60,11 @@ type Plan struct {
     Results        []Result                              `json:"results,omitempty"`
 }
 
-// Status describes the execution state of a planned command.
-type Status string
-
-const (
-    StatusPending   Status = "pending"
-    StatusRunning   Status = "running"
-    StatusCompleted Status = "completed"
-    StatusFailed    Status = "failed"
-    StatusStopped   Status = "stopped"
-    StatusKilled    Status = "killed"
-    StatusSkipped   Status = "skipped" // Handled purely in plannedllel
-)
-
 // Result captures the outcome of a planned command execution.
 type Result struct {
-    Command    *Command   `json:"command"`
-    Status     Status     `json:"status"`
-    ExitCode   *int       `json:"exit_code,omitempty"`
-    ErrMessage string     `json:"err_message,omitempty"`
-    Err        error      `json:"-"`
-    StartTime  *time.Time `json:"start_time,omitempty"`
-    EndTime    *time.Time `json:"end_time,omitempty"`
+    Command   *Command                `json:"command"`
+    IsSkipped bool                    `json:"is_skipped"`
+    Result    *execllel.CommandResult `json:"result,omitempty"`
 }
 
 // Run executes the plan to completion, blocking until all tasks finish or are cancelled.
@@ -97,12 +80,13 @@ func Run(ctx context.Context, plan *Plan) error
     - Modify `cmd.Command.Dir` or append dynamic environment variables (`cmd.Command.Env`).
     - Inspect dependencies or inject credentials at runtime.
 - **`AfterProcess func(res *Result)`**:
-  - Invoked immediately after a command finishes execution (or is skipped/failed).
-  - Since `res.Command` is a pointer to the original `*Command`, callers have direct access to all command configuration, outputs, exit code, and timings.
+  - Invoked immediately after a command finishes execution (or is skipped).
+  - If executed: `res.IsSkipped == false`, and `res.Result` contains the `*execllel.CommandResult` (with `Status`, `ExitCode`, `StartTime`, `EndTime`, and `ErrMessage`).
+  - If skipped: `res.IsSkipped == true`, and `res.Result == nil`.
   - Allows callers to:
     - Close writers/files opened in `BeforeProcess`.
-    - Log completion status and duration in real time without waiting for the full plan to complete.
-    - Send notifications or stream progress events.
+    - Log completion status or skip notifications in real time without waiting for the full plan to complete.
+    - Send progress events.
 
 ---
 
@@ -145,9 +129,9 @@ func Run(ctx context.Context, plan *Plan) error
 5. **Cascading Failure & Skips:**
    - If a dependency fails (`StatusFailed`) and `cmd.Command.IgnoreError` is `false`:
      - Downstream dependent tasks are **never pushed to `execllel`**.
-     - Their results are recorded as `StatusSkipped` with an explanatory error.
+     - Their results are recorded with `IsSkipped: true` and `Result: nil`.
 6. **Completion & Cleanup:**
-   - Blocks until all commands in the plan reach a terminal state (`StatusCompleted`, `StatusFailed`, `StatusSkipped`, `StatusStopped`).
+   - Blocks until all commands in the plan finish executing or are skipped.
    - Populates `plan.Results` in the original slice order.
    - Returns the first encountered unignored error (if any).
 
@@ -192,7 +176,7 @@ execllel/
 ## 8. Implementation Roadmap
 
 1. **Phase 1: DAG Resolution & Validation (`execllel/plannedllel/plannedllel_dag.go`)**
-   - Implement `Command`, `Status`, `Result`, and validation errors.
+   - Implement `Command`, `Plan`, `Result` models and validation errors.
    - Implement dependency expansion rule: `index == 0` (none), `index > 0` (prev), `["-"]` (none), explicit IDs.
    - Implement cycle detection and validation errors (`ErrCircularDependency`, `ErrDependencyNotFound`, `ErrDuplicateCommandID`).
    - Unit tests covering all graph scenarios in `execllel/plannedllel/plannedllel_dag_unit_test.go`.
