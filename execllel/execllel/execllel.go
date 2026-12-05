@@ -205,6 +205,10 @@ func (x *Execllel) executeJob(job *Job) {
 			}
 		}
 
+		if !job.cmd.IgnoreError {
+			x.recordError(job.err)
+		}
+
 		close(job.doneChan)
 		x.wg.Done()
 		return
