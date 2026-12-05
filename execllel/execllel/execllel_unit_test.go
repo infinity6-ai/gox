@@ -509,11 +509,11 @@ func TestUnitExecllel_AfterProcess(t *testing.T) {
 		)
 
 		pool := execllel.New(t.Context(), execllel.Options{
-			AfterProcess: func(c *execllel.Command, res *execllel.CommandResult) {
+			AfterProcess: func(res *execllel.CommandResult) {
 				mu.Lock()
 				defer mu.Unlock()
 				called = true
-				capturedCmd = c
+				capturedCmd = res.Command
 				capturedRes = res
 				hookFinished = true
 			},
@@ -610,10 +610,10 @@ func TestUnitExecllel_ProcessLifecycleHooksOrder(t *testing.T) {
 				events = append(events, "before:"+c.ID)
 				c.Stdout = &outBuf
 			},
-			AfterProcess: func(c *execllel.Command, res *execllel.CommandResult) {
+			AfterProcess: func(res *execllel.CommandResult) {
 				mu.Lock()
 				defer mu.Unlock()
-				events = append(events, "after:"+c.ID)
+				events = append(events, "after:"+res.Command.ID)
 			},
 		})
 		defer func() { _ = pool.Close() }()

@@ -22,7 +22,7 @@ type Options struct {
 
 	// AfterProcess is an optional hook invoked after each command finishes executing,
 	// providing the final result for cleanup, logging, or metrics.
-	AfterProcess func(cmd *Command, res *CommandResult) `json:"-"`
+	AfterProcess func(res *CommandResult) `json:"-"`
 }
 
 // Execllel manages concurrent process execution with dependency handling and lifecycle controls.
@@ -171,7 +171,7 @@ func (x *Execllel) executeJob(job *Job) {
 		job.mu.Unlock()
 
 		if x.opts.AfterProcess != nil {
-			x.opts.AfterProcess(&job.cmd, job.result)
+			x.opts.AfterProcess(job.result)
 		}
 
 		close(job.doneChan)
@@ -240,7 +240,7 @@ func (x *Execllel) executeJob(job *Job) {
 		}
 
 		if x.opts.AfterProcess != nil {
-			x.opts.AfterProcess(&job.cmd, job.result)
+			x.opts.AfterProcess(job.result)
 		}
 
 		close(job.doneChan)
@@ -295,7 +295,7 @@ func (x *Execllel) executeJob(job *Job) {
 	}
 
 	if x.opts.AfterProcess != nil {
-		x.opts.AfterProcess(&job.cmd, job.result)
+		x.opts.AfterProcess(job.result)
 	}
 
 	close(job.doneChan)
