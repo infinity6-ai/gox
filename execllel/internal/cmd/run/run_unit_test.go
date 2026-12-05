@@ -63,7 +63,7 @@ func TestUnitRun_Execute(t *testing.T) {
 	t.Run("Valid plan executes via stdin", func(t *testing.T) {
 		validPlan := `{
 			"commands": [
-				{"id": "c1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "internal-run-ok"]}
+				{"command": {"id": "c1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "internal-run-ok"]}}
 			]
 		}`
 		check(t, testScenario{
@@ -76,7 +76,7 @@ func TestUnitRun_Execute(t *testing.T) {
 	t.Run("JSON format flag produces json output", func(t *testing.T) {
 		validPlan := `{
 			"commands": [
-				{"id": "j1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "json-test"]}
+				{"command": {"id": "j1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "json-test"]}}
 			]
 		}`
 		check(t, testScenario{

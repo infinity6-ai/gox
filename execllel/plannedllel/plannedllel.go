@@ -2,7 +2,6 @@ package plannedllel
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -14,40 +13,6 @@ type Command struct {
 	Command      execllel.Command `json:"command"`
 	Dependencies []string         `json:"dependencies,omitempty"`
 	IgnoreError  bool             `json:"ignore_error,omitempty"`
-}
-
-// UnmarshalJSON supports unmarshaling Command from both nested ({"command": {...}, "dependencies": [...]})
-// and flat ({"id": "...", "cmd": [...], "dependencies": [...]}) JSON formats.
-func (c *Command) UnmarshalJSON(data []byte) error {
-	type commandAlias Command
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("failed to parse command json: %w", err)
-	}
-
-	if _, hasNested := raw["command"]; hasNested {
-		var alias commandAlias
-		if err := json.Unmarshal(data, &alias); err != nil {
-			return fmt.Errorf("failed to unmarshal nested command: %w", err)
-		}
-		*c = Command(alias)
-		return nil
-	}
-
-	if err := json.Unmarshal(data, &c.Command); err != nil {
-		return fmt.Errorf("failed to unmarshal flat command: %w", err)
-	}
-
-	var meta struct {
-		Dependencies []string `json:"dependencies,omitempty"`
-		IgnoreError  bool     `json:"ignore_error,omitempty"`
-	}
-	if err := json.Unmarshal(data, &meta); err != nil {
-		return fmt.Errorf("failed to unmarshal command metadata: %w", err)
-	}
-	c.Dependencies = meta.Dependencies
-	c.IgnoreError = meta.IgnoreError
-	return nil
 }
 
 // Plan defines a batch of planned commands with DAG dependencies, concurrency, and environment settings.
