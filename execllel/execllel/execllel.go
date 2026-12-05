@@ -23,9 +23,10 @@ type Options struct {
 
 	// AfterProcess is an optional hook invoked after each command finishes executing,
 	// providing the final result for cleanup, logging, or metrics.
-	// Returning ignoreError=true suppresses process failure from marking the pool as failed.
-	// Returning err!=nil marks the command as failed (or joins with process error).
-	AfterProcess func(res *CommandResult) (ignoreError bool, err error) `json:"-"`
+	// Returning ignoreOriginalErr=true suppresses the original process error.
+	// Returning err!=nil marks the command as failed (joined with original error if ignoreOriginalErr=false,
+	// or replacing original error if ignoreOriginalErr=true).
+	AfterProcess func(res *CommandResult) (ignoreOriginalErr bool, err error) `json:"-"`
 }
 
 // Execllel manages concurrent process execution with dependency handling and lifecycle controls.
@@ -172,19 +173,24 @@ func (x *Execllel) executeJob(job *Job) {
 			job.mu.Unlock()
 
 			var ignoreBeforeErr bool
+			var afterErr error
 			if x.opts.AfterProcess != nil {
-				var afterErr error
 				ignoreBeforeErr, afterErr = x.opts.AfterProcess(job.result)
 				if afterErr != nil {
-					hookErr = fmt.Errorf("%w; after process hook failed: %w", hookErr, afterErr)
+					hookErr := fmt.Errorf("after process hook failed for command %s: %w", job.id, afterErr)
 					job.mu.Lock()
-					job.err = hookErr
-					job.result.ErrMessage = hookErr.Error()
+					if !ignoreBeforeErr {
+						job.err = fmt.Errorf("%w; %w", job.err, hookErr)
+					} else {
+						job.err = hookErr
+					}
+					job.result.ErrMessage = job.err.Error()
 					job.mu.Unlock()
+					x.recordError(job.err)
 				}
 			}
 
-			if !ignoreBeforeErr {
+			if afterErr == nil && !ignoreBeforeErr {
 				x.recordError(job.err)
 			}
 
@@ -202,18 +208,24 @@ func (x *Execllel) executeJob(job *Job) {
 		job.mu.Unlock()
 
 		var ignoreEmptyErr bool
+		var afterErr error
 		if x.opts.AfterProcess != nil {
-			var afterErr error
 			ignoreEmptyErr, afterErr = x.opts.AfterProcess(job.result)
 			if afterErr != nil {
+				hookErr := fmt.Errorf("after process hook failed for command %s: %w", job.id, afterErr)
 				job.mu.Lock()
-				job.err = fmt.Errorf("%w; after process hook failed: %w", job.err, afterErr)
+				if !ignoreEmptyErr {
+					job.err = fmt.Errorf("%w; %w", job.err, hookErr)
+				} else {
+					job.err = hookErr
+				}
 				job.result.ErrMessage = job.err.Error()
 				job.mu.Unlock()
+				x.recordError(job.err)
 			}
 		}
 
-		if !ignoreEmptyErr {
+		if afterErr == nil && !ignoreEmptyErr {
 			x.recordError(job.err)
 		}
 
@@ -279,18 +291,24 @@ func (x *Execllel) executeJob(job *Job) {
 		job.mu.Unlock()
 
 		var ignoreStartErr bool
+		var afterErr error
 		if x.opts.AfterProcess != nil {
-			var afterErr error
 			ignoreStartErr, afterErr = x.opts.AfterProcess(job.result)
 			if afterErr != nil {
+				hookErr := fmt.Errorf("after process hook failed for command %s: %w", job.id, afterErr)
 				job.mu.Lock()
-				job.err = fmt.Errorf("%w; after process hook failed: %w", job.err, afterErr)
+				if !ignoreStartErr {
+					job.err = fmt.Errorf("%w; %w", job.err, hookErr)
+				} else {
+					job.err = hookErr
+				}
 				job.result.ErrMessage = job.err.Error()
 				job.mu.Unlock()
+				x.recordError(job.err)
 			}
 		}
 
-		if !ignoreStartErr {
+		if afterErr == nil && !ignoreStartErr {
 			x.recordError(job.err)
 		}
 
@@ -342,8 +360,8 @@ func (x *Execllel) executeJob(job *Job) {
 	job.mu.Unlock()
 
 	var ignoreProcessErr bool
+	var afterErr error
 	if x.opts.AfterProcess != nil {
-		var afterErr error
 		ignoreProcessErr, afterErr = x.opts.AfterProcess(job.result)
 		if afterErr != nil {
 			hookErr := fmt.Errorf("after process hook failed for command %s: %w", job.id, afterErr)
@@ -357,10 +375,12 @@ func (x *Execllel) executeJob(job *Job) {
 			job.result.Status = StatusFailed
 			job.result.ErrMessage = job.err.Error()
 			job.mu.Unlock()
+
+			x.recordError(job.err)
 		}
 	}
 
-	if job.err != nil && !ignoreProcessErr {
+	if job.err != nil && !ignoreProcessErr && afterErr == nil {
 		x.recordError(job.err)
 	}
 

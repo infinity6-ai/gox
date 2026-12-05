@@ -768,11 +768,11 @@ func TestUnitExecllel_AfterProcessError(t *testing.T) {
 		})
 	})
 
-	t.Run("AfterProcess error with IgnoreError does not fail pool", func(t *testing.T) {
+	t.Run("AfterProcess error with ignoreOriginalErr=true still fails pool with hook error", func(t *testing.T) {
 		check(t, testScenario{
-			hookErr:     fmt.Errorf("ignorable cleanup failure"),
+			hookErr:     fmt.Errorf("cleanup failure"),
 			ignoreError: true,
-			wantPoolErr: false,
+			wantPoolErr: true,
 		})
 	})
 }
@@ -796,6 +796,30 @@ func TestUnitExecllel_AfterProcessIgnoreAndJoinError(t *testing.T) {
 
 		require.Error(t, job.Wait())
 		require.NoError(t, pool.Wait())
+	})
+
+	t.Run("AfterProcess returns ignoreOriginalErr=true with new error replaces original error and fails pool", func(t *testing.T) {
+		pool := execllel.New(t.Context(), execllel.Options{
+			AfterProcess: func(res *execllel.CommandResult) (bool, error) {
+				return true, fmt.Errorf("custom replacement error")
+			},
+		})
+		defer func() { _ = pool.Close() }()
+
+		job := pool.Push(execllel.Command{
+			ID:  "exit-replace",
+			Cmd: sampleCmd(t, "exit", "3"),
+		})
+
+		waitErr := job.Wait()
+		require.Error(t, waitErr)
+		require.Contains(t, waitErr.Error(), "custom replacement error")
+		require.NotContains(t, waitErr.Error(), "exited with code 3")
+
+		poolErr := pool.Wait()
+		require.Error(t, poolErr)
+		require.Contains(t, poolErr.Error(), "custom replacement error")
+		require.NotContains(t, poolErr.Error(), "exited with code 3")
 	})
 
 	t.Run("AfterProcess returns ignoreError=false with error joining process and hook errors", func(t *testing.T) {
