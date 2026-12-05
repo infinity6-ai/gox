@@ -21,12 +21,12 @@ All work for this feature will be implemented in:
   - Serves strictly as the rock-solid, low-level execution engine (handling OS processes, process groups, timeouts, SIGTERM/SIGKILL, streaming I/O, and concurrency semaphore).
 - **`execllel/plannedllel/` handles all DAG logic & state:**
   - Manages dependency resolution, default chaining rules, cycle detection, and DAG scheduling.
-  - Defines its own `plannedllel.Command`, `plannedllel.Status`, and `plannedllel.Result`.
+  - Defines its own `plannedllel.Command`, `plannedllel.Plan`, `plannedllel.Status`, and `plannedllel.Result`.
   - Dispatches tasks to `execllel.Execllel` only when their dependencies have completed, eliminating semaphore deadlock risks.
 
 ---
 
-## 3. Command Definition & Explicit Composition
+## 3. Plan, Command, & Result Models
 
 Located in `execllel/plannedllel/plannedllel.go`:
 
@@ -34,6 +34,7 @@ Located in `execllel/plannedllel/plannedllel.go`:
 package plannedllel
 
 import (
+    "context"
     "time"
 
     "github.com/infinity6-ai/gox/execllel/execllel"
@@ -43,6 +44,19 @@ import (
 type Command struct {
     Command      execllel.Command `json:"command"`
     Dependencies []string         `json:"dependencies,omitempty"`
+}
+
+// Plan defines a batch of planned commands with DAG dependencies, concurrency, and environment settings.
+type Plan struct {
+    Name           string             `json:"name,omitempty"`
+    MaxConcurrency int                `json:"max_concurrency,omitempty"`
+    BaseDir        string             `json:"base_dir,omitempty"`
+    Env            []string           `json:"env,omitempty"`
+    BeforeProcess  func(cmd *Command) `json:"-"`
+    Commands       []Command          `json:"commands"`
+
+    // Results is populated upon return of Run().
+    Results        []Result           `json:"results,omitempty"`
 }
 
 // Status describes the execution state of a planned command.
@@ -67,21 +81,19 @@ type Result struct {
     StartTime  *time.Time `json:"start_time,omitempty"`
     EndTime    *time.Time `json:"end_time,omitempty"`
 }
+
+// Run executes the plan to completion, blocking until all tasks finish or are cancelled.
+// It populates plan.Results and returns the first encountered unignored execution or DAG error.
+func Run(ctx context.Context, plan *Plan) error
 ```
 
-### Advantages of Explicit Non-Embedded Composition:
-1. **Explicit, Unambiguous Syntax:**
-   ```go
-   plannedllel.Command{
-       Command: execllel.Command{
-           ID:  "build",
-           Cmd: []string{"go", "build", "./..."},
-       },
-       Dependencies: []string{"codegen"},
-   }
-   ```
-2. **Clear Boundaries:** No field promotion ambiguity or collisions between `plannedllel` and `execllel`.
-3. **Clean Serialization:** Direct 1-to-1 representation in JSON/YAML.
+### Purpose of `BeforeProcess` Hook:
+- Signature: `func(cmd *Command)`
+- Invoked right before `cmd.Command` is pushed to `execllel.Execllel`.
+- Allows callers to:
+  - Dynamically attach custom `Stdout` / `Stderr` writers (e.g. prefixing logs with `[cmd-id]`).
+  - Modify `cmd.Command.Dir` or append dynamic environment variables (`cmd.Command.Env`).
+  - Inspect dependencies or inject credentials at runtime.
 
 ---
 
@@ -106,18 +118,28 @@ type Result struct {
 
 ## 5. Execution Semantics & Zero Changes to `execllel`
 
-### How `plannedllel` Uses `execllel`:
-1. `plannedllel` initializes an underlying `pool := execllel.New(ctx, opts)`.
-2. Ready commands (those with all dependencies satisfied) are dispatched to the pool via `pool.Push(cmd.Command)`.
-3. `plannedllel` waits for the returned `*execllel.Job` handle:
-   - On successful exit: maps `execllel.CommandResult` to `plannedllel.Result` with `StatusCompleted`.
-   - On error: maps to `StatusFailed`.
-4. **Skipped Commands:**
-   - If a dependency fails and `IgnoreError` is `false`:
-     - Downstream dependent commands are **never submitted to `execllel`**.
-     - `plannedllel` creates their `Result` directly with `Status = StatusSkipped` and `ErrMessage = "skipped due to failed dependency: <depID>"`.
-5. **No Semaphore Deadlock:**
-   - Because commands are only submitted to `execllel.Push()` once their dependencies have completed, concurrency slots in `execllel` are never held by idle or waiting tasks.
+### How `plannedllel.Run` Executes:
+1. **DAG Preprocessing & Validation:**
+   - Normalizes IDs (`"0"`, `"1"`, ... if `cmd.Command.ID == ""`).
+   - Resolves all implicit dependencies (rule 1, 2, 3, 4).
+   - Validates uniqueness, missing references, self-dependencies, and cycles.
+2. **Environment & BaseDir Cascading:**
+   - If `plan.BaseDir != ""` and `cmd.Command.Dir == ""`, sets `cmd.Command.Dir = plan.BaseDir`.
+   - If `len(plan.Env) > 0`, prepends `plan.Env` to `cmd.Command.Env`.
+3. **Execution Pool:**
+   - Creates `pool := execllel.New(ctx, execllel.Options{MaxConcurrency: plan.MaxConcurrency})`.
+   - Ensures pool cleanup via `defer pool.Close()`.
+4. **DAG Scheduling Loop:**
+   - Ready tasks (whose dependencies are all `StatusCompleted`) invoke `plan.BeforeProcess(&cmd)` (if defined) and are then dispatched via `pool.Push(cmd.Command)`.
+   - Once a task finishes, its dependents are notified immediately via Go channels.
+5. **Cascading Failure & Skips:**
+   - If a dependency fails (`StatusFailed`) and `cmd.Command.IgnoreError` is `false`:
+     - Downstream dependent tasks are **never pushed to `execllel`**.
+     - Their results are recorded as `StatusSkipped` with an explanatory error.
+6. **Completion & Cleanup:**
+   - Blocks until all commands in the plan reach a terminal state (`StatusCompleted`, `StatusFailed`, `StatusSkipped`, `StatusStopped`).
+   - Populates `plan.Results` in the original slice order.
+   - Returns the first encountered unignored error (if any).
 
 ---
 
@@ -148,33 +170,29 @@ execllel/
 │   ├── execllel_job.go               # Job handle & lifecycle
 │   └── execllel_unit_test.go
 ├── plannedllel/                      # IMPLEMENTATION TARGET
-│   ├── plannedllel.go                 # Plannedllel runner, Options, Execute
+│   ├── plannedllel.go                 # Plan, Command, Result, Run(), BeforeProcess
 │   ├── plannedllel_dag.go             # Dependency resolution, DAG validation, cycle detection
-│   ├── plannedllel_unit_test.go       # Unit tests for execution & lifecycle
+│   ├── plannedllel_unit_test.go       # Unit tests for Run(), BeforeProcess, lifecycle
 │   └── plannedllel_dag_unit_test.go   # Unit tests for DAG resolution & cycle detection
-└── internal/cmd/run/                 # CLI 'run' command
+└── internal/cmd/run/                 # CLI 'run' command powered by plannedllel.Run()
 ```
-
-### Conventions Followed in `execllel/plannedllel/`:
-- **File Prefixing:** In directories with multiple Go files, every file is prefixed with the directory name: `plannedllel.go`, `plannedllel_dag.go`, `plannedllel_unit_test.go`, `plannedllel_dag_unit_test.go`.
-- **Testing:** `github.com/stretchr/testify` with `require`, explicit scenario sub-test pattern (`TestUnit...`), and dedicated test scenario structs.
-- **Error Handling:** Every error is wrapped via `fmt.Errorf("...: %w", err)`.
 
 ---
 
 ## 8. Implementation Roadmap
 
 1. **Phase 1: DAG Resolution & Validation (`execllel/plannedllel/plannedllel_dag.go`)**
-   - Implement `Command`, `Status`, `Result`.
+   - Implement `Command`, `Status`, `Result`, and validation errors.
    - Implement dependency expansion rule: `index == 0` (none), `index > 0` (prev), `["-"]` (none), explicit IDs.
    - Implement cycle detection and validation errors (`ErrCircularDependency`, `ErrDependencyNotFound`, `ErrDuplicateCommandID`).
    - Unit tests covering all graph scenarios in `execllel/plannedllel/plannedllel_dag_unit_test.go`.
 
 2. **Phase 2: Execution Engine (`execllel/plannedllel/plannedllel.go`)**
-   - Implement `Plannedllel` coordinator using `execllel.Execllel`.
+   - Implement `Plan` struct and `Run(ctx context.Context, plan *Plan) error`.
+   - Implement `BeforeProcess func(cmd *Command)` invocation before dispatching to `execllel`.
    - Dispatch ready tasks, track completion channels, cascade skips on dependency failure.
-   - Unit tests in `execllel/plannedllel/plannedllel_unit_test.go` covering linear chains, independent parallel roots (`["-"]`), diamond DAGs, and failure cascades.
+   - Unit tests in `execllel/plannedllel/plannedllel_unit_test.go` covering linear chains, independent parallel roots (`["-"]`), diamond DAGs, `BeforeProcess` customization, and failure cascades.
 
 3. **Phase 3: CLI Integration & Verification**
-   - Integrate with CLI or provide declarative JSON execution.
+   - Update `internal/cmd/run` to use `plannedllel.Run()`.
    - Run monorepo test suites (`./comp.sh execllel test` and `./build.sh test`).
