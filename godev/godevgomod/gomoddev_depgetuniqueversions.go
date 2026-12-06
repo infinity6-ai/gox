@@ -10,19 +10,18 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-// DepGetVersion extracts unique versions of module dependencies matching Prefix from a go.mod file content.
-type DepGetVersion struct {
+// DepGetUniqueVersions extracts unique versions of module dependencies matching Prefix from a go.mod file content.
+type DepGetUniqueVersions struct {
 	InputContent   string   `json:"input_content"`
 	Prefix         string   `json:"prefix"`
 	UniqueVersions []string `json:"unique_versions"`
-	Versions       []string `json:"versions,omitempty"`
 	OutputContent  string   `json:"output_content"`
 }
 
 // Execute extracts matching unique versions from InputContent and stores them in UniqueVersions and OutputContent.
-func (d *DepGetVersion) Execute(ctx context.Context) error {
+func (d *DepGetUniqueVersions) Execute(ctx context.Context) error {
 	if d == nil {
-		return fmt.Errorf("DepGetVersion instance cannot be nil")
+		return fmt.Errorf("DepGetUniqueVersions instance cannot be nil")
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -77,7 +76,6 @@ func (d *DepGetVersion) Execute(ctx context.Context) error {
 	}
 
 	d.UniqueVersions = uniqueList
-	d.Versions = uniqueList
 	d.OutputContent = strings.Join(uniqueList, "\n")
 
 	return nil

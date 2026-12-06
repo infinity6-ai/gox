@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUnitDepGetVersion_Execute(t *testing.T) {
+func TestUnitDepGetUniqueVersions_Execute(t *testing.T) {
 	type testScenario struct {
 		name          string
 		inputContent  string
@@ -18,7 +18,7 @@ func TestUnitDepGetVersion_Execute(t *testing.T) {
 		cancelContext bool
 		nilInstance   bool
 		expectedErr   string
-		validate      func(t *testing.T, op *godevgomod.DepGetVersion)
+		validate      func(t *testing.T, op *godevgomod.DepGetUniqueVersions)
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -31,9 +31,9 @@ func TestUnitDepGetVersion_Execute(t *testing.T) {
 			cancel()
 		}
 
-		var runner *godevgomod.DepGetVersion
+		var runner *godevgomod.DepGetUniqueVersions
 		if !s.nilInstance {
-			runner = &godevgomod.DepGetVersion{
+			runner = &godevgomod.DepGetUniqueVersions{
 				InputContent: s.inputContent,
 				Prefix:       s.prefix,
 			}
@@ -69,9 +69,8 @@ require (
 			name:         "Extracts single unique version from multiple matching requirements",
 			inputContent: initial,
 			prefix:       "github.com/infinity6-ai/gox",
-			validate: func(t *testing.T, op *godevgomod.DepGetVersion) {
+			validate: func(t *testing.T, op *godevgomod.DepGetUniqueVersions) {
 				require.Equal(t, []string{"v0.0.90"}, op.UniqueVersions)
-				require.Equal(t, []string{"v0.0.90"}, op.Versions)
 				require.Equal(t, "v0.0.90", op.OutputContent)
 			},
 		})
@@ -93,7 +92,7 @@ require (
 			name:         "Extracts multiple unique versions in sorted order",
 			inputContent: initial,
 			prefix:       "github.com/infinity6-ai/gox/",
-			validate: func(t *testing.T, op *godevgomod.DepGetVersion) {
+			validate: func(t *testing.T, op *godevgomod.DepGetUniqueVersions) {
 				require.Equal(t, []string{"v0.0.90", "v0.0.91", "v0.0.95"}, op.UniqueVersions)
 				require.Equal(t, "v0.0.90\nv0.0.91\nv0.0.95", op.OutputContent)
 			},
@@ -116,7 +115,7 @@ replace github.com/infinity6-ai/gox/local => ../local
 			name:         "Includes unique versions from matching versioned replace directives",
 			inputContent: initial,
 			prefix:       "github.com/infinity6-ai/gox",
-			validate: func(t *testing.T, op *godevgomod.DepGetVersion) {
+			validate: func(t *testing.T, op *godevgomod.DepGetUniqueVersions) {
 				require.Equal(t, []string{"v0.0.90", "v0.0.99"}, op.UniqueVersions)
 				require.Equal(t, "v0.0.90\nv0.0.99", op.OutputContent)
 			},
@@ -137,7 +136,7 @@ require (
 			name:         "Returns empty list when no dependencies match prefix",
 			inputContent: initial,
 			prefix:       "github.com/infinity6-ai/gox",
-			validate: func(t *testing.T, op *godevgomod.DepGetVersion) {
+			validate: func(t *testing.T, op *godevgomod.DepGetUniqueVersions) {
 				require.Empty(t, op.UniqueVersions)
 				require.Empty(t, op.OutputContent)
 			},
@@ -157,7 +156,7 @@ require (
 			name:         "Prefix does not match similar module prefix without boundary",
 			inputContent: initial,
 			prefix:       "github.com/infinity6-ai/gox",
-			validate: func(t *testing.T, op *godevgomod.DepGetVersion) {
+			validate: func(t *testing.T, op *godevgomod.DepGetUniqueVersions) {
 				require.Empty(t, op.UniqueVersions)
 			},
 		})
@@ -200,17 +199,17 @@ require (
 		})
 	})
 
-	t.Run("Returns error when DepGetVersion instance is nil", func(t *testing.T) {
+	t.Run("Returns error when DepGetUniqueVersions instance is nil", func(t *testing.T) {
 		check(t, testScenario{
-			name:        "Returns error when DepGetVersion instance is nil",
+			name:        "Returns error when DepGetUniqueVersions instance is nil",
 			nilInstance: true,
 			prefix:      "github.com/foo",
-			expectedErr: "DepGetVersion instance cannot be nil",
+			expectedErr: "DepGetUniqueVersions instance cannot be nil",
 		})
 	})
 }
 
-func TestUnitDepGetVersion_JSON(t *testing.T) {
+func TestUnitDepGetUniqueVersions_JSON(t *testing.T) {
 	ctx := context.Background()
 
 	rawJSON := `{
@@ -218,7 +217,7 @@ func TestUnitDepGetVersion_JSON(t *testing.T) {
 		"prefix": "github.com/infinity6-ai/gox"
 	}`
 
-	var runner godevgomod.DepGetVersion
+	var runner godevgomod.DepGetUniqueVersions
 	err := json.Unmarshal([]byte(rawJSON), &runner)
 	require.NoError(t, err)
 	require.Contains(t, runner.InputContent, "module sample")
@@ -239,4 +238,5 @@ func TestUnitDepGetVersion_JSON(t *testing.T) {
 	require.Contains(t, payload, "prefix")
 	require.Contains(t, payload, "unique_versions")
 	require.Contains(t, payload, "output_content")
+	require.NotContains(t, payload, "versions")
 }

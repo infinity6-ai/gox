@@ -1,5 +1,5 @@
-// Package cmdgetversion provides the CLI command for retrieving unique dependency versions from go.mod by prefix.
-package cmdgetversion
+// Package cmdgetuniqueversions provides the CLI command for retrieving unique dependency versions from go.mod by prefix.
+package cmdgetuniqueversions
 
 import (
 	"context"
@@ -13,23 +13,23 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type getVersionOptions struct {
+type getUniqueVersionsOptions struct {
 	prefix string
 }
 
-// Prepare registers the get-version command under the given parent command.
+// Prepare registers the get-unique-versions command under the given parent command.
 func Prepare(ctx context.Context, parentCmd *cobra.Command) *cobra.Command {
 	cmd := NewCommand(ctx)
 	parentCmd.AddCommand(cmd)
 	return cmd
 }
 
-// NewCommand creates and returns a new cobra.Command for get-version.
+// NewCommand creates and returns a new cobra.Command for get-unique-versions.
 func NewCommand(ctx context.Context) *cobra.Command {
-	opts := &getVersionOptions{}
+	opts := &getUniqueVersionsOptions{}
 
 	cmd := &cobra.Command{
-		Use:   "get-version <file|->",
+		Use:   "get-unique-versions <file|->",
 		Short: "Get unique dependency versions in go.mod matching a prefix",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,7 +57,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 				}
 			}
 
-			op := &godevgomod.DepGetVersion{
+			op := &godevgomod.DepGetUniqueVersions{
 				InputContent: string(inputBytes),
 				Prefix:       opts.prefix,
 			}
@@ -66,8 +66,8 @@ func NewCommand(ctx context.Context) *cobra.Command {
 				return fmt.Errorf("failed to get module versions: %w", err)
 			}
 
-			if op.OutputContent != "" {
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), op.OutputContent); err != nil {
+			for _, v := range op.UniqueVersions {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), v); err != nil {
 					return fmt.Errorf("failed to write output: %w", err)
 				}
 			}

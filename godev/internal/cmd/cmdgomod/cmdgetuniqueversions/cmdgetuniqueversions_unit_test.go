@@ -1,4 +1,4 @@
-package cmdgetversion_test
+package cmdgetuniqueversions_test
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdgetversion"
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdgetuniqueversions"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +34,7 @@ require (
 )
 `
 
-func TestUnitCmdGetVersion(t *testing.T) {
+func TestUnitCmdGetUniqueVersions(t *testing.T) {
 	ctx := context.Background()
 
 	type testScenario struct {
@@ -62,7 +62,7 @@ func TestUnitCmdGetVersion(t *testing.T) {
 			require.NoError(t, err)
 		}
 
-		cmd := cmdgetversion.NewCommand(ctx)
+		cmd := cmdgetuniqueversions.NewCommand(ctx)
 		var outBuf bytes.Buffer
 		cmd.SetOut(&outBuf)
 		cmd.SetErr(&outBuf)
@@ -94,9 +94,9 @@ func TestUnitCmdGetVersion(t *testing.T) {
 		}
 	}
 
-	t.Run("Extracts single unique version from file and writes to stdout", func(t *testing.T) {
+	t.Run("Extracts single unique version from file and writes each version per line", func(t *testing.T) {
 		check(t, testScenario{
-			name:      "Extracts single unique version from file and writes to stdout",
+			name:      "Extracts single unique version from file and writes each version per line",
 			setupFile: true,
 			args: []string{
 				"--prefix", "github.com/infinity6-ai/gox",
@@ -108,9 +108,9 @@ func TestUnitCmdGetVersion(t *testing.T) {
 		})
 	})
 
-	t.Run("Extracts multiple unique versions from file and writes to stdout separated by newline", func(t *testing.T) {
+	t.Run("Extracts multiple unique versions from file and writes each version per line", func(t *testing.T) {
 		check(t, testScenario{
-			name:           "Extracts multiple unique versions from file and writes to stdout separated by newline",
+			name:           "Extracts multiple unique versions from file and writes each version per line",
 			setupFile:      true,
 			initialContent: sampleMultiVersionGomod,
 			args: []string{
@@ -123,9 +123,9 @@ func TestUnitCmdGetVersion(t *testing.T) {
 		})
 	})
 
-	t.Run("Reads from stdin with dash argument and writes unique versions to stdout", func(t *testing.T) {
+	t.Run("Reads from stdin with dash argument and writes unique versions per line", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Reads from stdin with dash argument and writes unique versions to stdout",
+			name:         "Reads from stdin with dash argument and writes unique versions per line",
 			stdinContent: sampleMultiVersionGomod,
 			args: []string{
 				"--prefix", "github.com/infinity6-ai/gox",
