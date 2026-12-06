@@ -1,4 +1,4 @@
-package gomoddev
+package godevgomod
 
 import "context"
 
