@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod"
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork"
 	"github.com/infinity6-ai/gox/godev/version"
 	"github.com/spf13/cobra"
 )
@@ -28,6 +29,7 @@ func Prepare(ctx context.Context) *cobra.Command {
 	})
 
 	cmdgomod.Prepare(ctx, rootCmd)
+	cmdgowork.Prepare(ctx, rootCmd)
 
 	return rootCmd
 }

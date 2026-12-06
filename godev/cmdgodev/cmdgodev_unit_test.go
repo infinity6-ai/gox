@@ -27,6 +27,7 @@ func TestUnitCmdGodevPrepare(t *testing.T) {
 
 		hasVersion := false
 		hasGomod := false
+		hasGowork := false
 		for _, c := range cmd.Commands() {
 			if c.Name() == "version" {
 				hasVersion = true
@@ -34,14 +35,18 @@ func TestUnitCmdGodevPrepare(t *testing.T) {
 			if c.Name() == "gomod" {
 				hasGomod = true
 			}
+			if c.Name() == "gowork" {
+				hasGowork = true
+			}
 		}
 		require.True(t, hasVersion)
 		require.True(t, hasGomod)
+		require.True(t, hasGowork)
 	}
 
-	t.Run("Prepare returns root command with version and gomod subcommands", func(t *testing.T) {
+	t.Run("Prepare returns root command with version, gomod, and gowork subcommands", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Prepare returns root command with version and gomod subcommands",
+			name:         "Prepare returns root command with version, gomod, and gowork subcommands",
 			expectedName: "godev",
 		})
 	})
