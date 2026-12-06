@@ -27,6 +27,14 @@ func TestUnitRun_NewCommand(t *testing.T) {
 	resultsFlag := cmd.Flags().Lookup("results")
 	require.NotNil(t, resultsFlag)
 	require.Equal(t, "", resultsFlag.DefValue)
+
+	withCapturePrefixFlag := cmd.Flags().Lookup("with-capture-prefix")
+	require.NotNil(t, withCapturePrefixFlag)
+	require.Equal(t, "false", withCapturePrefixFlag.DefValue)
+
+	captureMaxLineFlag := cmd.Flags().Lookup("capture-max-line")
+	require.NotNil(t, captureMaxLineFlag)
+	require.Equal(t, "0", captureMaxLineFlag.DefValue)
 }
 
 func TestUnitRun_Execute(t *testing.T) {
@@ -35,6 +43,7 @@ func TestUnitRun_Execute(t *testing.T) {
 		stdinInput    string
 		wantOutput    string
 		wantErrOutput string
+		wantErrLines  []string
 		wantErr       bool
 		errContains   string
 	}
@@ -67,6 +76,9 @@ func TestUnitRun_Execute(t *testing.T) {
 		}
 		if s.wantErrOutput != "" {
 			require.Contains(t, errBuf.String(), s.wantErrOutput)
+		}
+		for _, line := range s.wantErrLines {
+			require.Contains(t, errBuf.String(), line)
 		}
 	}
 
@@ -149,6 +161,45 @@ func TestUnitRun_Execute(t *testing.T) {
 			stdinInput:  "",
 			wantErr:     true,
 			errContains: "no plan provided via stdin",
+		})
+	})
+
+	t.Run("With capture prefix streams line tags to stderr", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "p1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "captured-line"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:          []string{"--with-capture-prefix", "-"},
+			stdinInput:    validPlan,
+			wantErrOutput: "[p1:1] - captured-line",
+		})
+	})
+
+	t.Run("With capture prefix tags both stdout and stderr with :1 and :2 markers", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "p2", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "stream", "--stdout", "from-out", "--stderr", "from-err"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:         []string{"--with-capture-prefix", "-"},
+			stdinInput:   validPlan,
+			wantErrLines: []string{"[p2:1] - from-out", "[p2:2] - from-err"},
+		})
+	})
+
+	t.Run("Capture max line splits long lines into incomplete chunks with plus sign", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "chunk1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "ABCDEFGHIJK"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:          []string{"--with-capture-prefix", "--capture-max-line", "4", "-"},
+			stdinInput:    validPlan,
+			wantErrOutput: "[chunk1:1] + ABCD",
 		})
 	})
 }
