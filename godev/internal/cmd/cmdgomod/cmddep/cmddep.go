@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmddep/cmdgetuniqueversions"
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmddep/cmdgetversions"
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmddep/cmdsetversion"
 	"github.com/spf13/cobra"
 )
@@ -24,6 +25,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	}
 
 	cmdgetuniqueversions.Prepare(ctx, cmd)
+	cmdgetversions.Prepare(ctx, cmd)
 	cmdsetversion.Prepare(ctx, cmd)
 
 	return cmd

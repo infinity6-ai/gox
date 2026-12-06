@@ -26,6 +26,7 @@ func TestUnitCmdDepPrepare(t *testing.T) {
 
 		hasSetVersion := false
 		hasGetUniqueVersions := false
+		hasGetVersions := false
 		for _, c := range cmd.Commands() {
 			if c.Name() == "set-version" {
 				hasSetVersion = true
@@ -33,14 +34,18 @@ func TestUnitCmdDepPrepare(t *testing.T) {
 			if c.Name() == "get-unique-versions" {
 				hasGetUniqueVersions = true
 			}
+			if c.Name() == "get-versions" {
+				hasGetVersions = true
+			}
 		}
 		require.True(t, hasSetVersion)
 		require.True(t, hasGetUniqueVersions)
+		require.True(t, hasGetVersions)
 	}
 
-	t.Run("Prepare registers dep command with set-version and get-unique-versions subcommands", func(t *testing.T) {
+	t.Run("Prepare registers dep command with set-version, get-unique-versions, and get-versions subcommands", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Prepare registers dep command with set-version and get-unique-versions subcommands",
+			name:         "Prepare registers dep command with set-version, get-unique-versions, and get-versions subcommands",
 			expectedName: "dep",
 		})
 	})
