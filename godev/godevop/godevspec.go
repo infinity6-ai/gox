@@ -4,7 +4,12 @@ import (
 	"context"
 
 	"github.com/infinity6-ai/gox/commonz/errorz"
+	"github.com/infinity6-ai/gox/commonz/logz"
 )
+
+type tlogger logz.Type
+
+var logger = logz.Create(tlogger(true))
 
 type GodevOperation interface {
 	Execute(ctx context.Context) error

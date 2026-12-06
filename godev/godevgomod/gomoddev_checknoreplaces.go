@@ -95,6 +95,7 @@ func (c *CheckNoReplaces) Execute(ctx context.Context) error {
 				}
 
 				if d.Name() == "go.mod" {
+					logger.Info(ctx, "scanned file", map[string]any{"file": path})
 					content, err := os.ReadFile(path)
 					if err != nil {
 						return fmt.Errorf("failed to read %s: %w", path, err)
@@ -109,6 +110,7 @@ func (c *CheckNoReplaces) Execute(ctx context.Context) error {
 				return fmt.Errorf("failed to walk directory %s: %w", target, err)
 			}
 		} else {
+			logger.Info(ctx, "scanned file", map[string]any{"file": target})
 			content, err := os.ReadFile(target)
 			if err != nil {
 				return fmt.Errorf("failed to read %s: %w", target, err)

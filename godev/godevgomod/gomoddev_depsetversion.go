@@ -59,6 +59,13 @@ func (d *DepSetVersion) Execute(ctx context.Context) error {
 	for _, req := range f.Require {
 		if req != nil && matchesPrefix(req.Mod.Path) {
 			matchedPaths = append(matchedPaths, req.Mod.Path)
+			if req.Mod.Version != targetVersion {
+				logger.Info(ctx, "update require version", map[string]any{
+					"module": req.Mod.Path,
+					"old":    req.Mod.Version,
+					"new":    targetVersion,
+				})
+			}
 		}
 	}
 
@@ -70,6 +77,13 @@ func (d *DepSetVersion) Execute(ctx context.Context) error {
 
 	for _, rep := range f.Replace {
 		if rep != nil && rep.New.Version != "" && matchesPrefix(rep.New.Path) {
+			if rep.New.Version != targetVersion {
+				logger.Info(ctx, "update replace version", map[string]any{
+					"module": rep.New.Path,
+					"old":    rep.New.Version,
+					"new":    targetVersion,
+				})
+			}
 			if err := f.AddReplace(rep.Old.Path, rep.Old.Version, rep.New.Path, targetVersion); err != nil {
 				return fmt.Errorf("failed to set replace version for %s: %w", rep.Old.Path, err)
 			}

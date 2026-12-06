@@ -79,6 +79,8 @@ func (m *MonoRepoReplace) Execute(ctx context.Context) error {
 		}
 
 		if d.Name() == "go.mod" {
+			logger.Info(ctx, "scanned file", map[string]any{"file": path})
+
 			fileInfo, err := d.Info()
 			if err != nil {
 				return fmt.Errorf("failed to get file info for %s: %w", path, err)
@@ -149,6 +151,7 @@ func (m *MonoRepoReplace) Execute(ctx context.Context) error {
 					}
 				}
 				if !alreadyHas {
+					logger.Info(ctx, "add replace", map[string]any{"file": mf.path, "module": req.Mod.Path, "target": relPath})
 					if err := mf.file.AddReplace(req.Mod.Path, "", relPath, ""); err != nil {
 						return fmt.Errorf("failed to add replace directive in %s: %w", mf.path, err)
 					}
@@ -161,6 +164,7 @@ func (m *MonoRepoReplace) Execute(ctx context.Context) error {
 					continue
 				}
 				if _, isMonorepoMod := moduleDirMap[rep.Old.Path]; isMonorepoMod {
+					logger.Info(ctx, "drop replace", map[string]any{"file": mf.path, "module": rep.Old.Path})
 					if err := mf.file.DropReplace(rep.Old.Path, rep.Old.Version); err != nil {
 						return fmt.Errorf("failed to drop replace directive in %s: %w", mf.path, err)
 					}

@@ -72,6 +72,8 @@ func (c *CheckGomodNoReplaces) Execute(ctx context.Context) error {
 		useDiskPath = filepath.Clean(useDiskPath)
 
 		modPath := filepath.Join(useDiskPath, "go.mod")
+		logger.Info(ctx, "scanned file", map[string]any{"file": modPath})
+
 		modContent, err := os.ReadFile(modPath)
 		if err != nil {
 			return fmt.Errorf("failed to read %s: %w", modPath, err)

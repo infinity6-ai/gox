@@ -81,6 +81,8 @@ func (g *GomodReplaces) Execute(ctx context.Context) error {
 		useDiskPath = filepath.Clean(useDiskPath)
 
 		modPath := filepath.Join(useDiskPath, "go.mod")
+		logger.Info(ctx, "scanned file", map[string]any{"file": modPath})
+
 		info, err := os.Stat(modPath)
 		if err != nil {
 			return fmt.Errorf("failed to stat go.mod at %s: %w", modPath, err)
@@ -145,6 +147,7 @@ func (g *GomodReplaces) Execute(ctx context.Context) error {
 					}
 				}
 				if !alreadyHas {
+					logger.Info(ctx, "add replace", map[string]any{"file": mf.path, "module": req.Mod.Path, "target": relPath})
 					if err := mf.file.AddReplace(req.Mod.Path, "", relPath, ""); err != nil {
 						return fmt.Errorf("failed to add replace directive in %s: %w", mf.path, err)
 					}
@@ -157,6 +160,7 @@ func (g *GomodReplaces) Execute(ctx context.Context) error {
 					continue
 				}
 				if _, isMonorepoMod := moduleDirMap[rep.Old.Path]; isMonorepoMod {
+					logger.Info(ctx, "drop replace", map[string]any{"file": mf.path, "module": rep.Old.Path})
 					if err := mf.file.DropReplace(rep.Old.Path, rep.Old.Version); err != nil {
 						return fmt.Errorf("failed to drop replace directive in %s: %w", mf.path, err)
 					}
