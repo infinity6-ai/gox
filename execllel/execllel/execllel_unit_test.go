@@ -2,6 +2,7 @@ package execllel_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -909,6 +910,53 @@ func TestUnitExecllel_JobSignal(t *testing.T) {
 
 		require.NoError(t, job.Wait())
 		require.Contains(t, outBuf.String(), "caught signal: interrupt")
+	})
+}
+
+func TestUnitExecllel_CancelPendingJobConcurrentlyStopped(t *testing.T) {
+	t.Run("Does not leak WaitGroup when pending job is stopped before context cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		pool := execllel.New(ctx, execllel.Options{
+			MaxConcurrency: 1,
+		})
+
+		// Job 1 occupies the single concurrency slot
+		job1 := pool.Push(execllel.Command{
+			ID:  "occupier",
+			Cmd: sampleCmd(t, "sleep", "1s"),
+		})
+
+		// Job 2 is queued and waiting for concurrency slot
+		job2 := pool.Push(execllel.Command{
+			ID:  "waiting-job",
+			Cmd: sampleCmd(t, "echo", "never"),
+		})
+
+		// Stop job2 while it is pending
+		require.NoError(t, job2.Stop())
+		require.Equal(t, execllel.StatusStopped, job2.Status())
+
+		// Cancel context while job2's runJob is waiting for concurrency slot
+		cancel()
+
+		// Stop job1 so pool can exit
+		_ = job1.Stop()
+
+		// Wait must unblock cleanly and not deadlock/hang
+		done := make(chan struct{})
+		go func() {
+			_ = pool.Wait()
+			close(done)
+		}()
+
+		select {
+		case <-done:
+			// Passed!
+		case <-time.After(2 * time.Second):
+			t.Fatal("pool.Wait() deadlocked due to leaked WaitGroup in cancelPendingJob")
+		}
 	})
 }
 

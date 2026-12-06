@@ -122,17 +122,16 @@ func (x *Execllel) recordError(err error) {
 
 func (x *Execllel) cancelPendingJob(job *Job, status JobStatus, reason error) {
 	job.mu.Lock()
+	defer job.mu.Unlock()
+	defer x.wg.Done()
+
 	if job.status == StatusPending {
 		job.status = status
 		job.err = reason
 		job.result.Status = status
 		job.result.ErrMessage = reason.Error()
 		close(job.doneChan)
-		job.mu.Unlock()
-		x.wg.Done()
-		return
 	}
-	job.mu.Unlock()
 }
 
 func (x *Execllel) runJob(job *Job) {
