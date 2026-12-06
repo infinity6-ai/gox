@@ -26,9 +26,10 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	opts := &cyclicImportsOptions{}
 
 	cmd := &cobra.Command{
-		Use:   "cyclic-imports [go.mod]",
-		Short: "Fail if any circular dependency paths exist across module dependencies and submodules",
-		Args:  cobra.MaximumNArgs(1),
+		Use:          "cyclic-imports [go.mod]",
+		Short:        "Fail if any circular dependency paths exist across module dependencies and submodules",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			gomodPath := "go.mod"
 			if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
