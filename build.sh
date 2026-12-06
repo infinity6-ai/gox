@@ -16,6 +16,7 @@ function cmd_comps_list() {
   echo "bqz"
   echo "brwjsz"
   echo "execllel"
+  echo "godev"
 }
 
 function cmd_comps_exec() {
