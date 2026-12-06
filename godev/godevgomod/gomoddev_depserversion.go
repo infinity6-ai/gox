@@ -1,32 +1,31 @@
 package godevgomod
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"strings"
 
 	"golang.org/x/mod/modfile"
 )
 
-// DepSetVersion updates the required versions of module dependencies matching Prefix in a go.mod file.
+// DepSetVersion updates the required versions of module dependencies matching Prefix in a go.mod file content.
 type DepSetVersion struct {
-	Gomod         string
-	Prefix        string
-	TargetVersion string
+	InputContent  string `json:"input_content"`
+	Prefix        string `json:"prefix"`
+	TargetVersion string `json:"target_version"`
+	OutputContent string `json:"output_content"`
 }
 
 // NewDepSetVersion constructs a new DepSetVersion instance.
-func NewDepSetVersion(gomod, prefix, targetVersion string) *DepSetVersion {
+func NewDepSetVersion(inputContent, prefix, targetVersion string) *DepSetVersion {
 	return &DepSetVersion{
-		Gomod:         gomod,
+		InputContent:  inputContent,
 		Prefix:        prefix,
 		TargetVersion: targetVersion,
 	}
 }
 
-// Execute performs the version update on the specified go.mod file.
+// Execute performs the version update on the provided InputContent and stores the result in OutputContent.
 func (d *DepSetVersion) Execute(ctx context.Context) error {
 	if d == nil {
 		return fmt.Errorf("DepSetVersion instance cannot be nil")
@@ -34,6 +33,10 @@ func (d *DepSetVersion) Execute(ctx context.Context) error {
 
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("context canceled: %w", err)
+	}
+
+	if strings.TrimSpace(d.InputContent) == "" {
+		return fmt.Errorf("input content is required")
 	}
 
 	prefix := strings.TrimSpace(d.Prefix)
@@ -50,23 +53,13 @@ func (d *DepSetVersion) Execute(ctx context.Context) error {
 		targetVersion = "v" + targetVersion
 	}
 
-	gomodPath := strings.TrimSpace(d.Gomod)
-	if gomodPath == "" {
-		gomodPath = "go.mod"
-	}
-
-	content, err := os.ReadFile(gomodPath)
-	if err != nil {
-		return fmt.Errorf("failed to read go.mod file at %s: %w", gomodPath, err)
-	}
-
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("context canceled: %w", err)
 	}
 
-	f, err := modfile.Parse(gomodPath, content, nil)
+	f, err := modfile.Parse("go.mod", []byte(d.InputContent), nil)
 	if err != nil {
-		return fmt.Errorf("failed to parse go.mod file at %s: %w", gomodPath, err)
+		return fmt.Errorf("failed to parse input go.mod content: %w", err)
 	}
 
 	prefixClean := strings.TrimSuffix(prefix, "/")
@@ -98,21 +91,9 @@ func (d *DepSetVersion) Execute(ctx context.Context) error {
 
 	formatted, err := f.Format()
 	if err != nil {
-		return fmt.Errorf("failed to format go.mod file at %s: %w", gomodPath, err)
+		return fmt.Errorf("failed to format go.mod content: %w", err)
 	}
 
-	if bytes.Equal(content, formatted) {
-		return nil
-	}
-
-	info, err := os.Stat(gomodPath)
-	if err != nil {
-		return fmt.Errorf("failed to stat go.mod file at %s: %w", gomodPath, err)
-	}
-
-	if err := os.WriteFile(gomodPath, formatted, info.Mode().Perm()); err != nil {
-		return fmt.Errorf("failed to write updated go.mod file at %s: %w", gomodPath, err)
-	}
-
+	d.OutputContent = string(formatted)
 	return nil
 }

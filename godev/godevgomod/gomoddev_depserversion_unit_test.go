@@ -2,8 +2,7 @@ package godevgomod_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"encoding/json"
 	"testing"
 
 	"github.com/infinity6-ai/gox/godev/godevgomod"
@@ -14,14 +13,13 @@ import (
 func TestUnitDepSetVersion_Execute(t *testing.T) {
 	type testScenario struct {
 		name          string
-		initialGomod  string
+		inputContent  string
 		prefix        string
 		targetVersion string
-		customGomod   func(dir string) string
 		cancelContext bool
 		nilInstance   bool
 		expectedErr   string
-		validate      func(t *testing.T, gomodPath string, content string)
+		validate      func(t *testing.T, output string)
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -34,19 +32,9 @@ func TestUnitDepSetVersion_Execute(t *testing.T) {
 			cancel()
 		}
 
-		tmpDir := t.TempDir()
-		var gomodPath string
-		if s.customGomod != nil {
-			gomodPath = s.customGomod(tmpDir)
-		} else if s.initialGomod != "" {
-			gomodPath = filepath.Join(tmpDir, "go.mod")
-			err := os.WriteFile(gomodPath, []byte(s.initialGomod), 0o644)
-			require.NoError(t, err)
-		}
-
 		var runner *godevgomod.DepSetVersion
 		if !s.nilInstance {
-			runner = godevgomod.NewDepSetVersion(gomodPath, s.prefix, s.targetVersion)
+			runner = godevgomod.NewDepSetVersion(s.inputContent, s.prefix, s.targetVersion)
 		}
 
 		err := runner.Execute(ctx)
@@ -57,14 +45,9 @@ func TestUnitDepSetVersion_Execute(t *testing.T) {
 		}
 
 		require.NoError(t, err)
+		require.NotNil(t, runner)
 		if s.validate != nil {
-			readPath := gomodPath
-			if readPath == "" {
-				readPath = "go.mod"
-			}
-			updatedContent, err := os.ReadFile(readPath)
-			require.NoError(t, err)
-			s.validate(t, readPath, string(updatedContent))
+			s.validate(t, runner.OutputContent)
 		}
 	}
 
@@ -82,11 +65,11 @@ require (
 `
 		check(t, testScenario{
 			name:          "Updates multiple matching requirements and preserves non-matching",
-			initialGomod:  initial,
+			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox",
 			targetVersion: "v0.0.91",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				f, err := modfile.Parse(gomodPath, []byte(content), nil)
+			validate: func(t *testing.T, output string) {
+				f, err := modfile.Parse("go.mod", []byte(output), nil)
 				require.NoError(t, err)
 				foundCommonz := false
 				foundVersionz := false
@@ -122,11 +105,11 @@ require (
 `
 		check(t, testScenario{
 			name:          "Preserves comments and indirect annotations",
-			initialGomod:  initial,
+			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox/",
 			targetVersion: "v0.0.95",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				require.Contains(t, content, "github.com/infinity6-ai/gox/indirectpkg v0.0.95 // indirect")
+			validate: func(t *testing.T, output string) {
+				require.Contains(t, output, "github.com/infinity6-ai/gox/indirectpkg v0.0.95 // indirect")
 			},
 		})
 	})
@@ -140,11 +123,11 @@ require github.com/infinity6-ai/gox/commonz v0.0.1
 `
 		check(t, testScenario{
 			name:          "Normalizes target version without v prefix",
-			initialGomod:  initial,
+			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox",
 			targetVersion: "1.2.3",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				f, err := modfile.Parse(gomodPath, []byte(content), nil)
+			validate: func(t *testing.T, output string) {
+				f, err := modfile.Parse("go.mod", []byte(output), nil)
 				require.NoError(t, err)
 				require.Len(t, f.Require, 1)
 				require.Equal(t, "v1.2.3", f.Require[0].Mod.Version)
@@ -164,11 +147,11 @@ require (
 `
 		check(t, testScenario{
 			name:          "Prefix does not match similar module prefix without boundary",
-			initialGomod:  initial,
+			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox",
 			targetVersion: "v0.0.99",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				f, err := modfile.Parse(gomodPath, []byte(content), nil)
+			validate: func(t *testing.T, output string) {
+				f, err := modfile.Parse("go.mod", []byte(output), nil)
 				require.NoError(t, err)
 				for _, req := range f.Require {
 					if req.Mod.Path == "github.com/infinity6-ai/gox/commonz" {
@@ -194,11 +177,11 @@ replace github.com/infinity6-ai/gox/fsz => ../fsz
 `
 		check(t, testScenario{
 			name:          "Updates versioned replace directives matching prefix",
-			initialGomod:  initial,
+			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox",
 			targetVersion: "v0.0.99",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				f, err := modfile.Parse(gomodPath, []byte(content), nil)
+			validate: func(t *testing.T, output string) {
+				f, err := modfile.Parse("go.mod", []byte(output), nil)
 				require.NoError(t, err)
 				require.Equal(t, "v0.0.99", f.Require[0].Mod.Version)
 
@@ -215,7 +198,7 @@ replace github.com/infinity6-ai/gox/fsz => ../fsz
 		})
 	})
 
-	t.Run("Leaves file untouched when no dependencies match prefix", func(t *testing.T) {
+	t.Run("Leaves content unchanged when no dependencies match prefix", func(t *testing.T) {
 		initial := `module github.com/infinity6-ai/gox/versionz
 
 go 1.26.1
@@ -226,12 +209,12 @@ require (
 )
 `
 		check(t, testScenario{
-			name:          "Leaves file untouched when no dependencies match prefix",
-			initialGomod:  initial,
+			name:          "Leaves content unchanged when no dependencies match prefix",
+			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox",
 			targetVersion: "v0.0.99",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				f, err := modfile.Parse(gomodPath, []byte(content), nil)
+			validate: func(t *testing.T, output string) {
+				f, err := modfile.Parse("go.mod", []byte(output), nil)
 				require.NoError(t, err)
 				require.Len(t, f.Require, 2)
 				require.Equal(t, "v1.10.2", f.Require[0].Mod.Version)
@@ -240,41 +223,20 @@ require (
 		})
 	})
 
-	t.Run("Defaults to go.mod in working directory when Gomod is empty", func(t *testing.T) {
-		initial := `module sample
-
-go 1.26.1
-
-require github.com/infinity6-ai/gox/commonz v0.0.1
-`
+	t.Run("Returns error when input content is empty", func(t *testing.T) {
 		check(t, testScenario{
-			name: "Defaults to go.mod in working directory when Gomod is empty",
-			customGomod: func(dir string) string {
-				cwd, err := os.Getwd()
-				require.NoError(t, err)
-				err = os.Chdir(dir)
-				require.NoError(t, err)
-				t.Cleanup(func() {
-					_ = os.Chdir(cwd)
-				})
-				err = os.WriteFile("go.mod", []byte(initial), 0o644)
-				require.NoError(t, err)
-				return ""
-			},
-			prefix:        "github.com/infinity6-ai/gox",
+			name:          "Returns error when input content is empty",
+			inputContent:  "",
+			prefix:        "github.com/foo",
 			targetVersion: "v0.0.99",
-			validate: func(t *testing.T, gomodPath string, content string) {
-				localContent, err := os.ReadFile("go.mod")
-				require.NoError(t, err)
-				require.Contains(t, string(localContent), "v0.0.99")
-			},
+			expectedErr:   "input content is required",
 		})
 	})
 
 	t.Run("Returns error when prefix is empty", func(t *testing.T) {
 		check(t, testScenario{
 			name:          "Returns error when prefix is empty",
-			initialGomod:  "module test\n\ngo 1.26.1\n",
+			inputContent:  "module test\n\ngo 1.26.1\n",
 			prefix:        "",
 			targetVersion: "v0.0.99",
 			expectedErr:   "prefix is required",
@@ -284,39 +246,27 @@ require github.com/infinity6-ai/gox/commonz v0.0.1
 	t.Run("Returns error when target version is empty", func(t *testing.T) {
 		check(t, testScenario{
 			name:          "Returns error when target version is empty",
-			initialGomod:  "module test\n\ngo 1.26.1\n",
+			inputContent:  "module test\n\ngo 1.26.1\n",
 			prefix:        "github.com/foo",
 			targetVersion: "",
 			expectedErr:   "target version is required",
 		})
 	})
 
-	t.Run("Returns error when go.mod file does not exist", func(t *testing.T) {
+	t.Run("Returns error when input content has invalid syntax", func(t *testing.T) {
 		check(t, testScenario{
-			name: "Returns error when go.mod file does not exist",
-			customGomod: func(dir string) string {
-				return filepath.Join(dir, "nonexistent", "go.mod")
-			},
+			name:          "Returns error when input content has invalid syntax",
+			inputContent:  "this is not valid go mod syntax {{{{",
 			prefix:        "github.com/foo",
 			targetVersion: "v1.0.0",
-			expectedErr:   "failed to read go.mod file",
-		})
-	})
-
-	t.Run("Returns error when go.mod file has invalid syntax", func(t *testing.T) {
-		check(t, testScenario{
-			name:          "Returns error when go.mod file has invalid syntax",
-			initialGomod:  "this is not valid go mod syntax {{{{",
-			prefix:        "github.com/foo",
-			targetVersion: "v1.0.0",
-			expectedErr:   "failed to parse go.mod file",
+			expectedErr:   "failed to parse input go.mod content",
 		})
 	})
 
 	t.Run("Returns error when context is canceled", func(t *testing.T) {
 		check(t, testScenario{
 			name:          "Returns error when context is canceled",
-			initialGomod:  "module test\n\ngo 1.26.1\n",
+			inputContent:  "module test\n\ngo 1.26.1\n",
 			prefix:        "github.com/foo",
 			targetVersion: "v1.0.0",
 			cancelContext: true,
@@ -333,4 +283,38 @@ require github.com/infinity6-ai/gox/commonz v0.0.1
 			expectedErr:   "DepSetVersion instance cannot be nil",
 		})
 	})
+}
+
+func TestUnitDepSetVersion_JSON(t *testing.T) {
+	ctx := context.Background()
+
+	rawJSON := `{
+		"input_content": "module sample\n\ngo 1.26.1\n\nrequire github.com/infinity6-ai/gox/commonz v0.0.1\n",
+		"prefix": "github.com/infinity6-ai/gox",
+		"target_version": "v0.0.99"
+	}`
+
+	var runner godevgomod.DepSetVersion
+	err := json.Unmarshal([]byte(rawJSON), &runner)
+	require.NoError(t, err)
+	require.Contains(t, runner.InputContent, "module sample")
+	require.Equal(t, "github.com/infinity6-ai/gox", runner.Prefix)
+	require.Equal(t, "v0.0.99", runner.TargetVersion)
+
+	err = runner.Execute(ctx)
+	require.NoError(t, err)
+	require.Contains(t, runner.OutputContent, "github.com/infinity6-ai/gox/commonz v0.0.99")
+
+	marshaled, err := json.Marshal(&runner)
+	require.NoError(t, err)
+
+	var payload map[string]any
+	err = json.Unmarshal(marshaled, &payload)
+	require.NoError(t, err)
+
+	require.Contains(t, payload, "input_content")
+	require.Contains(t, payload, "prefix")
+	require.Contains(t, payload, "target_version")
+	require.Contains(t, payload, "output_content")
+	require.Equal(t, runner.OutputContent, payload["output_content"])
 }
