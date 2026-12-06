@@ -69,6 +69,13 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			outWriter := cmd.OutOrStdout()
 			errWriter := cmd.ErrOrStderr()
 
+			var errMu sync.Mutex
+			printErrLine := func(format string, args ...any) {
+				errMu.Lock()
+				defer errMu.Unlock()
+				fmt.Fprintf(errWriter, format, args...)
+			}
+
 			var lineChannel *linewriterchannelz.LineWriterChannel[string]
 			var lineWg sync.WaitGroup
 			cmdWriters := make(map[string][]*linewriterz.LineWriter)
@@ -99,13 +106,17 @@ func NewCommand(ctx context.Context) *cobra.Command {
 							if ev.Line.Incomplete {
 								sep = "+"
 							}
-							fmt.Fprintf(errWriter, "%s %s %s\n", ev.State, sep, ev.Line.Line)
+							printErrLine("%s %s %s\n", ev.State, sep, ev.Line.Line)
 						}
 					}
 				}()
 			}
 
 			plan.BeforeProcess = func(c *plannedllel.Command) error {
+				if flags.verbose {
+					printErrLine("%-*s * * started\n", maxIDLen, c.Command.ID)
+				}
+
 				if flags.withCapturePrefix {
 					var maxArgs []int
 					if flags.captureMaxLine > 0 {
@@ -145,6 +156,27 @@ func NewCommand(ctx context.Context) *cobra.Command {
 						_ = w.Close()
 					}
 				}
+
+				if flags.verbose && res.Command != nil {
+					id := res.Command.Command.ID
+					if res.IsSkipped {
+						printErrLine("%-*s * * skipped\n", maxIDLen, id)
+					} else {
+						statusStr := "unknown"
+						exitStr := "none"
+						durStr := "unknown"
+						if res.Result != nil {
+							statusStr = string(res.Result.Status)
+							if res.Result.ExitCode != nil {
+								exitStr = fmt.Sprintf("%d", *res.Result.ExitCode)
+							}
+							if res.Result.StartTime != nil && res.Result.EndTime != nil {
+								durStr = res.Result.EndTime.Sub(*res.Result.StartTime).String()
+							}
+						}
+						printErrLine("%-*s * * %s (exit: %s, duration: %s)\n", maxIDLen, id, statusStr, exitStr, durStr)
+					}
+				}
 				return false, nil
 			}
 
@@ -169,29 +201,6 @@ func NewCommand(ctx context.Context) *cobra.Command {
 					if writeErr := os.WriteFile(flags.results, append(encoded, '\n'), 0644); writeErr != nil {
 						return fmt.Errorf("failed to write results to %s: %w", flags.results, writeErr)
 					}
-				}
-			}
-
-			if flags.verbose {
-				for _, r := range plan.Results {
-					id := r.Command.Command.ID
-					if r.IsSkipped {
-						fmt.Fprintf(errWriter, "%-*s - - skipped\n", maxIDLen, id)
-						continue
-					}
-					exitStr := "none"
-					durStr := "unknown"
-					statusStr := "unknown"
-					if r.Result != nil {
-						statusStr = string(r.Result.Status)
-						if r.Result.ExitCode != nil {
-							exitStr = fmt.Sprintf("%d", *r.Result.ExitCode)
-						}
-						if r.Result.StartTime != nil && r.Result.EndTime != nil {
-							durStr = r.Result.EndTime.Sub(*r.Result.StartTime).String()
-						}
-					}
-					fmt.Fprintf(errWriter, "%-*s - - %s (exit: %s, duration: %s)\n", maxIDLen, id, statusStr, exitStr, durStr)
 				}
 			}
 

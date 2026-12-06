@@ -227,7 +227,7 @@ func TestUnitRun_Execute(t *testing.T) {
 			args:         []string{"-v", "-"},
 			stdinInput:   validPlan,
 			wantOutput:   "v-out",
-			wantErrLines: []string{"v-step - - completed (exit: 0,"},
+			wantErrLines: []string{"v-step * * started", "v-step * * completed (exit: 0,"},
 		})
 	})
 }
