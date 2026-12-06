@@ -872,12 +872,29 @@ func TestUnitExecllel_CommandTimeoutProcessGroup(t *testing.T) {
 	})
 }
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestUnitExecllel_JobSignal(t *testing.T) {
 	t.Run("Signal forwards OS signal to running command", func(t *testing.T) {
 		pool := execllel.New(t.Context(), execllel.Options{})
 		defer func() { _ = pool.Close() }()
 
-		var outBuf bytes.Buffer
+		var outBuf syncBuffer
 		job := pool.Push(execllel.Command{
 			ID:     "trap-job",
 			Cmd:    sampleCmd(t, "trap"),
