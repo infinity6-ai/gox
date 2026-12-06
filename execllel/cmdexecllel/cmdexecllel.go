@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"sync"
 
+	"github.com/infinity6-ai/gox/execllel/internal/cmd/pool"
 	"github.com/infinity6-ai/gox/execllel/internal/cmd/run"
 	"github.com/infinity6-ai/gox/versionz/version"
 	"github.com/spf13/cobra"
@@ -30,6 +31,7 @@ func Prepare(ctx context.Context) *cobra.Command {
 	})
 
 	run.Prepare(ctx, rootCmd)
+	pool.Prepare(ctx, rootCmd)
 
 	return rootCmd
 }
