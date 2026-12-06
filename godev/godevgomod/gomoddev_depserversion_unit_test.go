@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/infinity6-ai/gox/godev/godevgomod"
+	"github.com/infinity6-ai/gox/godev/godevop"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/modfile"
 )
@@ -37,17 +38,17 @@ func TestUnitDepSetVersion_Execute(t *testing.T) {
 			runner = godevgomod.NewDepSetVersion(s.inputContent, s.prefix, s.targetVersion)
 		}
 
-		err := runner.Execute(ctx)
 		if s.expectedErr != "" {
+			_, err := godevop.Execute(ctx, runner)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), s.expectedErr)
 			return
 		}
 
-		require.NoError(t, err)
-		require.NotNil(t, runner)
+		op := godevop.MustExecute(ctx, runner)
+		require.NotNil(t, op)
 		if s.validate != nil {
-			s.validate(t, runner.OutputContent)
+			s.validate(t, op.OutputContent)
 		}
 	}
 
@@ -301,11 +302,10 @@ func TestUnitDepSetVersion_JSON(t *testing.T) {
 	require.Equal(t, "github.com/infinity6-ai/gox", runner.Prefix)
 	require.Equal(t, "v0.0.99", runner.TargetVersion)
 
-	err = runner.Execute(ctx)
-	require.NoError(t, err)
-	require.Contains(t, runner.OutputContent, "github.com/infinity6-ai/gox/commonz v0.0.99")
+	op := godevop.MustExecute(ctx, &runner)
+	require.Contains(t, op.OutputContent, "github.com/infinity6-ai/gox/commonz v0.0.99")
 
-	marshaled, err := json.Marshal(&runner)
+	marshaled, err := json.Marshal(op)
 	require.NoError(t, err)
 
 	var payload map[string]any
@@ -316,5 +316,5 @@ func TestUnitDepSetVersion_JSON(t *testing.T) {
 	require.Contains(t, payload, "prefix")
 	require.Contains(t, payload, "target_version")
 	require.Contains(t, payload, "output_content")
-	require.Equal(t, runner.OutputContent, payload["output_content"])
+	require.Equal(t, op.OutputContent, payload["output_content"])
 }
