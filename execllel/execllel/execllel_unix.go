@@ -55,7 +55,7 @@ func killProcess(pid int, pgid int, osCmd *exec.Cmd) error {
 func cancelProcessGroup(osCmd *exec.Cmd) error {
 	if osCmd != nil && osCmd.Process != nil && osCmd.Process.Pid > 0 {
 		if err := syscall.Kill(-osCmd.Process.Pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-			return err
+			return fmt.Errorf("failed to cancel process group for pid %d: %w", osCmd.Process.Pid, err)
 		}
 	}
 	return nil

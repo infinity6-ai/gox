@@ -130,7 +130,10 @@ func (j *Job) Stop() error {
 		if j.osCmd != nil && j.osCmd.Process != nil {
 			pid = j.osCmd.Process.Pid
 		}
-		return terminateProcess(pid, j.pgid, j.osCmd)
+		if err := terminateProcess(pid, j.pgid, j.osCmd); err != nil {
+			return fmt.Errorf("failed to stop job %s: %w", j.id, err)
+		}
+		return nil
 
 	default:
 		return nil
@@ -161,7 +164,10 @@ func (j *Job) Kill() error {
 		if j.cancelCmd != nil {
 			j.cancelCmd()
 		}
-		return err
+		if err != nil {
+			return fmt.Errorf("failed to kill job %s: %w", j.id, err)
+		}
+		return nil
 
 	default:
 		return nil
@@ -180,7 +186,10 @@ func (j *Job) Signal(sig os.Signal) error {
 	if j.osCmd != nil && j.osCmd.Process != nil {
 		pid = j.osCmd.Process.Pid
 	}
-	return signalProcess(pid, j.pgid, j.osCmd, sig)
+	if err := signalProcess(pid, j.pgid, j.osCmd, sig); err != nil {
+		return fmt.Errorf("failed to send signal %s to job %s: %w", sig, j.id, err)
+	}
+	return nil
 }
 
 // WaitAll blocks until all specified jobs complete and returns the first error encountered.

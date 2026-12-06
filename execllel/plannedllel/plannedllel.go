@@ -50,7 +50,7 @@ func Run(ctx context.Context, plan *Plan) error {
 
 	dag, err := ResolveDAG(plan.Commands)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to resolve plan DAG: %w", err)
 	}
 
 	// Apply Plan-level BaseDir and Env defaults to commands where omitted
