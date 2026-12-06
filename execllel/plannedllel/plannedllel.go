@@ -2,11 +2,15 @@ package plannedllel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/infinity6-ai/gox/execllel/execllel"
 )
+
+// ErrSkip can be returned by BeforeProcess to cleanly skip command execution without treating it as an error.
+var ErrSkip = errors.New("skip command")
 
 // Command pairs an execllel.Command with its DAG execution dependencies and error handling policy.
 type Command struct {
@@ -144,6 +148,14 @@ func Run(ctx context.Context, plan *Plan) error {
 			// Step 3: BeforeProcess hook
 			if plan.BeforeProcess != nil {
 				if beforeErr := plan.BeforeProcess(n.Command); beforeErr != nil {
+					if errors.Is(beforeErr, ErrSkip) {
+						res.IsSkipped = true
+						if plan.AfterProcess != nil {
+							_, _ = plan.AfterProcess(res)
+						}
+						return
+					}
+
 					hookErr := fmt.Errorf("before process hook failed for command %s: %w", n.ID, beforeErr)
 					res.IsSkipped = false
 					res.Result = &execllel.CommandResult{

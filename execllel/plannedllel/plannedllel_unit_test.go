@@ -265,4 +265,84 @@ func TestUnitPlannedllel_Run(t *testing.T) {
 			},
 		})
 	})
+
+	t.Run("BeforeProcess returning ErrSkip cleanly skips command without failing plan", func(t *testing.T) {
+		check(t, testScenario{
+			plan: plannedllel.Plan{
+				BeforeProcess: func(cmd *plannedllel.Command) error {
+					if cmd.Command.ID == "skip-me" {
+						return plannedllel.ErrSkip
+					}
+					return nil
+				},
+				Commands: []plannedllel.Command{
+					{Command: execllel.Command{ID: "run-me", Cmd: sampleCmd(t, "echo", "executed")}},
+					{
+						Command:      execllel.Command{ID: "skip-me", Cmd: sampleCmd(t, "echo", "never")},
+						Dependencies: []string{"-"},
+					},
+				},
+			},
+			wantErr: false,
+			verify: func(t *testing.T, plan *plannedllel.Plan) {
+				require.Len(t, plan.Results, 2)
+				require.False(t, plan.Results[0].IsSkipped)
+				require.Equal(t, execllel.StatusCompleted, plan.Results[0].Result.Status)
+
+				require.True(t, plan.Results[1].IsSkipped)
+				require.Nil(t, plan.Results[1].Result)
+			},
+		})
+	})
+
+	t.Run("Fail-fast can be implemented dynamically via ErrSkip in callbacks", func(t *testing.T) {
+		var fastFailMu sync.Mutex
+		var fastFailed bool
+
+		check(t, testScenario{
+			plan: plannedllel.Plan{
+				BeforeProcess: func(cmd *plannedllel.Command) error {
+					fastFailMu.Lock()
+					failed := fastFailed
+					fastFailMu.Unlock()
+					if failed {
+						return plannedllel.ErrSkip
+					}
+					return nil
+				},
+				AfterProcess: func(res *plannedllel.Result) (bool, error) {
+					if res.Result != nil && res.Result.Status != execllel.StatusCompleted && !res.Command.IgnoreError {
+						fastFailMu.Lock()
+						fastFailed = true
+						fastFailMu.Unlock()
+					}
+					return false, nil
+				},
+				Commands: []plannedllel.Command{
+					{Command: execllel.Command{ID: "f1", Cmd: sampleCmd(t, "exit", "1")}},
+					{
+						Command:      execllel.Command{ID: "running-sibling", Cmd: sampleCmd(t, "sleep", "150ms")},
+						Dependencies: []string{"-"},
+					},
+					{
+						Command:      execllel.Command{ID: "unstarted-task", Cmd: sampleCmd(t, "echo", "never")},
+						Dependencies: []string{"running-sibling"},
+					},
+				},
+			},
+			wantErr: true,
+			verify: func(t *testing.T, plan *plannedllel.Plan) {
+				require.Len(t, plan.Results, 3)
+
+				require.False(t, plan.Results[0].IsSkipped)
+				require.Equal(t, execllel.StatusFailed, plan.Results[0].Result.Status)
+
+				require.False(t, plan.Results[1].IsSkipped)
+				require.Equal(t, execllel.StatusCompleted, plan.Results[1].Result.Status)
+
+				require.True(t, plan.Results[2].IsSkipped)
+				require.Nil(t, plan.Results[2].Result)
+			},
+		})
+	})
 }

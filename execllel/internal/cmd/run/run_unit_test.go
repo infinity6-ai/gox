@@ -35,6 +35,10 @@ func TestUnitRun_NewCommand(t *testing.T) {
 	captureMaxLineFlag := cmd.Flags().Lookup("capture-max-line")
 	require.NotNil(t, captureMaxLineFlag)
 	require.Equal(t, "0", captureMaxLineFlag.DefValue)
+
+	fastFailFlag := cmd.Flags().Lookup("fast-fail")
+	require.NotNil(t, fastFailFlag)
+	require.Equal(t, "false", fastFailFlag.DefValue)
 }
 
 func TestUnitRun_Execute(t *testing.T) {
@@ -228,6 +232,21 @@ func TestUnitRun_Execute(t *testing.T) {
 			stdinInput:   validPlan,
 			wantOutput:   "v-out",
 			wantErrLines: []string{"v-step * * started", "v-step * * completed (exit: 0,"},
+		})
+	})
+
+	t.Run("Fast-fail flag skips subsequent commands on failure", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "f1", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "exit", "1"]}},
+				{"command": {"id": "f2", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "should-not-run"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:         []string{"--fast-fail", "-v", "-"},
+			stdinInput:   validPlan,
+			wantErr:      true,
+			wantErrLines: []string{"f2 * * skipped"},
 		})
 	})
 }

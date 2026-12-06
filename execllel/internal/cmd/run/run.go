@@ -13,6 +13,7 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/ioz/linewriterz"
 	"github.com/infinity6-ai/gox/commonz/ioz/linewriterz/linewriterchannelz"
+	"github.com/infinity6-ai/gox/execllel/execllel"
 	"github.com/infinity6-ai/gox/execllel/plannedllel"
 	"github.com/spf13/cobra"
 )
@@ -23,6 +24,7 @@ type runFlags struct {
 	results           string
 	withCapturePrefix bool
 	captureMaxLine    int
+	fastFail          bool
 }
 
 // Prepare registers the run command under the given parent command.
@@ -67,6 +69,9 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			if cmd.Flags().Changed("max-procs") || flags.maxProcs > 0 {
 				plan.MaxConcurrency = flags.maxProcs
 			}
+
+			var fastFailMu sync.Mutex
+			var fastFailed bool
 
 			outWriter := cmd.OutOrStdout()
 			errWriter := cmd.ErrOrStderr()
@@ -115,6 +120,15 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			}
 
 			plan.BeforeProcess = func(c *plannedllel.Command) error {
+				if flags.fastFail {
+					fastFailMu.Lock()
+					failed := fastFailed
+					fastFailMu.Unlock()
+					if failed {
+						return plannedllel.ErrSkip
+					}
+				}
+
 				if flags.verbose {
 					printErrLine("%-*s * * started\n", maxIDLen, c.Command.ID)
 				}
@@ -148,6 +162,12 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			}
 
 			plan.AfterProcess = func(res *plannedllel.Result) (bool, error) {
+				if flags.fastFail && res.Result != nil && res.Result.Status != execllel.StatusCompleted && res.Command != nil && !res.Command.IgnoreError {
+					fastFailMu.Lock()
+					fastFailed = true
+					fastFailMu.Unlock()
+				}
+
 				if flags.withCapturePrefix && res.Command != nil {
 					cmdWritersMu.Lock()
 					writers := cmdWriters[res.Command.Command.ID]
@@ -218,6 +238,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	cmd.Flags().StringVar(&flags.results, "results", "", "Write JSON execution results to destination (file path, '-', ':stdout', or ':stderr')")
 	cmd.Flags().BoolVar(&flags.withCapturePrefix, "with-capture-prefix", false, "Stream process stdout and stderr to stderr with prefixed [id:1] and [id:2] line tags")
 	cmd.Flags().IntVar(&flags.captureMaxLine, "capture-max-line", 0, "Maximum line byte size for line capturing before splitting into incomplete chunks (default: 64KB)")
+	cmd.Flags().BoolVar(&flags.fastFail, "fast-fail", false, "Do not start any new commands if a command fails (waits for currently running commands)")
 
 	return cmd
 }
