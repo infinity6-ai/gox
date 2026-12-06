@@ -4,7 +4,7 @@ import "context"
 
 type DepSetVersion struct {
 	Gomod         string
-	Regex         string
+	Prefix        string
 	TargetVersion string
 }
 
