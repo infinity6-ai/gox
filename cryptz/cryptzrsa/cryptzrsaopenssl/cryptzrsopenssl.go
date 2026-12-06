@@ -5,9 +5,9 @@ import (
 	"crypto/rsa"
 	"fmt"
 	"os"
+	"os/exec"
 
 	"github.com/infinity6-ai/gox/commonz/errorz"
-	"github.com/infinity6-ai/gox/commonz/execz"
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/cryptz/cryptzrsa/cryptzrsaimpl"
 )
@@ -32,10 +32,7 @@ func (s *RSAServiceOpenssl) PrivKeyCreate(bits int) *rsa.PrivateKey {
 	privKeyFilePath := filez.CreateTempFile("private_key.pem", nil) // Create empty temp file
 	defer os.Remove(privKeyFilePath)
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: []string{"genrsa", "-out", privKeyFilePath, fmt.Sprintf("%d", bits)},
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", "genrsa", "-out", privKeyFilePath, fmt.Sprintf("%d", bits)).Run()
 	errorz.Check(err)
 
 	keyData := filez.MustReadFile(privKeyFilePath, 4096) // Max size for 2048-bit RSA key PEM
@@ -72,10 +69,7 @@ func (s *RSAServiceOpenssl) Sign(privateKey *rsa.PrivateKey, message []byte) []b
 	sigFilePath := filez.CreateTempFile("signature.bin", nil) // Create empty temp file
 	defer os.Remove(sigFilePath)
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: []string{"dgst", "-sha256", "-sign", privKeyFilePath, "-out", sigFilePath, msgFilePath},
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", "dgst", "-sha256", "-sign", privKeyFilePath, "-out", sigFilePath, msgFilePath).Run()
 	errorz.Check(err)
 
 	signature := filez.MustReadFile(sigFilePath, 2048) // Max size for a 256-byte signature (RSA 2048-bit)
@@ -92,10 +86,7 @@ func (s *RSAServiceOpenssl) Verify(publicKey *rsa.PublicKey, message []byte, sig
 	sigFilePath := filez.CreateTempFile("signature.bin", signature)
 	defer os.Remove(sigFilePath)
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: []string{"dgst", "-sha256", "-verify", pubKeyFilePath, "-signature", sigFilePath, msgFilePath},
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", "dgst", "-sha256", "-verify", pubKeyFilePath, "-signature", sigFilePath, msgFilePath).Run()
 	return err == nil
 }
 
@@ -120,10 +111,7 @@ func (s *RSAServiceOpenssl) PubEncryptOEAP(publicKey *rsa.PublicKey, label []byt
 		args = append(args, "-pkeyopt", "rsa_oaep_label:"+labelHex)
 	}
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: args,
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", args...).Run()
 	errorz.Check(err)
 
 	return filez.MustReadFile(outFilePath, 4096).Bytes() // Max size for RSA 2048-bit encrypted data
@@ -145,10 +133,7 @@ func (s *RSAServiceOpenssl) PrivDecryptOEAP(privateKey *rsa.PrivateKey, label []
 		args = append(args, "-pkeyopt", "rsa_oaep_label:"+labelHex)
 	}
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: args,
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", args...).Run()
 	errorz.Check(err)
 
 	return filez.MustReadFile(outFilePath, 4096).Bytes()

@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"os"
+	"os/exec"
 
 	"github.com/infinity6-ai/gox/commonz/errorz"
-	"github.com/infinity6-ai/gox/commonz/execz"
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/cryptz/cryptz25519/cryptz25519impl"
 )
@@ -31,10 +31,7 @@ func (s *Service25519Openssl) PrivKeyCreate() ed25519.PrivateKey {
 	privKeyFilePath := filez.CreateTempFile("private_key.pem", nil)
 	defer os.Remove(privKeyFilePath)
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: []string{"genpkey", "-algorithm", "ED25519", "-out", privKeyFilePath},
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", "genpkey", "-algorithm", "ED25519", "-out", privKeyFilePath).Run()
 	errorz.Check(err)
 
 	keyData := filez.MustReadFile(privKeyFilePath, 4096)
@@ -75,10 +72,7 @@ func (s *Service25519Openssl) Sign(privateKey ed25519.PrivateKey, message []byte
 	sigFilePath := filez.CreateTempFile("signature.bin", nil)
 	defer os.Remove(sigFilePath)
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: []string{"pkeyutl", "-sign", "-inkey", privKeyFilePath, "-rawin", "-in", msgFilePath, "-out", sigFilePath},
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", "pkeyutl", "-sign", "-inkey", privKeyFilePath, "-rawin", "-in", msgFilePath, "-out", sigFilePath).Run()
 	errorz.Check(err)
 
 	signature := filez.MustReadFile(sigFilePath, 256)
@@ -95,10 +89,7 @@ func (s *Service25519Openssl) Verify(publicKey ed25519.PublicKey, message []byte
 	sigFilePath := filez.CreateTempFile("signature.bin", signature)
 	defer os.Remove(sigFilePath)
 
-	err := execz.New(s.ctx, execz.Options{
-		Bin:  "openssl",
-		Args: []string{"pkeyutl", "-verify", "-pubin", "-inkey", pubKeyFilePath, "-rawin", "-in", msgFilePath, "-sigfile", sigFilePath},
-	}).Run(s.ctx, 0, 0)
+	err := exec.CommandContext(s.ctx, "openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pubKeyFilePath, "-rawin", "-in", msgFilePath, "-sigfile", sigFilePath).Run()
 	return err == nil
 }
 
