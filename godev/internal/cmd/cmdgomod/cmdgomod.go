@@ -4,8 +4,7 @@ package cmdgomod
 import (
 	"context"
 
-	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdgetuniqueversions"
-	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdsetversion"
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmddep"
 	"github.com/spf13/cobra"
 )
 
@@ -23,8 +22,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 		Short: "Go module development commands",
 	}
 
-	cmdgetuniqueversions.Prepare(ctx, cmd)
-	cmdsetversion.Prepare(ctx, cmd)
+	cmddep.Prepare(ctx, cmd)
 
 	return cmd
 }

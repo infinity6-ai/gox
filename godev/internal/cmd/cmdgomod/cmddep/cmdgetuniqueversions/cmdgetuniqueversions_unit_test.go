@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdgetuniqueversions"
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmddep/cmdgetuniqueversions"
 	"github.com/stretchr/testify/require"
 )
 
