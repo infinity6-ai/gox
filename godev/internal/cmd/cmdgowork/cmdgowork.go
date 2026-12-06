@@ -4,6 +4,7 @@ package cmdgowork
 import (
 	"context"
 
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork/cmdcheck"
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork/cmdgomodreplaces"
 	"github.com/spf13/cobra"
 )
@@ -23,6 +24,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	}
 
 	cmdgomodreplaces.Prepare(ctx, cmd)
+	cmdcheck.Prepare(ctx, cmd)
 
 	return cmd
 }

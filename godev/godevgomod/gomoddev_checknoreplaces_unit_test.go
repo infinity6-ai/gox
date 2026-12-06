@@ -72,39 +72,6 @@ func TestUnitCheckNoReplaces_Execute(t *testing.T) {
 		require.Len(t, op.FoundReplaces, 1)
 	})
 
-	t.Run("Passes when go.work references modules with no replaces", func(t *testing.T) {
-		dir := t.TempDir()
-		subA := filepath.Join(dir, "subA")
-		require.NoError(t, os.MkdirAll(subA, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(subA, "go.mod"), []byte("module a\n\ngo 1.26\n"), 0o644))
-
-		goworkPath := filepath.Join(dir, "go.work")
-		require.NoError(t, os.WriteFile(goworkPath, []byte("go 1.26\n\nuse ./subA\n"), 0o644))
-
-		op := godevop.MustExecute(ctx, &godevgomod.CheckNoReplaces{
-			Target: goworkPath,
-		})
-		require.Empty(t, op.FoundReplaces)
-	})
-
-	t.Run("Fails when go.work references modules with replaces", func(t *testing.T) {
-		dir := t.TempDir()
-		subA := filepath.Join(dir, "subA")
-		require.NoError(t, os.MkdirAll(subA, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(subA, "go.mod"), []byte("module a\n\ngo 1.26\n\nreplace bar => ../bar\n"), 0o644))
-
-		goworkPath := filepath.Join(dir, "go.work")
-		require.NoError(t, os.WriteFile(goworkPath, []byte("go 1.26\n\nuse ./subA\n"), 0o644))
-
-		op, err := godevop.Execute(ctx, &godevgomod.CheckNoReplaces{
-			Target: goworkPath,
-		})
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "found 1 replace directive(s)")
-		require.Len(t, op.FoundReplaces, 1)
-		require.Equal(t, "bar", op.FoundReplaces[0].OldPath)
-	})
-
 	t.Run("Passes when stdin (-) has no replaces", func(t *testing.T) {
 		op := godevop.MustExecute(ctx, &godevgomod.CheckNoReplaces{
 			Target:       "-",

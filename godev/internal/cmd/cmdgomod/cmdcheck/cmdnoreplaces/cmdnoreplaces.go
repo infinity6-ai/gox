@@ -22,7 +22,7 @@ func Prepare(ctx context.Context, parentCmd *cobra.Command) *cobra.Command {
 // NewCommand creates and returns a new cobra.Command for no-replaces.
 func NewCommand(ctx context.Context) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "no-replaces [dir|go.mod|-|go.work]",
+		Use:   "no-replaces [dir|go.mod|-]",
 		Short: "Fail if any replace directives exist in the target files",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

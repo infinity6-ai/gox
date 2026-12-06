@@ -38,37 +38,6 @@ func TestUnitCmdNoReplaces(t *testing.T) {
 		require.Contains(t, err.Error(), "found 1 replace directive(s)")
 	})
 
-	t.Run("Passes when go.work references clean modules", func(t *testing.T) {
-		dir := t.TempDir()
-		subA := filepath.Join(dir, "subA")
-		require.NoError(t, os.MkdirAll(subA, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(subA, "go.mod"), []byte("module a\n\ngo 1.26\n"), 0o644))
-
-		goworkPath := filepath.Join(dir, "go.work")
-		require.NoError(t, os.WriteFile(goworkPath, []byte("go 1.26\n\nuse ./subA\n"), 0o644))
-
-		cmd := cmdnoreplaces.NewCommand(ctx)
-		cmd.SetArgs([]string{goworkPath})
-		err := cmd.ExecuteContext(ctx)
-		require.NoError(t, err)
-	})
-
-	t.Run("Fails when go.work references module with replaces", func(t *testing.T) {
-		dir := t.TempDir()
-		subA := filepath.Join(dir, "subA")
-		require.NoError(t, os.MkdirAll(subA, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(subA, "go.mod"), []byte("module a\n\ngo 1.26\n\nreplace foo => ../foo\n"), 0o644))
-
-		goworkPath := filepath.Join(dir, "go.work")
-		require.NoError(t, os.WriteFile(goworkPath, []byte("go 1.26\n\nuse ./subA\n"), 0o644))
-
-		cmd := cmdnoreplaces.NewCommand(ctx)
-		cmd.SetArgs([]string{goworkPath})
-		err := cmd.ExecuteContext(ctx)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "found 1 replace directive(s)")
-	})
-
 	t.Run("Reads from stdin with dash argument and fails when replaces exist", func(t *testing.T) {
 		cmd := cmdnoreplaces.NewCommand(ctx)
 		cmd.SetIn(strings.NewReader("module test\n\ngo 1.26\n\nreplace bar => ../bar\n"))
