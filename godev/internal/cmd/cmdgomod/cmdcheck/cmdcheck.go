@@ -4,6 +4,7 @@ package cmdcheck
 import (
 	"context"
 
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdcheck/cmdcyclicimports"
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod/cmdcheck/cmdnoreplaces"
 	"github.com/spf13/cobra"
 )
@@ -22,6 +23,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 		Short: "Go module verification and check commands",
 	}
 
+	cmdcyclicimports.Prepare(ctx, cmd)
 	cmdnoreplaces.Prepare(ctx, cmd)
 
 	return cmd

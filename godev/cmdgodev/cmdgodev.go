@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgofiles"
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod"
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork"
 	"github.com/infinity6-ai/gox/godev/version"
@@ -29,7 +28,6 @@ func Prepare(ctx context.Context) *cobra.Command {
 		},
 	})
 
-	cmdgofiles.Prepare(ctx, rootCmd)
 	cmdgomod.Prepare(ctx, rootCmd)
 	cmdgowork.Prepare(ctx, rootCmd)
 

@@ -25,17 +25,22 @@ func TestUnitCmdCheckPrepare(t *testing.T) {
 		require.Equal(t, s.expectedName, cmd.Use)
 
 		hasNoReplaces := false
+		hasCyclicImports := false
 		for _, c := range cmd.Commands() {
 			if c.Name() == "no-replaces" {
 				hasNoReplaces = true
 			}
+			if c.Name() == "cyclic-imports" {
+				hasCyclicImports = true
+			}
 		}
 		require.True(t, hasNoReplaces)
+		require.True(t, hasCyclicImports)
 	}
 
-	t.Run("Prepare registers check command with no-replaces subcommand", func(t *testing.T) {
+	t.Run("Prepare registers check command with no-replaces and cyclic-imports subcommands", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Prepare registers check command with no-replaces subcommand",
+			name:         "Prepare registers check command with no-replaces and cyclic-imports subcommands",
 			expectedName: "check",
 		})
 	})

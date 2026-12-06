@@ -1,11 +1,11 @@
-// Package cmdcyclicimports provides the CLI command for checking cyclic imports across Go files and directories.
+// Package cmdcyclicimports provides the CLI command for checking cyclic imports for a module and its hierarchy.
 package cmdcyclicimports
 
 import (
 	"context"
 	"strings"
 
-	"github.com/infinity6-ai/gox/godev/godevgofiles"
+	"github.com/infinity6-ai/gox/godev/godevgomod"
 	"github.com/infinity6-ai/gox/godev/godevop"
 	"github.com/spf13/cobra"
 )
@@ -26,17 +26,17 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	opts := &cyclicImportsOptions{}
 
 	cmd := &cobra.Command{
-		Use:   "cyclic-imports [dir]",
-		Short: "Fail if any circular dependency paths exist across Go files and directory hierarchies",
+		Use:   "cyclic-imports [go.mod]",
+		Short: "Fail if any circular dependency paths exist across module dependencies and submodules",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir := "."
+			gomodPath := "go.mod"
 			if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
-				dir = strings.TrimSpace(args[0])
+				gomodPath = strings.TrimSpace(args[0])
 			}
 
-			op := &godevgofiles.CheckCyclicImports{
-				Dir:          dir,
+			op := &godevgomod.CheckCyclicImports{
+				Gomod:        gomodPath,
 				IncludeTests: opts.includeTests,
 			}
 
