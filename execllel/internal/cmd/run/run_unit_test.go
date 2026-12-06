@@ -173,7 +173,7 @@ func TestUnitRun_Execute(t *testing.T) {
 		check(t, testScenario{
 			args:          []string{"--with-capture-prefix", "-"},
 			stdinInput:    validPlan,
-			wantErrOutput: "[p1:1] - captured-line",
+			wantErrOutput: "p1 1 - captured-line",
 		})
 	})
 
@@ -186,7 +186,21 @@ func TestUnitRun_Execute(t *testing.T) {
 		check(t, testScenario{
 			args:         []string{"--with-capture-prefix", "-"},
 			stdinInput:   validPlan,
-			wantErrLines: []string{"[p2:1] - from-out", "[p2:2] - from-err"},
+			wantErrLines: []string{"p2 1 - from-out", "p2 2 - from-err"},
+		})
+	})
+
+	t.Run("With capture prefix aligns IDs to max length", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "short", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "msg1"]}},
+				{"command": {"id": "very-long-id", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "msg2"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:         []string{"--with-capture-prefix", "-"},
+			stdinInput:   validPlan,
+			wantErrLines: []string{"short        1 - msg1", "very-long-id 1 - msg2"},
 		})
 	})
 
@@ -199,7 +213,21 @@ func TestUnitRun_Execute(t *testing.T) {
 		check(t, testScenario{
 			args:          []string{"--with-capture-prefix", "--capture-max-line", "4", "-"},
 			stdinInput:    validPlan,
-			wantErrOutput: "[chunk1:1] + ABCD",
+			wantErrOutput: "chunk1 1 + ABCD",
+		})
+	})
+
+	t.Run("Verbose flag outputs execution summary to stderr in padded format", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "v-step", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "echo", "v-out"]}}
+			]
+		}`
+		check(t, testScenario{
+			args:         []string{"-v", "-"},
+			stdinInput:   validPlan,
+			wantOutput:   "v-out",
+			wantErrLines: []string{"v-step - - completed (exit: 0,"},
 		})
 	})
 }

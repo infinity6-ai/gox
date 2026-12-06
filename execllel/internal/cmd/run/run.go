@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/ioz/linewriterz"
@@ -73,6 +74,20 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			cmdWriters := make(map[string][]*linewriterz.LineWriter)
 			var cmdWritersMu sync.Mutex
 
+			maxIDLen := 0
+			if flags.withCapturePrefix || flags.verbose {
+				for i := range plan.Commands {
+					id := plan.Commands[i].Command.ID
+					if id == "" {
+						id = strconv.Itoa(i)
+						plan.Commands[i].Command.ID = id
+					}
+					if len(id) > maxIDLen {
+						maxIDLen = len(id)
+					}
+				}
+			}
+
 			if flags.withCapturePrefix {
 				lineChannel = linewriterchannelz.New[string](1024)
 				lineWg.Add(1)
@@ -97,11 +112,11 @@ func NewCommand(ctx context.Context) *cobra.Command {
 						maxArgs = []int{flags.captureMaxLine}
 					}
 
-					stdoutWriter, err := lineChannel.NewWriter(fmt.Sprintf("[%s:1]", c.Command.ID), maxArgs...)
+					stdoutWriter, err := lineChannel.NewWriter(fmt.Sprintf("%-*s 1", maxIDLen, c.Command.ID), maxArgs...)
 					if err != nil {
 						return fmt.Errorf("failed to create stdout line writer: %w", err)
 					}
-					stderrWriter, err := lineChannel.NewWriter(fmt.Sprintf("[%s:2]", c.Command.ID), maxArgs...)
+					stderrWriter, err := lineChannel.NewWriter(fmt.Sprintf("%-*s 2", maxIDLen, c.Command.ID), maxArgs...)
 					if err != nil {
 						return fmt.Errorf("failed to create stderr line writer: %w", err)
 					}
@@ -158,10 +173,10 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			}
 
 			if flags.verbose {
-				fmt.Fprintln(outWriter, "\n--- Execution Summary ---")
 				for _, r := range plan.Results {
+					id := r.Command.Command.ID
 					if r.IsSkipped {
-						fmt.Fprintf(outWriter, "[%s] %s (skipped)\n", "skipped", r.Command.Command.ID)
+						fmt.Fprintf(errWriter, "%-*s - - skipped\n", maxIDLen, id)
 						continue
 					}
 					exitStr := "none"
@@ -176,7 +191,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 							durStr = r.Result.EndTime.Sub(*r.Result.StartTime).String()
 						}
 					}
-					fmt.Fprintf(outWriter, "[%s] %s (exit: %s, duration: %s)\n", statusStr, r.Command.Command.ID, exitStr, durStr)
+					fmt.Fprintf(errWriter, "%-*s - - %s (exit: %s, duration: %s)\n", maxIDLen, id, statusStr, exitStr, durStr)
 				}
 			}
 
@@ -188,7 +203,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	}
 
 	cmd.Flags().IntVarP(&flags.maxProcs, "max-procs", "j", 0, "Maximum number of parallel processes (default: unlimited)")
-	cmd.Flags().BoolVarP(&flags.verbose, "verbose", "v", false, "Display execution summary")
+	cmd.Flags().BoolVarP(&flags.verbose, "verbose", "v", false, "Display execution summary to stderr")
 	cmd.Flags().StringVar(&flags.results, "results", "", "Write JSON execution results to destination (file path, '-', ':stdout', or ':stderr')")
 	cmd.Flags().BoolVar(&flags.withCapturePrefix, "with-capture-prefix", false, "Stream process stdout and stderr to stderr with prefixed [id:1] and [id:2] line tags")
 	cmd.Flags().IntVar(&flags.captureMaxLine, "capture-max-line", 0, "Maximum line byte size for line capturing before splitting into incomplete chunks (default: 64KB)")
