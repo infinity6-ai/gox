@@ -10,6 +10,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type cyclicOptions struct {
+	includeTests bool
+}
+
 // Prepare registers the cyclic command under the given parent command.
 func Prepare(ctx context.Context, parentCmd *cobra.Command) *cobra.Command {
 	cmd := NewCommand(ctx)
@@ -19,6 +23,8 @@ func Prepare(ctx context.Context, parentCmd *cobra.Command) *cobra.Command {
 
 // NewCommand creates and returns a new cobra.Command for cyclic.
 func NewCommand(ctx context.Context) *cobra.Command {
+	opts := &cyclicOptions{}
+
 	cmd := &cobra.Command{
 		Use:   "cyclic [go.work]",
 		Short: "Fail if any circular dependency paths exist across go.work modules",
@@ -30,7 +36,8 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			}
 
 			op := &godevgowork.CheckCyclic{
-				Gowork: goworkPath,
+				Gowork:       goworkPath,
+				IncludeTests: opts.includeTests,
 			}
 
 			if _, err := godevop.Execute(cmd.Context(), op); err != nil {
@@ -40,6 +47,8 @@ func NewCommand(ctx context.Context) *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.Flags().BoolVar(&opts.includeTests, "include-tests", false, "Include test files (*_test.go) when analyzing imports")
 
 	return cmd
 }

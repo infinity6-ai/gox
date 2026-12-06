@@ -4,6 +4,9 @@ package godevgowork
 import (
 	"context"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,14 +15,15 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-// CheckCyclic analyzes go.work module dependencies and reports any cyclic/circular dependency paths.
+// CheckCyclic analyzes go.work module dependencies by parsing .go imports and reports any cyclic dependency paths.
 type CheckCyclic struct {
 	Gowork        string     `json:"gowork"`
+	IncludeTests  bool       `json:"include_tests,omitempty"`
 	Cycles        [][]string `json:"cycles"`
 	OutputContent string     `json:"output_content"`
 }
 
-// Execute parses the specified go.work file, builds the workspace dependency graph, and detects circular dependencies.
+// Execute parses the specified go.work file, inspects .go imports across all member modules, and detects circular dependencies.
 func (c *CheckCyclic) Execute(ctx context.Context) error {
 	if c == nil {
 		return fmt.Errorf("CheckCyclic instance cannot be nil")
@@ -51,13 +55,12 @@ func (c *CheckCyclic) Execute(ctx context.Context) error {
 
 	goworkDir := filepath.Dir(absGoworkPath)
 
-	allMods := make(map[string]bool)
 	type modInfo struct {
 		name string
-		path string
-		file *modfile.File
+		dir  string
 	}
 	var mods []modInfo
+	moduleDirMap := make(map[string]string)
 
 	for _, use := range workFile.Use {
 		if use == nil || strings.TrimSpace(use.Path) == "" {
@@ -85,25 +88,91 @@ func (c *CheckCyclic) Execute(ctx context.Context) error {
 
 		if parsed.Module != nil && parsed.Module.Mod.Path != "" {
 			modName := parsed.Module.Mod.Path
-			allMods[modName] = true
+			moduleDirMap[modName] = useDiskPath
 			mods = append(mods, modInfo{
 				name: modName,
-				path: modPath,
-				file: parsed,
+				dir:  useDiskPath,
 			})
 		}
 	}
 
-	adj := make(map[string][]string)
+	var sortedModulesDesc []string
 	for _, m := range mods {
-		var deps []string
-		for _, req := range m.file.Require {
-			if req != nil && allMods[req.Mod.Path] {
-				deps = append(deps, req.Mod.Path)
+		sortedModulesDesc = append(sortedModulesDesc, m.name)
+	}
+	slices.SortFunc(sortedModulesDesc, func(a, b string) int {
+		return len(b) - len(a)
+	})
+
+	findOwningModule := func(pkg string) string {
+		for _, m := range sortedModulesDesc {
+			if pkg == m || strings.HasPrefix(pkg, m+"/") {
+				return m
 			}
 		}
-		slices.Sort(deps)
-		adj[m.name] = slices.Compact(deps)
+		return ""
+	}
+
+	adj := make(map[string]map[string]string)
+	for _, m := range mods {
+		adj[m.name] = make(map[string]string)
+	}
+
+	fset := token.NewFileSet()
+
+	for _, m := range mods {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("context canceled: %w", err)
+		}
+
+		err = filepath.WalkDir(m.dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == ".git" || name == "vendor" || name == "node_modules" || name == "testdata" {
+					return filepath.SkipDir
+				}
+				// Skip nested submodules if they have their own go.mod
+				if path != m.dir {
+					if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+						return filepath.SkipDir
+					}
+				}
+				return nil
+			}
+
+			if !strings.HasSuffix(d.Name(), ".go") {
+				return nil
+			}
+			if !c.IncludeTests && strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
+			}
+
+			node, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+			if err != nil {
+				return fmt.Errorf("failed to parse imports in %s: %w", path, err)
+			}
+
+			for _, imp := range node.Imports {
+				if imp == nil || imp.Path == nil {
+					continue
+				}
+				pkg := strings.Trim(imp.Path.Value, `"`)
+				targetMod := findOwningModule(pkg)
+				if targetMod != "" && targetMod != m.name {
+					if _, exists := adj[m.name][targetMod]; !exists {
+						adj[m.name][targetMod] = path
+					}
+				}
+			}
+
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("failed to analyze Go files in module %s (%s): %w", m.name, m.dir, err)
+		}
 	}
 
 	const (
@@ -146,7 +215,13 @@ func (c *CheckCyclic) Execute(ctx context.Context) error {
 		state[node] = visiting
 		path = append(path, node)
 
-		for _, neighbor := range adj[node] {
+		var neighbors []string
+		for neighbor := range adj[node] {
+			neighbors = append(neighbors, neighbor)
+		}
+		slices.Sort(neighbors)
+
+		for _, neighbor := range neighbors {
 			if state[neighbor] == visiting {
 				var cycle []string
 				for i := len(path) - 1; i >= 0; i-- {
@@ -172,8 +247,8 @@ func (c *CheckCyclic) Execute(ctx context.Context) error {
 	}
 
 	var sortedMods []string
-	for m := range allMods {
-		sortedMods = append(sortedMods, m)
+	for _, m := range mods {
+		sortedMods = append(sortedMods, m.name)
 	}
 	slices.Sort(sortedMods)
 
@@ -196,6 +271,12 @@ func (c *CheckCyclic) Execute(ctx context.Context) error {
 	var lines []string
 	for _, cyc := range foundCycles {
 		lines = append(lines, strings.Join(cyc, " -> "))
+		for i := 0; i < len(cyc)-1; i++ {
+			from := cyc[i]
+			to := cyc[i+1]
+			file := adj[from][to]
+			lines = append(lines, fmt.Sprintf("  %s imports %s in %s", from, to, file))
+		}
 	}
 	c.OutputContent = strings.Join(lines, "\n")
 
