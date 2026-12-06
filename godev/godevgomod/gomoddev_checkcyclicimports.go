@@ -200,6 +200,11 @@ func (c *CheckCyclicImports) Execute(ctx context.Context) error {
 	}
 
 	for _, candidate := range candidateDirs {
+		// In Go, internal packages cannot be imported outside the module and are never split into separate repositories
+		if candidate == "internal" || strings.HasPrefix(candidate, "internal/") || strings.Contains(candidate, "/internal") {
+			continue
+		}
+
 		inCandidate := func(p string) bool {
 			return p == candidate || strings.HasPrefix(p, candidate+"/")
 		}

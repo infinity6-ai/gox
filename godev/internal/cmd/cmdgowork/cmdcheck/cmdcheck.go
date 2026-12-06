@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork/cmdcheck/cmdcyclic"
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork/cmdcheck/cmdcyclicimports"
 	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgowork/cmdcheck/cmdgomodnoreplaces"
 	"github.com/spf13/cobra"
 )
@@ -24,6 +25,7 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	}
 
 	cmdcyclic.Prepare(ctx, cmd)
+	cmdcyclicimports.Prepare(ctx, cmd)
 	cmdgomodnoreplaces.Prepare(ctx, cmd)
 
 	return cmd

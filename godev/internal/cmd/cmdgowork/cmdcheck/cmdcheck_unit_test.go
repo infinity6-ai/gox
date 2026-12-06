@@ -26,6 +26,7 @@ func TestUnitCmdCheckPrepare(t *testing.T) {
 
 		hasGomodNoReplaces := false
 		hasCyclic := false
+		hasCyclicImports := false
 		for _, c := range cmd.Commands() {
 			if c.Name() == "gomod-no-replaces" {
 				hasGomodNoReplaces = true
@@ -33,14 +34,18 @@ func TestUnitCmdCheckPrepare(t *testing.T) {
 			if c.Name() == "cyclic" {
 				hasCyclic = true
 			}
+			if c.Name() == "cyclic-imports" {
+				hasCyclicImports = true
+			}
 		}
 		require.True(t, hasGomodNoReplaces)
 		require.True(t, hasCyclic)
+		require.True(t, hasCyclicImports)
 	}
 
-	t.Run("Prepare registers check command with gomod-no-replaces and cyclic subcommands", func(t *testing.T) {
+	t.Run("Prepare registers check command with all subcommands", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Prepare registers check command with gomod-no-replaces and cyclic subcommands",
+			name:         "Prepare registers check command with all subcommands",
 			expectedName: "check",
 		})
 	})
