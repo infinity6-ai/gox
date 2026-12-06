@@ -6,7 +6,6 @@ function cmd_comps_list() {
   # find . -maxdepth 2 -name go.mod | cut -d'/' -f2
   echo "versionz"
   echo "commonz"
-  echo "execllel"
   echo "godev"
   echo "cryptz"
   echo "schemaz"

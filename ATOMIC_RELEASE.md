@@ -8,7 +8,7 @@ This document outlines the architecture, rationale, and exact steps to implement
 
 The repository contains multiple interconnected Go modules in topological dependency order:
 ```
-versionz -> commonz -> execllel -> godev -> cryptz -> schemaz ->
+versionz -> commonz -> godev -> cryptz -> schemaz ->
 httpz -> routez -> fsz -> msgz -> storez -> bqz -> brwjsz
 ```
 
