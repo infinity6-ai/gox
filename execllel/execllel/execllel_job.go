@@ -42,6 +42,7 @@ type CommandResult struct {
 	Command    *Command   `json:"command"`
 	Status     JobStatus  `json:"status"`
 	ExitCode   *int       `json:"exit_code,omitempty"`
+	Signal     string     `json:"signal,omitempty"`
 	ErrMessage string     `json:"err_message,omitempty"`
 	StartTime  *time.Time `json:"start_time,omitempty"`
 	EndTime    *time.Time `json:"end_time,omitempty"`

@@ -343,13 +343,24 @@ func (x *Execllel) executeJob(job *Job) {
 		}
 	}
 
+	sig := extractSignal(waitErr)
+
 	job.mu.Lock()
+	if sig != "" {
+		job.result.Signal = sig
+	}
 	if job.status == StatusStopped {
 		status = StatusStopped
 		finalErr = fmt.Errorf("command %s stopped: %w", job.id, waitErr)
+		if job.result.Signal == "" {
+			job.result.Signal = "terminated"
+		}
 	} else if job.status == StatusKilled {
 		status = StatusKilled
 		finalErr = fmt.Errorf("command %s killed: %w", job.id, waitErr)
+		if job.result.Signal == "" {
+			job.result.Signal = "killed"
+		}
 	}
 
 	job.status = status

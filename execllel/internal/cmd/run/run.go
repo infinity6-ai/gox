@@ -189,14 +189,20 @@ func NewCommand(ctx context.Context) *cobra.Command {
 						durStr := "unknown"
 						if res.Result != nil {
 							statusStr = string(res.Result.Status)
-							if res.Result.ExitCode != nil {
-								exitStr = fmt.Sprintf("%d", *res.Result.ExitCode)
-							}
 							if res.Result.StartTime != nil && res.Result.EndTime != nil {
 								durStr = res.Result.EndTime.Sub(*res.Result.StartTime).String()
 							}
+							if res.Result.Signal != "" {
+								printErrLine("%-*s * * %s (signal: %s, duration: %s)\n", maxIDLen, id, statusStr, res.Result.Signal, durStr)
+							} else {
+								if res.Result.ExitCode != nil {
+									exitStr = fmt.Sprintf("%d", *res.Result.ExitCode)
+								}
+								printErrLine("%-*s * * %s (exit: %s, duration: %s)\n", maxIDLen, id, statusStr, exitStr, durStr)
+							}
+						} else {
+							printErrLine("%-*s * * %s (exit: %s, duration: %s)\n", maxIDLen, id, statusStr, exitStr, durStr)
 						}
-						printErrLine("%-*s * * %s (exit: %s, duration: %s)\n", maxIDLen, id, statusStr, exitStr, durStr)
 					}
 				}
 				return false, nil

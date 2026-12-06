@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/infinity6-ai/gox/execllel/internal/cmd/run"
 	"github.com/spf13/cobra"
@@ -248,5 +249,29 @@ func TestUnitRun_Execute(t *testing.T) {
 			wantErr:      true,
 			wantErrLines: []string{"f2 * * skipped"},
 		})
+	})
+
+	t.Run("Verbose mode logs signal in command summary when terminated by timeout", func(t *testing.T) {
+		validPlan := `{
+			"commands": [
+				{"command": {"id": "sleep-step", "cmd": ["go", "run", "github.com/infinity6-ai/gox/execllel/sample", "sleep", "5s"]}}
+			]
+		}`
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
+
+		rootCmd := &cobra.Command{Use: "execllel"}
+		run.Prepare(ctx, rootCmd)
+
+		var outBuf, errBuf bytes.Buffer
+		rootCmd.SetOut(&outBuf)
+		rootCmd.SetErr(&errBuf)
+		rootCmd.SetIn(strings.NewReader(validPlan))
+		rootCmd.SetArgs([]string{"run", "-v", "-"})
+
+		err := rootCmd.ExecuteContext(ctx)
+		require.Error(t, err)
+		require.Contains(t, errBuf.String(), "sleep-step * *")
+		require.Contains(t, errBuf.String(), "signal: killed")
 	})
 }

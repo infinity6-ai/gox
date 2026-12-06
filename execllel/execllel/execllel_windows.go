@@ -34,3 +34,7 @@ func cancelProcessGroup(osCmd *exec.Cmd) error {
 	}
 	return nil
 }
+
+func extractSignal(err error) string {
+	return ""
+}
