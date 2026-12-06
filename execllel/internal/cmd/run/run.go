@@ -35,9 +35,11 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	flags := &runFlags{}
 
 	cmd := &cobra.Command{
-		Use:   "run <plan.json | ->",
-		Short: "Execute an execllel parallel plan",
-		Args:  cobra.ExactArgs(1),
+		Use:           "run <plan.json | ->",
+		Short:         "Execute an execllel parallel plan",
+		Args:          cobra.ExactArgs(1),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var data []byte
 			var err error
