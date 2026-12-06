@@ -6,7 +6,6 @@ import (
 	"io"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -125,16 +124,11 @@ func (j *Job) Stop() error {
 
 	case StatusRunning:
 		j.status = StatusStopped
-		if j.pgid > 0 {
-			if err := syscall.Kill(-j.pgid, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
-				return fmt.Errorf("failed to send SIGTERM to pgid %d: %w", j.pgid, err)
-			}
-		} else if j.osCmd != nil && j.osCmd.Process != nil && j.osCmd.Process.Pid > 0 {
-			if err := syscall.Kill(-j.osCmd.Process.Pid, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
-				_ = j.osCmd.Process.Signal(syscall.SIGTERM)
-			}
+		var pid int
+		if j.osCmd != nil && j.osCmd.Process != nil {
+			pid = j.osCmd.Process.Pid
 		}
-		return nil
+		return terminateProcess(pid, j.pgid, j.osCmd)
 
 	default:
 		return nil
@@ -157,19 +151,15 @@ func (j *Job) Kill() error {
 
 	case StatusRunning:
 		j.status = StatusKilled
-		if j.pgid > 0 {
-			if err := syscall.Kill(-j.pgid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-				return fmt.Errorf("failed to send SIGKILL to pgid %d: %w", j.pgid, err)
-			}
-		} else if j.osCmd != nil && j.osCmd.Process != nil && j.osCmd.Process.Pid > 0 {
-			if err := syscall.Kill(-j.osCmd.Process.Pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-				_ = j.osCmd.Process.Kill()
-			}
+		var pid int
+		if j.osCmd != nil && j.osCmd.Process != nil {
+			pid = j.osCmd.Process.Pid
 		}
+		err := killProcess(pid, j.pgid, j.osCmd)
 		if j.cancelCmd != nil {
 			j.cancelCmd()
 		}
-		return nil
+		return err
 
 	default:
 		return nil

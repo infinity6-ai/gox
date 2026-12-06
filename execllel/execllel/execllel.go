@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -257,12 +256,7 @@ func (x *Execllel) executeJob(job *Job) {
 
 	setupSysProcAttr(osCmd)
 	osCmd.Cancel = func() error {
-		if osCmd.Process != nil && osCmd.Process.Pid > 0 {
-			if err := syscall.Kill(-osCmd.Process.Pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-				return err
-			}
-		}
-		return nil
+		return cancelProcessGroup(osCmd)
 	}
 	osCmd.WaitDelay = 2 * time.Second
 	osCmd.Stdout = job.cmd.Stdout
@@ -325,7 +319,7 @@ func (x *Execllel) executeJob(job *Job) {
 		return
 	}
 
-	if pgid, pgidErr := syscall.Getpgid(osCmd.Process.Pid); pgidErr == nil {
+	if pgid := getPGID(osCmd.Process.Pid); pgid > 0 {
 		job.mu.Lock()
 		job.pgid = pgid
 		job.mu.Unlock()
