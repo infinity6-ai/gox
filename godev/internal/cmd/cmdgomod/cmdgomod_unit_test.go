@@ -25,17 +25,22 @@ func TestUnitCmdGomodPrepare(t *testing.T) {
 		require.Equal(t, s.expectedName, cmd.Use)
 
 		hasSetVersion := false
+		hasGetVersion := false
 		for _, c := range cmd.Commands() {
 			if c.Name() == "set-version" {
 				hasSetVersion = true
 			}
+			if c.Name() == "get-version" {
+				hasGetVersion = true
+			}
 		}
 		require.True(t, hasSetVersion)
+		require.True(t, hasGetVersion)
 	}
 
-	t.Run("Prepare registers gomod command with set-version subcommand", func(t *testing.T) {
+	t.Run("Prepare registers gomod command with set-version and get-version subcommands", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Prepare registers gomod command with set-version subcommand",
+			name:         "Prepare registers gomod command with set-version and get-version subcommands",
 			expectedName: "gomod",
 		})
 	})
