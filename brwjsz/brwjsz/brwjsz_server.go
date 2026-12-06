@@ -1,18 +1,24 @@
 package brwjsz
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
+	"sync"
 
+	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/gox/brwjsz/brwclient"
 	"github.com/infinity6-ai/gox/brwjsz/internal/handlers"
 	"github.com/infinity6-ai/gox/commonz/configz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/linez"
 	"github.com/infinity6-ai/gox/commonz/errorz"
-	"github.com/infinity6-ai/gox/commonz/execz"
+	"github.com/infinity6-ai/gox/commonz/ioz/linewriterz"
+	"github.com/infinity6-ai/gox/commonz/ioz/linewriterz/linewriterchannelz"
 	"github.com/infinity6-ai/gox/commonz/pathz"
 	"github.com/infinity6-ai/gox/httpz/httpzserver"
 )
@@ -23,10 +29,35 @@ var BrwjszDisableHeadless = configz.Create("BRWJSZ_DISABLE_HEADLESS", "false")
 // Site configures serving static files from a disk directory on the internal server.
 type Site = handlers.Site
 
+// Line represents a single captured output line.
+type Line = linez.Line
+
+// ProcessHandle wraps the underlying execllel.Job and provides streaming stderr access.
+type ProcessHandle struct {
+	*execllel.Job
+	stderrChan <-chan linez.Line
+}
+
+// GetStderr returns the receive-only channel of captured stderr lines.
+func (p *ProcessHandle) GetStderr() <-chan linez.Line {
+	if p == nil {
+		return nil
+	}
+	return p.stderrChan
+}
+
+// CommandOptions configures the browser execution binary, arguments, and stderr handling.
+type CommandOptions struct {
+	Bin           string
+	Args          []string
+	Stderr        io.Writer
+	CaptureStderr int
+}
+
 // Options configures the Browser instance, command arguments, and HTTP server.
 type Options struct {
 	Site            *Site
-	Command         execz.Options
+	Command         CommandOptions
 	Server          httpzserver.Options
 	tempUserDataDir string
 }
@@ -83,10 +114,15 @@ func (o *Options) Chrome(binPath string, headless bool, userDataDir string) *Opt
 type Browser struct {
 	tempUserDataDir string
 	originalArgs    []string
-	cmdOpts         execz.Options
+	cmdOpts         CommandOptions
 	server          *httpzserver.Server
 	hub             *handlers.Hub
-	prc             *execz.Process
+	pool            *execllel.Execllel
+	prc             *ProcessHandle
+	lineChannel     *linewriterchannelz.LineWriterChannel[string]
+	lineWriter      *linewriterz.LineWriter
+	lineWg          sync.WaitGroup
+	stderrBuf       bytes.Buffer
 }
 
 // New creates and configures a Browser instance.
@@ -107,9 +143,19 @@ func New(ctx context.Context, opts Options) *Browser {
 
 // Close gracefully terminates the browser process, stops the HTTP server, and cleans up temporary profiles.
 func (b *Browser) Close() error {
-	var prcErr, serverErr, cleanErr error
-	if b.prc != nil {
-		prcErr = b.prc.Close()
+	var jobErr, serverErr, cleanErr error
+	if b.prc != nil && b.prc.Job != nil {
+		jobErr = b.prc.Job.Stop()
+	}
+	if b.lineWriter != nil {
+		_ = b.lineWriter.Close()
+	}
+	if b.lineChannel != nil {
+		_ = b.lineChannel.Close()
+		b.lineWg.Wait()
+	}
+	if b.pool != nil {
+		b.pool.Close()
 	}
 	if b.server != nil {
 		serverErr = b.server.Close()
@@ -118,7 +164,7 @@ func (b *Browser) Close() error {
 		cleanErr = os.RemoveAll(b.tempUserDataDir)
 		b.tempUserDataDir = ""
 	}
-	err := errors.Join(prcErr, serverErr, cleanErr)
+	err := errors.Join(jobErr, serverErr, cleanErr)
 	if err != nil {
 		return fmt.Errorf("error closing browser: %w", err)
 	}
@@ -131,16 +177,59 @@ func (b *Browser) Start(ctx context.Context) error {
 	b.server.Start()
 
 	b.fixArgs()
-	b.prc = execz.New(ctx, b.cmdOpts)
 
-	err := b.prc.Start(ctx)
-	if err != nil {
-		return fmt.Errorf("error starting browser process: %w", err)
+	bin := b.cmdOpts.Bin
+	if bin == "" {
+		bin = findChrome()
 	}
 
-	err = b.hub.WaitReady(ctx)
+	var stderrWriters []io.Writer
+	stderrWriters = append(stderrWriters, &b.stderrBuf)
+
+	if b.cmdOpts.Stderr != nil {
+		stderrWriters = append(stderrWriters, b.cmdOpts.Stderr)
+	}
+
+	var stderrChan chan linez.Line
+	if b.cmdOpts.CaptureStderr > 0 {
+		b.lineChannel = linewriterchannelz.New[string](b.cmdOpts.CaptureStderr)
+		w, err := b.lineChannel.NewWriter("chrome")
+		if err != nil {
+			_ = b.Close()
+			return fmt.Errorf("failed to create line writer for chrome stderr: %w", err)
+		}
+		b.lineWriter = w
+		stderrWriters = append(stderrWriters, w)
+
+		stderrChan = make(chan linez.Line, b.cmdOpts.CaptureStderr)
+		b.lineWg.Add(1)
+		go func() {
+			defer b.lineWg.Done()
+			defer close(stderrChan)
+			for ev := range b.lineChannel.Channel() {
+				if ev.Type == linewriterchannelz.EventLine && ev.Line != nil {
+					stderrChan <- *ev.Line
+				}
+			}
+		}()
+	}
+
+	b.pool = execllel.New(ctx, execllel.Options{})
+	job := b.pool.Push(execllel.Command{
+		ID:     "browser",
+		Cmd:    append([]string{bin}, b.cmdOpts.Args...),
+		Stderr: io.MultiWriter(stderrWriters...),
+	})
+
+	b.prc = &ProcessHandle{
+		Job:        job,
+		stderrChan: stderrChan,
+	}
+
+	err := b.hub.WaitReady(ctx)
 	if err != nil {
-		return fmt.Errorf("error waiting for browser controller ready: %w", err)
+		_ = b.Close()
+		return fmt.Errorf("error waiting for browser controller ready: %w (stderr: %s)", err, b.stderrBuf.String())
 	}
 
 	return nil
@@ -166,9 +255,30 @@ func (b *Browser) fixArgs() {
 	}
 }
 
-// Process returns the underlying OS process handle.
-func (b *Browser) Process() *execz.Process {
+// Process returns the process handle with job control and streaming stderr access.
+func (b *Browser) Process() *ProcessHandle {
 	return b.prc
+}
+
+// Job returns the underlying execllel.Job handle.
+func (b *Browser) Job() *execllel.Job {
+	if b.prc != nil {
+		return b.prc.Job
+	}
+	return nil
+}
+
+// GetStderr returns the receive-only channel of captured stderr lines.
+func (b *Browser) GetStderr() <-chan linez.Line {
+	if b.prc != nil {
+		return b.prc.GetStderr()
+	}
+	return nil
+}
+
+// Stderr returns the full captured stderr text as a string.
+func (b *Browser) Stderr() string {
+	return b.stderrBuf.String()
 }
 
 // Server returns the underlying HTTP server instance.
