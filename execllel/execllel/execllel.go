@@ -459,6 +459,24 @@ func (x *Execllel) Kill() error {
 	return nil
 }
 
+// Signal broadcasts an arbitrary OS signal to all currently running process groups without stopping the pool.
+func (x *Execllel) Signal(sig os.Signal) error {
+	x.mu.RLock()
+	active := make([]*Job, 0, len(x.activeJobs))
+	for _, j := range x.activeJobs {
+		active = append(active, j)
+	}
+	x.mu.RUnlock()
+
+	var firstErr error
+	for _, j := range active {
+		if err := j.Signal(sig); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 // Wait blocks until all jobs have completed or finished terminating.
 func (x *Execllel) Wait() error {
 	x.wg.Wait()

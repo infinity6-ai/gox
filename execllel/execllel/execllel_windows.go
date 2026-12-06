@@ -3,6 +3,7 @@
 package execllel
 
 import (
+	"os"
 	"os/exec"
 )
 
@@ -12,6 +13,13 @@ func setupSysProcAttr(cmd *exec.Cmd) {
 
 func getPGID(pid int) int {
 	return pid
+}
+
+func signalProcess(pid int, pgid int, osCmd *exec.Cmd, sig os.Signal) error {
+	if osCmd != nil && osCmd.Process != nil {
+		return osCmd.Process.Signal(sig)
+	}
+	return nil
 }
 
 func terminateProcess(pid int, pgid int, osCmd *exec.Cmd) error {

@@ -34,11 +34,23 @@ func Prepare(ctx context.Context) *cobra.Command {
 	return rootCmd
 }
 
-// Execute handles CLI execution with two-stage signal handling and graceful process group termination.
+// Execute handles CLI execution with signal trapping, forwarding, and graceful process group termination.
 func Execute(ctx context.Context, rootCmd *cobra.Command) {
 	sigChan := make(chan os.Signal, 2)
 	signal.Notify(sigChan, shutdownSignals...)
 	defer signal.Stop(sigChan)
+
+	if len(userSignals) > 0 {
+		userChan := make(chan os.Signal, 4)
+		signal.Notify(userChan, userSignals...)
+		defer signal.Stop(userChan)
+
+		go func() {
+			for sig := range userChan {
+				fmt.Fprintf(os.Stderr, "* * operational signal forwarded: %s\n", sig)
+			}
+		}()
+	}
 
 	sigCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -54,12 +66,14 @@ func Execute(ctx context.Context, rootCmd *cobra.Command) {
 		sigMu.Lock()
 		caughtSig = sig
 		sigMu.Unlock()
+
+		fmt.Fprintf(os.Stderr, "\n* * signal received: %s (shutting down...)\n", sig)
 		cancel()
 
 		// Listen for a second signal to force terminate
 		secSig, ok := <-sigChan
 		if ok {
-			fmt.Fprintf(os.Stderr, "\nforce killing on second signal (%s)...\n", secSig)
+			fmt.Fprintf(os.Stderr, "\n* * force killing on second signal (%s)...\n", secSig)
 			os.Exit(exitCodeForSignal(secSig))
 		}
 	}()

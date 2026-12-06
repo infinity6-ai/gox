@@ -872,4 +872,27 @@ func TestUnitExecllel_CommandTimeoutProcessGroup(t *testing.T) {
 	})
 }
 
+func TestUnitExecllel_JobSignal(t *testing.T) {
+	t.Run("Signal forwards OS signal to running command", func(t *testing.T) {
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		var outBuf bytes.Buffer
+		job := pool.Push(execllel.Command{
+			ID:     "trap-job",
+			Cmd:    sampleCmd(t, "trap"),
+			Stdout: &outBuf,
+		})
+
+		require.Eventually(t, func() bool {
+			return strings.Contains(outBuf.String(), "ready")
+		}, 2*time.Second, 20*time.Millisecond)
+
+		require.NoError(t, job.Signal(os.Interrupt))
+
+		require.NoError(t, job.Wait())
+		require.Contains(t, outBuf.String(), "caught signal: interrupt")
+	})
+}
+
 

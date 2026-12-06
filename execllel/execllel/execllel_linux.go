@@ -4,6 +4,7 @@ package execllel
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -22,44 +23,34 @@ func getPGID(pid int) int {
 	return pid
 }
 
-func terminateProcess(pid int, pgid int, osCmd *exec.Cmd) error {
+func signalProcess(pid int, pgid int, osCmd *exec.Cmd, sig os.Signal) error {
 	target := pgid
 	if target <= 0 {
 		target = pid
 	}
 	if target > 0 {
-		if err := syscall.Kill(-target, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
-			if osCmd != nil && osCmd.Process != nil {
-				return osCmd.Process.Signal(syscall.SIGTERM)
+		if sysSig, ok := sig.(syscall.Signal); ok {
+			if err := syscall.Kill(-target, sysSig); err != nil && err != syscall.ESRCH {
+				if osCmd != nil && osCmd.Process != nil {
+					return osCmd.Process.Signal(sig)
+				}
+				return fmt.Errorf("failed to send signal %s to pgid %d: %w", sig, target, err)
 			}
-			return fmt.Errorf("failed to send SIGTERM to pgid %d: %w", target, err)
+			return nil
 		}
-		return nil
 	}
 	if osCmd != nil && osCmd.Process != nil {
-		return osCmd.Process.Signal(syscall.SIGTERM)
+		return osCmd.Process.Signal(sig)
 	}
 	return nil
 }
 
+func terminateProcess(pid int, pgid int, osCmd *exec.Cmd) error {
+	return signalProcess(pid, pgid, osCmd, syscall.SIGTERM)
+}
+
 func killProcess(pid int, pgid int, osCmd *exec.Cmd) error {
-	target := pgid
-	if target <= 0 {
-		target = pid
-	}
-	if target > 0 {
-		if err := syscall.Kill(-target, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-			if osCmd != nil && osCmd.Process != nil {
-				return osCmd.Process.Kill()
-			}
-			return fmt.Errorf("failed to send SIGKILL to pgid %d: %w", target, err)
-		}
-		return nil
-	}
-	if osCmd != nil && osCmd.Process != nil {
-		return osCmd.Process.Kill()
-	}
-	return nil
+	return signalProcess(pid, pgid, osCmd, syscall.SIGKILL)
 }
 
 func cancelProcessGroup(osCmd *exec.Cmd) error {

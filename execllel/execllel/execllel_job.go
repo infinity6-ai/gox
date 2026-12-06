@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -165,6 +166,21 @@ func (j *Job) Kill() error {
 	default:
 		return nil
 	}
+}
+
+// Signal sends an arbitrary OS signal to the running job's process group.
+func (j *Job) Signal(sig os.Signal) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+
+	if j.status != StatusRunning {
+		return nil
+	}
+	var pid int
+	if j.osCmd != nil && j.osCmd.Process != nil {
+		pid = j.osCmd.Process.Pid
+	}
+	return signalProcess(pid, j.pgid, j.osCmd, sig)
 }
 
 // WaitAll blocks until all specified jobs complete and returns the first error encountered.
