@@ -847,3 +847,29 @@ func TestUnitExecllel_AfterProcessIgnoreAndJoinError(t *testing.T) {
 	})
 }
 
+func TestUnitExecllel_CommandTimeoutProcessGroup(t *testing.T) {
+	t.Run("Command timeout terminates process group promptly", func(t *testing.T) {
+		pool := execllel.New(t.Context(), execllel.Options{})
+		defer func() { _ = pool.Close() }()
+
+		start := time.Now()
+		job := pool.Push(execllel.Command{
+			ID:      "timeout-test",
+			Cmd:     sampleCmd(t, "sleep", "10s"),
+			Timeout: 200 * time.Millisecond,
+		})
+
+		waitErr := job.Wait()
+		elapsed := time.Since(start)
+
+		require.Error(t, waitErr)
+		require.Less(t, elapsed, 3*time.Second, "process group should be terminated by timeout promptly")
+
+		res, resErr := job.Result()
+		require.Error(t, resErr)
+		require.NotNil(t, res)
+		require.Equal(t, execllel.StatusFailed, res.Status)
+	})
+}
+
+

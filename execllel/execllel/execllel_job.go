@@ -129,9 +129,9 @@ func (j *Job) Stop() error {
 			if err := syscall.Kill(-j.pgid, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
 				return fmt.Errorf("failed to send SIGTERM to pgid %d: %w", j.pgid, err)
 			}
-		} else if j.osCmd != nil && j.osCmd.Process != nil {
-			if err := j.osCmd.Process.Signal(syscall.SIGTERM); err != nil && err != syscall.ESRCH {
-				return fmt.Errorf("failed to send SIGTERM to pid %d: %w", j.osCmd.Process.Pid, err)
+		} else if j.osCmd != nil && j.osCmd.Process != nil && j.osCmd.Process.Pid > 0 {
+			if err := syscall.Kill(-j.osCmd.Process.Pid, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
+				_ = j.osCmd.Process.Signal(syscall.SIGTERM)
 			}
 		}
 		return nil
@@ -161,9 +161,9 @@ func (j *Job) Kill() error {
 			if err := syscall.Kill(-j.pgid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
 				return fmt.Errorf("failed to send SIGKILL to pgid %d: %w", j.pgid, err)
 			}
-		} else if j.osCmd != nil && j.osCmd.Process != nil {
-			if err := j.osCmd.Process.Kill(); err != nil && err != syscall.ESRCH {
-				return fmt.Errorf("failed to kill pid %d: %w", j.osCmd.Process.Pid, err)
+		} else if j.osCmd != nil && j.osCmd.Process != nil && j.osCmd.Process.Pid > 0 {
+			if err := syscall.Kill(-j.osCmd.Process.Pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+				_ = j.osCmd.Process.Kill()
 			}
 		}
 		if j.cancelCmd != nil {
