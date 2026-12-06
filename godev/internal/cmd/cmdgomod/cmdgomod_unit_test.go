@@ -25,17 +25,22 @@ func TestUnitCmdGomodPrepare(t *testing.T) {
 		require.Equal(t, s.expectedName, cmd.Use)
 
 		hasDep := false
+		hasReplace := false
 		for _, c := range cmd.Commands() {
 			if c.Name() == "dep" {
 				hasDep = true
 			}
+			if c.Name() == "replace" {
+				hasReplace = true
+			}
 		}
 		require.True(t, hasDep)
+		require.True(t, hasReplace)
 	}
 
-	t.Run("Prepare registers gomod command with dep subcommand", func(t *testing.T) {
+	t.Run("Prepare registers gomod command with dep and replace subcommands", func(t *testing.T) {
 		check(t, testScenario{
-			name:         "Prepare registers gomod command with dep subcommand",
+			name:         "Prepare registers gomod command with dep and replace subcommands",
 			expectedName: "gomod",
 		})
 	})
