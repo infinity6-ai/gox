@@ -16,15 +16,6 @@ type DepSetVersion struct {
 	OutputContent string `json:"output_content"`
 }
 
-// NewDepSetVersion constructs a new DepSetVersion instance.
-func NewDepSetVersion(inputContent, prefix, targetVersion string) *DepSetVersion {
-	return &DepSetVersion{
-		InputContent:  inputContent,
-		Prefix:        prefix,
-		TargetVersion: targetVersion,
-	}
-}
-
 // Execute performs the version update on the provided InputContent and stores the result in OutputContent.
 func (d *DepSetVersion) Execute(ctx context.Context) error {
 	if d == nil {
@@ -47,10 +38,6 @@ func (d *DepSetVersion) Execute(ctx context.Context) error {
 	targetVersion := strings.TrimSpace(d.TargetVersion)
 	if targetVersion == "" {
 		return fmt.Errorf("target version is required")
-	}
-
-	if len(targetVersion) > 0 && targetVersion[0] >= '0' && targetVersion[0] <= '9' {
-		targetVersion = "v" + targetVersion
 	}
 
 	if err := ctx.Err(); err != nil {

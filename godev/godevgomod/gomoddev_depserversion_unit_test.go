@@ -35,7 +35,11 @@ func TestUnitDepSetVersion_Execute(t *testing.T) {
 
 		var runner *godevgomod.DepSetVersion
 		if !s.nilInstance {
-			runner = godevgomod.NewDepSetVersion(s.inputContent, s.prefix, s.targetVersion)
+			runner = &godevgomod.DepSetVersion{
+				InputContent:  s.inputContent,
+				Prefix:        s.prefix,
+				TargetVersion: s.targetVersion,
+			}
 		}
 
 		if s.expectedErr != "" {
@@ -115,7 +119,7 @@ require (
 		})
 	})
 
-	t.Run("Normalizes target version without v prefix", func(t *testing.T) {
+	t.Run("Sets exact target version as specified", func(t *testing.T) {
 		initial := `module github.com/infinity6-ai/gox/sample
 
 go 1.26.1
@@ -123,15 +127,15 @@ go 1.26.1
 require github.com/infinity6-ai/gox/commonz v0.0.1
 `
 		check(t, testScenario{
-			name:          "Normalizes target version without v prefix",
+			name:          "Sets exact target version as specified",
 			inputContent:  initial,
 			prefix:        "github.com/infinity6-ai/gox",
-			targetVersion: "1.2.3",
+			targetVersion: "v1.2.3-beta.1",
 			validate: func(t *testing.T, output string) {
 				f, err := modfile.Parse("go.mod", []byte(output), nil)
 				require.NoError(t, err)
 				require.Len(t, f.Require, 1)
-				require.Equal(t, "v1.2.3", f.Require[0].Mod.Version)
+				require.Equal(t, "v1.2.3-beta.1", f.Require[0].Mod.Version)
 			},
 		})
 	})
