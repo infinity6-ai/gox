@@ -148,35 +148,15 @@ func TestUnitCmdSetVersion(t *testing.T) {
 		})
 	})
 
-	t.Run("Defaults to go.mod when no file argument is provided", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		cwd, err := os.Getwd()
-		require.NoError(t, err)
-		err = os.Chdir(tmpDir)
-		require.NoError(t, err)
-		t.Cleanup(func() {
-			_ = os.Chdir(cwd)
+	t.Run("Returns error when file argument is missing", func(t *testing.T) {
+		check(t, testScenario{
+			name: "Returns error when file argument is missing",
+			args: []string{
+				"--prefix", "github.com/infinity6-ai/gox",
+				"--target-version", "v0.0.77",
+			},
+			expectedErr: "accepts 1 arg(s), received 0",
 		})
-
-		err = os.WriteFile("go.mod", []byte(sampleGomod), 0o644)
-		require.NoError(t, err)
-
-		cmd := cmdsetversion.NewCommand(ctx)
-		var outBuf bytes.Buffer
-		cmd.SetOut(&outBuf)
-		cmd.SetArgs([]string{
-			"--inplace",
-			"--prefix", "github.com/infinity6-ai/gox",
-			"--target-version", "v0.0.77",
-		})
-
-		err = cmd.ExecuteContext(ctx)
-		require.NoError(t, err)
-		require.Empty(t, outBuf.String())
-
-		updated, err := os.ReadFile("go.mod")
-		require.NoError(t, err)
-		require.Contains(t, string(updated), "github.com/infinity6-ai/gox/commonz v0.0.77")
 	})
 
 	t.Run("Returns error when target file does not exist", func(t *testing.T) {

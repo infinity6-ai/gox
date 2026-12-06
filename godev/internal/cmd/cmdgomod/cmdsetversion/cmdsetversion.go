@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/infinity6-ai/gox/godev/godevgomod"
 	"github.com/infinity6-ai/gox/godev/godevop"
@@ -30,9 +31,9 @@ func NewCommand(ctx context.Context) *cobra.Command {
 	opts := &setVersionOptions{}
 
 	cmd := &cobra.Command{
-		Use:   "set-version [file|-]",
+		Use:   "set-version <file|->",
 		Short: "Update dependency versions in go.mod matching a prefix",
-		Args:  cobra.MaximumNArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if opts.prefix == "" {
 				return fmt.Errorf("--prefix is required")
@@ -41,9 +42,9 @@ func NewCommand(ctx context.Context) *cobra.Command {
 				return fmt.Errorf("--target-version is required")
 			}
 
-			target := "go.mod"
-			if len(args) > 0 && args[0] != "" {
-				target = args[0]
+			target := strings.TrimSpace(args[0])
+			if target == "" {
+				return fmt.Errorf("target file or \"-\" is required")
 			}
 
 			if target == "-" && opts.inplace {
