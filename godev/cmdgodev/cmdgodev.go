@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/infinity6-ai/gox/godev/internal/cmd/cmdgomod"
 	"github.com/infinity6-ai/gox/godev/version"
 	"github.com/spf13/cobra"
 )
@@ -25,6 +26,8 @@ func Prepare(ctx context.Context) *cobra.Command {
 			fmt.Println(version.Version())
 		},
 	})
+
+	cmdgomod.Prepare(ctx, rootCmd)
 
 	return rootCmd
 }
