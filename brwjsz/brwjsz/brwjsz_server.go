@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/execpool"
 	"github.com/infinity6-ai/gox/brwjsz/brwclient"
 	"github.com/infinity6-ai/gox/brwjsz/internal/handlers"
 	"github.com/infinity6-ai/gox/commonz/configz"
@@ -32,9 +32,9 @@ type Site = handlers.Site
 // Line represents a single captured output line.
 type Line = linez.Line
 
-// ProcessHandle wraps the underlying execllel.Job and provides streaming stderr access.
+// ProcessHandle wraps the underlying execpool.Job and provides streaming stderr access.
 type ProcessHandle struct {
-	*execllel.Job
+	*execpool.Job
 	stderrChan <-chan linez.Line
 }
 
@@ -117,7 +117,7 @@ type Browser struct {
 	cmdOpts         CommandOptions
 	server          *httpzserver.Server
 	hub             *handlers.Hub
-	pool            *execllel.Execllel
+	pool            *execpool.Pool
 	prc             *ProcessHandle
 	lineChannel     *linewriterchannelz.LineWriterChannel[string]
 	lineWriter      *linewriterz.LineWriter
@@ -214,8 +214,8 @@ func (b *Browser) Start(ctx context.Context) error {
 		}()
 	}
 
-	b.pool = execllel.New(ctx, execllel.Options{})
-	job := b.pool.Push(execllel.Command{
+	b.pool = execpool.New(ctx, execpool.Options{})
+	job := b.pool.Push(execpool.Command{
 		ID:     "browser",
 		Cmd:    append([]string{bin}, b.cmdOpts.Args...),
 		Stderr: io.MultiWriter(stderrWriters...),
@@ -260,8 +260,8 @@ func (b *Browser) Process() *ProcessHandle {
 	return b.prc
 }
 
-// Job returns the underlying execllel.Job handle.
-func (b *Browser) Job() *execllel.Job {
+// Job returns the underlying execpool.Job handle.
+func (b *Browser) Job() *execpool.Job {
 	if b.prc != nil {
 		return b.prc.Job
 	}
