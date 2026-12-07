@@ -7,8 +7,8 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/jsonz/jsonzembedded"
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
-	"github.com/infinity6-ai/gox/schemaz/typeastz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
+	"github.com/infinity6-ai/gox/schemaz/typeastz"
 )
 
 func (p *Parser) ParseAny(ctx context.Context, baseId string, v any) (*typeastz.Typedef, *typeastz.Typedefs) {

@@ -147,4 +147,3 @@ func TestUnitCmdStaticzGenerateFile(t *testing.T) {
 		})
 	})
 }
-

@@ -423,4 +423,3 @@ func TestUnitBitmapzDeserializeOverflow(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "overflows type")
 }
-

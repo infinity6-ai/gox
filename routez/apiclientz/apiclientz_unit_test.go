@@ -33,7 +33,7 @@ func (mockApi) ApiDataRefs() *apiz.DataRefs {
 type mockService struct{}
 
 func (mockService) New() apiz.Service { return mockService{} }
-func (mockService) Api() apiz.Api       { return mockApi{} }
+func (mockService) Api() apiz.Api     { return mockApi{} }
 func (mockService) Handler(ctx context.Context) *apiz.Resp {
 	panic(errorz.Detail(400, "ValidationFailed", "my-payload", true, errors.New("my cause")))
 }

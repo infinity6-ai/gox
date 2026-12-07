@@ -19,12 +19,12 @@ type DepVersionItem struct {
 
 // DepGetVersions extracts dependency details from go.mod with optional prefix and direct/indirect filters.
 type DepGetVersions struct {
-	InputContent string           `json:"input_content"`
-	Prefix       string           `json:"prefix,omitempty"`
-	Direct       bool             `json:"direct,omitempty"`
-	Indirect     bool             `json:"indirect,omitempty"`
-	Dependencies []DepVersionItem `json:"dependencies"`
-	OutputContent string          `json:"output_content"`
+	InputContent  string           `json:"input_content"`
+	Prefix        string           `json:"prefix,omitempty"`
+	Direct        bool             `json:"direct,omitempty"`
+	Indirect      bool             `json:"indirect,omitempty"`
+	Dependencies  []DepVersionItem `json:"dependencies"`
+	OutputContent string           `json:"output_content"`
 }
 
 // Execute extracts dependency entries from InputContent and formats them as TSV in OutputContent.

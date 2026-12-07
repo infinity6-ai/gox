@@ -9,8 +9,8 @@ import (
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
 	"github.com/infinity6-ai/gox/routez/apiz"
 	"github.com/infinity6-ai/gox/schemaz/schemamold"
-	"github.com/infinity6-ai/gox/schemaz/typeastz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
+	"github.com/infinity6-ai/gox/schemaz/typeastz"
 )
 
 type Req struct {
@@ -26,7 +26,7 @@ type Resp struct {
 }
 
 type Api struct {
-	Spec     ApiSpec          `json:"spec"`
+	Spec     ApiSpec           `json:"spec"`
 	Typedefs typeastz.Typedefs `json:"typedefs"`
 
 	Req  Req  `json:"req"`
@@ -42,7 +42,7 @@ type ApiSpec struct {
 }
 
 type Apis struct {
-	Apis     []*Api           `json:"apis"`
+	Apis     []*Api            `json:"apis"`
 	Typedefs typeastz.Typedefs `json:"typedefs"`
 }
 

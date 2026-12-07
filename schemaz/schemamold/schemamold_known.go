@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/infinity6-ai/gox/schemaz/typeastz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
+	"github.com/infinity6-ai/gox/schemaz/typeastz"
 )
 
 type Parser struct {

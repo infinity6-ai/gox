@@ -60,4 +60,3 @@ func DeriveFromRSA(rsaKey *rsa.PrivateKey) (ed25519.PublicKey, ed25519.PrivateKe
 
 // DeriveEd25519FromRSA is an alias for DeriveFromRSA.
 var DeriveEd25519FromRSA = DeriveFromRSA
-

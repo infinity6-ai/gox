@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
-	"github.com/infinity6-ai/gox/schemaz/typeastz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
+	"github.com/infinity6-ai/gox/schemaz/typeastz"
 )
 
 func (p *Parser) ParseSchema(ctx context.Context, baseId string, schema *schemaz.Schema) (*typeastz.Typedef, *typeastz.Typedefs) {

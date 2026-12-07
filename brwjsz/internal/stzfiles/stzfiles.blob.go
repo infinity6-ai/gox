@@ -1,8 +1,10 @@
 package stzfiles
+
 import "github.com/infinity6-ai/gox/commonz/staticz/staticzloader"
+
 func init() {
-    staticzloader.SetCode(Name, func() string {
-        return `
+	staticzloader.SetCode(Name, func() string {
+		return `
 H4sIAAAAAAAA/+y9/X4bN5Iouv/GT1FWckzSpkjK36EsO44s73g3jn0sZ2bnyhobZIMkomaj0wAlMbYe
 6D7HfbH7QxWABvqDkj35OLtnPLsRuxsoFAqFQqFQVZgUZz+rX//td/03Go1GD+7dw7+j0aj6t/57Z3T3
 7oN/g3u/L1r0b6U0K/5tNPpn4VQ799/kH43/UGQJPx/8rH6XNgw97t+92zL+O3d3Rg8q439758H9f4M/
@@ -1237,5 +1239,5 @@ terverEhaZFoQAfd2j5ttNNKtGCsWHfHt9jEzthWYgjttiF3/NnAMxJHWqINRYqBCgaLwpY4hH2i001I
 HCEzsKNo1TfcOqsTefk+YPQoHYLmduZeI1lUSwnz/uST5iL6CPnLPC+YGMkb+Xv1sVn+rz5fR/L/o68O
 v/ok//97fIDL/+XTgfj0+fT59Pn0+T/t8/8HAAD//7QTTQAArAQA
 `
-    })
+	})
 }

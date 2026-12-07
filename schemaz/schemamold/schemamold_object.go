@@ -6,8 +6,8 @@ import (
 	"slices"
 
 	"github.com/infinity6-ai/gox/commonz/stringz/camelz"
-	"github.com/infinity6-ai/gox/schemaz/typeastz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
+	"github.com/infinity6-ai/gox/schemaz/typeastz"
 )
 
 func (p *Parser) ParseSchemaObject(ctx context.Context, baseId string, obj map[string]*schemaz.Schema) (*typeastz.Typedef, *typeastz.Typedefs) {
