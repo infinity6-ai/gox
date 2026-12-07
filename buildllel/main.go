@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
 )
 
 func fileExists(p string) bool {
@@ -36,8 +36,6 @@ func FindRootDir() (string, error) {
 }
 
 func main() {
-	defer execllel.CatchAndExit()
-
 	rootDir, err := FindRootDir()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -56,8 +54,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	rootCmd := NewRootCmd(hub, comps, rootDir)
-	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
-	}
+	cmd := pipellelcmd.New(hub, pipellelcmd.Options{
+		Use:   "buildllel",
+		Short: "Concurrent build runner for gox using pipellel",
+	})
+	pipellelcmd.Execute(cmd)
 }

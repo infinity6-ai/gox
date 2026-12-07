@@ -3,133 +3,111 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/pipellel"
 )
 
-// ActionConfig defines the execution and dependency characteristics of a build command.
-type ActionConfig struct {
-	Name        string
-	Action      string
-	Description string
-	RespectDAG  bool
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
 }
 
-// DefaultActions returns the standard suite of supported gox build actions.
-func DefaultActions() []ActionConfig {
-	return []ActionConfig{
-		{
-			Name:        "test",
-			Action:      "test",
-			Description: "Run unit and web tests across components respecting dependency order",
-			RespectDAG:  true,
-		},
-		{
-			Name:        "test-unit",
-			Action:      "test_unit",
-			Description: "Run unit tests and custom test scripts across components",
-			RespectDAG:  true,
-		},
-		{
-			Name:        "test-web",
-			Action:      "test_web",
-			Description: "Run browser-based web tests across components",
-			RespectDAG:  false,
-		},
-		{
-			Name:        "test-remote",
-			Action:      "test_remote",
-			Description: "Run remote integration tests across components",
-			RespectDAG:  false,
-		},
-		{
-			Name:        "test-manual",
-			Action:      "test_manual",
-			Description: "Run manual tests across components",
-			RespectDAG:  false,
-		},
-		{
-			Name:        "codegen",
-			Action:      "codegen",
-			Description: "Generate code (go generate) across components respecting dependency order",
-			RespectDAG:  true,
-		},
-		{
-			Name:        "update",
-			Action:      "update",
-			Description: "Tidy modules and run code generation respecting dependency order",
-			RespectDAG:  true,
-		},
-		{
-			Name:        "fmt",
-			Action:      "fmt",
-			Description: "Format source code (go fmt) across all components concurrently",
-			RespectDAG:  false,
-		},
-		{
-			Name:        "clean",
-			Action:      "clean",
-			Description: "Remove build target artifacts across all components concurrently",
-			RespectDAG:  false,
-		},
-	}
-}
-
-// BuildHub constructs a pipellel.Hub configured with all component pipelines and composite meta-pipes.
-func BuildHub(rootDir string, comps []Component, actions ...ActionConfig) (*pipellel.Hub, error) {
-	if len(actions) == 0 {
-		actions = DefaultActions()
-	}
-
+// BuildHub constructs a pipellel.Hub with chained lifecycle stages for each component:
+//   update:<comp> -> codegen:<comp> (includes go fmt) -> test:<comp>
+// and wires inter-component dependencies across these stages.
+//
+// Component-specific pipes are organized into nested command subgroups:
+//   comp -> <component> -> (test, codegen, update, clean)
+// Top-level workspace pipes (test, codegen, update, clean) are registered without a group.
+func BuildHub(rootDir string, comps []Component) (*pipellel.Hub, error) {
 	compSh := filepath.Join(rootDir, "comp.sh")
 	if !fileExists(compSh) {
 		return nil, fmt.Errorf("comp.sh not found in root directory: %s", rootDir)
 	}
 
 	hub := pipellel.NewHub()
+	compRootGrp := pipellel.NewGroup("comp", "Component lifecycle tasks")
 
-	// Index components by name for quick lookup
-	compMap := make(map[string]Component)
+	updatePipes := make(map[string]*pipellel.Pipe)
+	codegenPipes := make(map[string]*pipellel.Pipe)
+	testPipes := make(map[string]*pipellel.Pipe)
+	cleanPipes := make(map[string]*pipellel.Pipe)
+
+	var allUpdate []*pipellel.Pipe
+	var allCodegen []*pipellel.Pipe
+	var allTest []*pipellel.Pipe
+	var allClean []*pipellel.Pipe
+
+	// 1. Create pipeline nodes for each component with nested group: comp -> <compName> -> <action>
 	for _, c := range comps {
-		compMap[c.Name] = c
+		compName := c.Name
+		compDir := filepath.Join(rootDir, compName)
+		cGrp := compRootGrp.SubGroup(compName, fmt.Sprintf("Tasks for %s", compName))
+
+		// update:<comp> (go mod tidy)
+		upPipe := hub.PipeV("update:"+compName, func(ctx context.Context, r *execllel.Runner) {
+			if dirExists(compDir) {
+				r.Cmd("id:"+compName, "bash", "-c", fmt.Sprintf("cd '%s' && go mod tidy", compDir)).MustWait()
+			}
+		}).WithGroup(cGrp).WithCmd("update").WithDesc(fmt.Sprintf("Tidy Go module for %s", compName))
+
+		// codegen:<comp> (go generate ./... followed immediately by go fmt ./...)
+		cgPipe := hub.PipeV("codegen:"+compName, func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:"+compName, "bash", compSh, compName, "codegen").MustWait()
+			r.Cmd("id:"+compName, "bash", compSh, compName, "fmt").MustWait()
+		}).WithGroup(cGrp).WithCmd("codegen").WithDesc(fmt.Sprintf("Generate and format code for %s", compName))
+
+		// test:<comp> (runs test_unit + test_web)
+		tPipe := hub.PipeV("test:"+compName, func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:"+compName, "bash", compSh, compName, "test").MustWait()
+		}).WithGroup(cGrp).WithCmd("test").WithDesc(fmt.Sprintf("Run all tests for %s", compName))
+
+		// clean:<comp> (remove build targets)
+		clPipe := hub.PipeV("clean:"+compName, func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:"+compName, "bash", compSh, compName, "clean").MustWait()
+		}).WithGroup(cGrp).WithCmd("clean").WithDesc(fmt.Sprintf("Clean build targets for %s", compName))
+
+		// Intra-component chain: update -> codegen -> test
+		cgPipe.DependsOn(upPipe)
+		tPipe.DependsOn(cgPipe)
+
+		updatePipes[compName] = upPipe
+		codegenPipes[compName] = cgPipe
+		testPipes[compName] = tPipe
+		cleanPipes[compName] = clPipe
+
+		allUpdate = append(allUpdate, upPipe)
+		allCodegen = append(allCodegen, cgPipe)
+		allTest = append(allTest, tPipe)
+		allClean = append(allClean, clPipe)
 	}
 
-	for _, act := range actions {
-		actionName := act.Name
-		compAction := act.Action
-		pipeMap := make(map[string]*pipellel.Pipe)
-		var allActionPipes []*pipellel.Pipe
+	// 2. Wire inter-component dependencies:
+	// If comp depends on dep:
+	// - update:comp depends on codegen:dep
+	// - test:comp depends on test:dep
+	for _, c := range comps {
+		compUp := updatePipes[c.Name]
+		compTest := testPipes[c.Name]
 
-		// 1. Register component pipes for this action
-		for _, c := range comps {
-			compName := c.Name
-			pipeName := fmt.Sprintf("%s:%s", actionName, compName)
-
-			p := hub.PipeV(pipeName, func(ctx context.Context, r *execllel.Runner) {
-				r.Cmd("id:"+compName, "bash", compSh, compName, compAction).MustWait()
-			}).WithDesc(fmt.Sprintf("%s for %s", act.Description, compName))
-
-			pipeMap[compName] = p
-			allActionPipes = append(allActionPipes, p)
-		}
-
-		// 2. Wire dependencies if RespectDAG is enabled
-		if act.RespectDAG {
-			for _, c := range comps {
-				p := pipeMap[c.Name]
-				for _, depName := range c.Deps {
-					if depPipe, ok := pipeMap[depName]; ok {
-						p.DependsOn(depPipe)
-					}
-				}
+		for _, depName := range c.Deps {
+			if depCodegen, ok := codegenPipes[depName]; ok {
+				compUp.DependsOn(depCodegen)
+			}
+			if depTest, ok := testPipes[depName]; ok {
+				compTest.DependsOn(depTest)
 			}
 		}
-
-		// 3. Register composite meta-pipeline for the action (e.g. "test", "fmt", "clean")
-		hub.Pipes(actionName, allActionPipes...).WithDesc(act.Description)
 	}
+
+	// 3. Register composite meta-pipelines for whole workspace (no group -> top-level commands)
+	hub.Pipes("update", allUpdate...).WithDesc("Tidy Go modules across all components")
+	hub.Pipes("codegen", allCodegen...).WithDesc("Generate and format code across all components")
+	hub.Pipes("test", allTest...).WithDesc("Run tests across all components respecting lifecycle DAG")
+	hub.Pipes("clean", allClean...).WithDesc("Clean build targets across all components")
 
 	return hub, nil
 }

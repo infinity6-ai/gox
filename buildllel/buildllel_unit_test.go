@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/infinity6-ai/execllel/pipellel"
+	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
 	"github.com/stretchr/testify/require"
 )
 
@@ -208,9 +209,8 @@ func TestUnitComputeWaves(t *testing.T) {
 
 func TestUnitBuildHub(t *testing.T) {
 	type testScenario struct {
-		comps    []Component
-		actions  []ActionConfig
-		wantErr  string
+		comps     []Component
+		wantErr   string
 		testPipes func(t *testing.T, hub *pipellel.Hub)
 	}
 
@@ -221,7 +221,7 @@ func TestUnitBuildHub(t *testing.T) {
 		compSh := filepath.Join(tmpDir, "comp.sh")
 		require.NoError(t, os.WriteFile(compSh, []byte("#!/bin/sh\nexit 0\n"), 0755))
 
-		hub, err := BuildHub(tmpDir, s.comps, s.actions...)
+		hub, err := BuildHub(tmpDir, s.comps)
 		if s.wantErr != "" {
 			require.Error(t, err)
 			require.Contains(t, err.Error(), s.wantErr)
@@ -234,45 +234,42 @@ func TestUnitBuildHub(t *testing.T) {
 		}
 	}
 
-	t.Run("Builds hub with DAG dependencies when RespectDAG is true", func(t *testing.T) {
+	t.Run("Chains lifecycle stages and wires inter-component dependencies", func(t *testing.T) {
 		check(t, testScenario{
 			comps: []Component{
 				{Name: "base", Deps: nil},
 				{Name: "app", Deps: []string{"base"}},
 			},
-			actions: []ActionConfig{
-				{Name: "test", Action: "test", Description: "Test action", RespectDAG: true},
-			},
 			testPipes: func(t *testing.T, hub *pipellel.Hub) {
-				basePipe, ok := hub.Get("test:base")
+				// Base component intra-stage chain
+				cgBase, ok := hub.Get("codegen:base")
 				require.True(t, ok)
-				require.Empty(t, basePipe.Deps)
+				require.Contains(t, cgBase.Deps, "update:base")
 
-				appPipe, ok := hub.Get("test:app")
+				testBase, ok := hub.Get("test:base")
 				require.True(t, ok)
-				require.Contains(t, appPipe.Deps, "test:base")
+				require.Contains(t, testBase.Deps, "codegen:base")
 
-				compositePipe, ok := hub.Get("test")
+				// App component dependencies
+				upApp, ok := hub.Get("update:app")
 				require.True(t, ok)
-				require.Contains(t, compositePipe.Deps, "test:base")
-				require.Contains(t, compositePipe.Deps, "test:app")
-			},
-		})
-	})
+				require.Contains(t, upApp.Deps, "codegen:base")
 
-	t.Run("Builds hub without dependencies when RespectDAG is false", func(t *testing.T) {
-		check(t, testScenario{
-			comps: []Component{
-				{Name: "base", Deps: nil},
-				{Name: "app", Deps: []string{"base"}},
-			},
-			actions: []ActionConfig{
-				{Name: "fmt", Action: "fmt", Description: "Fmt action", RespectDAG: false},
-			},
-			testPipes: func(t *testing.T, hub *pipellel.Hub) {
-				appPipe, ok := hub.Get("fmt:app")
+				testApp, ok := hub.Get("test:app")
 				require.True(t, ok)
-				require.Empty(t, appPipe.Deps)
+				require.Contains(t, testApp.Deps, "codegen:app")
+				require.Contains(t, testApp.Deps, "test:base")
+
+				// Top-level composite meta-pipes
+				compTest, ok := hub.Get("test")
+				require.True(t, ok)
+				require.Contains(t, compTest.Deps, "test:base")
+				require.Contains(t, compTest.Deps, "test:app")
+
+				compCodegen, ok := hub.Get("codegen")
+				require.True(t, ok)
+				require.Contains(t, compCodegen.Deps, "codegen:base")
+				require.Contains(t, compCodegen.Deps, "codegen:app")
 			},
 		})
 	})
@@ -285,7 +282,7 @@ func TestUnitBuildHub(t *testing.T) {
 	})
 }
 
-func TestUnitNewRootCmd(t *testing.T) {
+func TestUnitPipellelcmd_Buildllel(t *testing.T) {
 	type testScenario struct {
 		args    []string
 		wantOut string
@@ -306,7 +303,9 @@ func TestUnitNewRootCmd(t *testing.T) {
 		hub, err := BuildHub(tmpDir, comps)
 		require.NoError(t, err)
 
-		rootCmd := NewRootCmd(hub, comps, tmpDir)
+		rootCmd := pipellelcmd.New(hub, pipellelcmd.Options{
+			Use: "buildllel",
+		})
 		var buf bytes.Buffer
 		rootCmd.SetOut(&buf)
 		rootCmd.SetErr(&buf)
@@ -324,17 +323,36 @@ func TestUnitNewRootCmd(t *testing.T) {
 		}
 	}
 
-	t.Run("Root command help output contains usage and flags", func(t *testing.T) {
+	t.Run("Root command help output contains comp group and workspace commands", func(t *testing.T) {
 		check(t, testScenario{
 			args:    []string{"--help"},
-			wantOut: "buildllel orchestrates modular tasks",
+			wantOut: "comp",
 		})
 	})
 
-	t.Run("Graph command outputs parallel execution waves", func(t *testing.T) {
+	t.Run("Comp subgroup help output lists components", func(t *testing.T) {
 		check(t, testScenario{
-			args:    []string{"graph"},
-			wantOut: "Tier 0 (1 components running concurrently)",
+			args:    []string{"comp", "--help"},
+			wantOut: "Component lifecycle tasks",
+		})
+	})
+
+	t.Run("Comp component subgroup contains lifecycle tasks", func(t *testing.T) {
+		check(t, testScenario{
+			args:    []string{"comp", "c", "--help"},
+			wantOut: "Tasks for c",
+		})
+	})
+
+	t.Run("Executes nested component task comp c test", func(t *testing.T) {
+		check(t, testScenario{
+			args: []string{"comp", "c", "test"},
+		})
+	})
+
+	t.Run("Executes nested component task comp c codegen", func(t *testing.T) {
+		check(t, testScenario{
+			args: []string{"comp", "c", "codegen"},
 		})
 	})
 }
