@@ -16,7 +16,7 @@ func dirExists(p string) bool {
 }
 
 // BuildHub constructs a pipellel.Hub with chained lifecycle stages for each component:
-//   update:<comp> -> codegen:<comp> (includes go fmt) -> test:<comp>
+//   <comp>-update -> <comp>-codegen (includes go fmt) -> <comp>-test
 // and wires inter-component dependencies across these stages.
 //
 // Component-specific pipes are organized into nested command subgroups:
@@ -47,27 +47,27 @@ func BuildHub(rootDir string, comps []Component) (*pipellel.Hub, error) {
 		compDir := filepath.Join(rootDir, compName)
 		cGrp := compRootGrp.SubGroup(compName, fmt.Sprintf("Tasks for %s", compName))
 
-		// update:<comp> (go mod tidy)
-		upPipe := hub.PipeV("update:"+compName, func(ctx context.Context, r *execllel.Runner) {
+		// update: <comp>-update (go mod tidy)
+		upPipe := hub.PipeV(compName+"-update", func(ctx context.Context, r *execllel.Runner) {
 			if dirExists(compDir) {
-				r.Cmd("id:"+compName, "bash", "-c", fmt.Sprintf("cd '%s' && go mod tidy", compDir)).MustWait()
+				r.Push(r.Command("id:"+compName+"-update", "go", "mod", "tidy").WithDir(compDir)).MustWait()
 			}
 		}).WithGroup(cGrp).WithCmd("update").WithDesc(fmt.Sprintf("Tidy Go module for %s", compName))
 
-		// codegen:<comp> (go generate ./... followed immediately by go fmt ./...)
-		cgPipe := hub.PipeV("codegen:"+compName, func(ctx context.Context, r *execllel.Runner) {
-			r.Cmd("id:"+compName, "bash", compSh, compName, "codegen").MustWait()
-			r.Cmd("id:"+compName, "bash", compSh, compName, "fmt").MustWait()
+		// codegen: <comp>-codegen (go generate ./... followed immediately by go fmt ./...)
+		cgPipe := hub.PipeV(compName+"-codegen", func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:"+compName+"-codegen", "bash", compSh, compName, "codegen").MustWait()
+			r.Cmd("id:"+compName+"-fmt", "bash", compSh, compName, "fmt").MustWait()
 		}).WithGroup(cGrp).WithCmd("codegen").WithDesc(fmt.Sprintf("Generate and format code for %s", compName))
 
-		// test:<comp> (runs test_unit + test_web)
-		tPipe := hub.PipeV("test:"+compName, func(ctx context.Context, r *execllel.Runner) {
-			r.Cmd("id:"+compName, "bash", compSh, compName, "test").MustWait()
+		// test: <comp>-test (runs test_unit + test_web)
+		tPipe := hub.PipeV(compName+"-test", func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:"+compName+"-test", "bash", compSh, compName, "test").MustWait()
 		}).WithGroup(cGrp).WithCmd("test").WithDesc(fmt.Sprintf("Run all tests for %s", compName))
 
-		// clean:<comp> (remove build targets)
-		clPipe := hub.PipeV("clean:"+compName, func(ctx context.Context, r *execllel.Runner) {
-			r.Cmd("id:"+compName, "bash", compSh, compName, "clean").MustWait()
+		// clean: <comp>-clean (remove build targets)
+		clPipe := hub.PipeV(compName+"-clean", func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:"+compName+"-clean", "bash", compSh, compName, "clean").MustWait()
 		}).WithGroup(cGrp).WithCmd("clean").WithDesc(fmt.Sprintf("Clean build targets for %s", compName))
 
 		// Intra-component chain: update -> codegen -> test
@@ -87,8 +87,8 @@ func BuildHub(rootDir string, comps []Component) (*pipellel.Hub, error) {
 
 	// 2. Wire inter-component dependencies:
 	// If comp depends on dep:
-	// - update:comp depends on codegen:dep
-	// - test:comp depends on test:dep
+	// - <comp>-update depends on <dep>-codegen
+	// - <comp>-test depends on <dep>-test
 	for _, c := range comps {
 		compUp := updatePipes[c.Name]
 		compTest := testPipes[c.Name]

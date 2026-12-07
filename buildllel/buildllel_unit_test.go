@@ -242,34 +242,34 @@ func TestUnitBuildHub(t *testing.T) {
 			},
 			testPipes: func(t *testing.T, hub *pipellel.Hub) {
 				// Base component intra-stage chain
-				cgBase, ok := hub.Get("codegen:base")
+				cgBase, ok := hub.Get("base-codegen")
 				require.True(t, ok)
-				require.Contains(t, cgBase.Deps, "update:base")
+				require.Contains(t, cgBase.Deps, "base-update")
 
-				testBase, ok := hub.Get("test:base")
+				testBase, ok := hub.Get("base-test")
 				require.True(t, ok)
-				require.Contains(t, testBase.Deps, "codegen:base")
+				require.Contains(t, testBase.Deps, "base-codegen")
 
 				// App component dependencies
-				upApp, ok := hub.Get("update:app")
+				upApp, ok := hub.Get("app-update")
 				require.True(t, ok)
-				require.Contains(t, upApp.Deps, "codegen:base")
+				require.Contains(t, upApp.Deps, "base-codegen")
 
-				testApp, ok := hub.Get("test:app")
+				testApp, ok := hub.Get("app-test")
 				require.True(t, ok)
-				require.Contains(t, testApp.Deps, "codegen:app")
-				require.Contains(t, testApp.Deps, "test:base")
+				require.Contains(t, testApp.Deps, "app-codegen")
+				require.Contains(t, testApp.Deps, "base-test")
 
 				// Top-level composite meta-pipes
 				compTest, ok := hub.Get("test")
 				require.True(t, ok)
-				require.Contains(t, compTest.Deps, "test:base")
-				require.Contains(t, compTest.Deps, "test:app")
+				require.Contains(t, compTest.Deps, "base-test")
+				require.Contains(t, compTest.Deps, "app-test")
 
 				compCodegen, ok := hub.Get("codegen")
 				require.True(t, ok)
-				require.Contains(t, compCodegen.Deps, "codegen:base")
-				require.Contains(t, compCodegen.Deps, "codegen:app")
+				require.Contains(t, compCodegen.Deps, "base-codegen")
+				require.Contains(t, compCodegen.Deps, "app-codegen")
 			},
 		})
 	})
