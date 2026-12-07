@@ -3,8 +3,10 @@
 package httpzclient
 
 import (
+	"compress/gzip"
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -159,6 +161,12 @@ func (c *Client) send(ctx context.Context, req *httpzrequest.Req) (*Resp, error)
 		httpReq.Header[k] = v
 	}
 
+	addedGzip := false
+	if getHeader(req.Headers, "Accept-Encoding") == "" {
+		httpReq.Header.Set("Accept-Encoding", "gzip")
+		addedGzip = true
+	}
+
 	if req.Headers != nil {
 		if host := getHeader(req.Headers, "Host"); host != "" {
 			httpReq.Host = host
@@ -191,12 +199,48 @@ func (c *Client) send(ctx context.Context, req *httpzrequest.Req) (*Resp, error)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute request: %w", err)
 	}
+
+	if addedGzip && strings.EqualFold(httpResp.Header.Get("Content-Encoding"), "gzip") {
+		httpResp.Header.Del("Content-Encoding")
+		httpResp.Header.Del("Content-Length")
+		httpResp.ContentLength = -1
+		httpResp.Uncompressed = true
+
+		gzr, err := gzip.NewReader(httpResp.Body)
+		if err != nil {
+			_ = httpResp.Body.Close()
+			return nil, fmt.Errorf("failed to read gzip response: %w", err)
+		}
+		httpResp.Body = &gzipReadCloser{
+			gzr: gzr,
+			rc:  httpResp.Body,
+		}
+	}
+
 	dfz.AddCloserS(httpResp.Body)
 	resp := &Resp{}
 	resp.fromHttpResponse(httpResp)
 
 	dfz.Detach()
 	return resp, nil
+}
+
+type gzipReadCloser struct {
+	gzr io.ReadCloser
+	rc  io.ReadCloser
+}
+
+func (g *gzipReadCloser) Read(p []byte) (int, error) {
+	return g.gzr.Read(p)
+}
+
+func (g *gzipReadCloser) Close() error {
+	err1 := g.gzr.Close()
+	err2 := g.rc.Close()
+	if err1 != nil {
+		return err1
+	}
+	return err2
 }
 
 func getHeader(h http.Header, name string) string {
