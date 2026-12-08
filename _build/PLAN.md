@@ -334,8 +334,9 @@ exec go run ./_build "$@"
 - Add unit tests in `builder_unit_test.go` verifying the complete Hub registry, DAG dependency graph, and Cobra command mounting.
 
 ### Step 5: Root Entry & Launcher (`_build/main.go` & `buildv2.sh`)
-- Wire up `main.go` and `buildv2.sh`.
-- Test `./buildv2.sh --help`, `./buildv2.sh comp commonz --help`.
+- Wire up `_build/main.go` with `procs.Init()`, `vprocs.Register()`, `builder.Register()`, and Cobra CLI execution via `pipellelcmd`.
+- Create executable `buildv2.sh` launcher script.
+- Verify CLI command discovery via `./buildv2.sh --help`, `./buildv2.sh comp --help`, and `./buildv2.sh comp <name> --help`.
 
 ### Step 6: End-to-End Validation
 - Validate `./buildv2.sh comp commonz update` and `./buildv2.sh comp commonz test`.
