@@ -1,0 +1,168 @@
+package builder
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/infinity6-ai/execllel/pipellel"
+	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
+	"github.com/infinity6-ai/gox/_build/internal/comps"
+	"github.com/stretchr/testify/require"
+)
+
+// repoRoot resolves the repository root relative to this test file.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs("../../..")
+	require.NoError(t, err)
+	return root
+}
+
+func TestUnitBuilderRegistration(t *testing.T) {
+	root := repoRoot(t)
+	hub := pipellel.NewHub()
+	Register(hub, root)
+
+	rootTargets := []string{
+		"clean", "tidy", "lint", "fmt", "codegen",
+		"update", "work-init", "test", "test-remote",
+	}
+
+	for _, target := range rootTargets {
+		p, exists := hub.Get(target)
+		require.True(t, exists, "missing root target: %s", target)
+		require.Nil(t, p.Group, "root target %s should not have a group", target)
+	}
+}
+
+func TestUnitBuilderComponentPipes(t *testing.T) {
+	root := repoRoot(t)
+	hub := pipellel.NewHub()
+	Register(hub, root)
+
+	for _, c := range comps.All() {
+		comp := c.Name
+		expectedPipes := []string{
+			"comp-" + comp + "-clean",
+			"comp-" + comp + "-tidy",
+			"comp-" + comp + "-lint",
+			"comp-" + comp + "-fmt",
+			"comp-" + comp + "-codegen",
+			"comp-" + comp + "-update",
+			"comp-" + comp + "-test-unit",
+			"comp-" + comp + "-test-web",
+			"comp-" + comp + "-test-remote",
+			"comp-" + comp + "-test",
+		}
+
+		for _, pipeName := range expectedPipes {
+			p, exists := hub.Get(pipeName)
+			require.True(t, exists, "missing pipe: %s", pipeName)
+			require.NotNil(t, p.Group, "pipe %s must have a group", pipeName)
+			require.Equal(t, comp, p.Group.Name)
+		}
+	}
+
+	// Script tests exist only for components that have cmd_unit_test.sh
+	_, cryptzHasScript := hub.Get("comp-cryptz-test-script")
+	require.True(t, cryptzHasScript, "expected cryptz to have test-script")
+
+	_, brwjszHasScript := hub.Get("comp-brwjsz-test-script")
+	require.True(t, brwjszHasScript, "expected brwjsz to have test-script")
+
+	_, versionzHasScript := hub.Get("comp-versionz-test-script")
+	require.False(t, versionzHasScript, "versionz should not have test-script")
+}
+
+func TestUnitBuilderDAGDependencies(t *testing.T) {
+	root := repoRoot(t)
+	hub := pipellel.NewHub()
+	Register(hub, root)
+
+	// commonz update depends on versionz update
+	commonzUpdate, ok := hub.Get("comp-commonz-update")
+	require.True(t, ok)
+	require.Contains(t, commonzUpdate.Deps, "comp-versionz-update")
+
+	// storez update depends on commonz and cryptz updates
+	storezUpdate, ok := hub.Get("comp-storez-update")
+	require.True(t, ok)
+	require.Contains(t, storezUpdate.Deps, "comp-commonz-update")
+	require.Contains(t, storezUpdate.Deps, "comp-cryptz-update")
+
+	// Component unit tests depend on component update
+	commonzTestUnit, ok := hub.Get("comp-commonz-test-unit")
+	require.True(t, ok)
+	require.Contains(t, commonzTestUnit.Deps, "comp-commonz-update")
+
+	// Root test depends on root update
+	rootTest, ok := hub.Get("test")
+	require.True(t, ok)
+	require.Contains(t, rootTest.Deps, "update")
+}
+
+func TestUnitBuilderRemoteTestIsolation(t *testing.T) {
+	root := repoRoot(t)
+	hub := pipellel.NewHub()
+	Register(hub, root)
+
+	// Verify root test does NOT contain test-remote anywhere in its deps
+	rootTest, ok := hub.Get("test")
+	require.True(t, ok)
+	require.False(t, slices.Contains(rootTest.Deps, "test-remote"), "root test must never depend on test-remote")
+
+	for _, depName := range rootTest.Deps {
+		require.False(t, slices.Contains([]string{"test-remote", "comp-*-test-remote"}, depName))
+	}
+
+	// Verify no component standard test depends on test-remote
+	for _, c := range comps.All() {
+		comp := c.Name
+		compTest, ok := hub.Get("comp-" + comp + "-test")
+		require.True(t, ok)
+		require.False(t, slices.Contains(compTest.Deps, "comp-"+comp+"-test-remote"),
+			"%s standard test must never depend on test-remote", comp)
+	}
+}
+
+func TestUnitBuilderCobraMount(t *testing.T) {
+	root := repoRoot(t)
+	hub := pipellel.NewHub()
+	Register(hub, root)
+
+	cmd := pipellelcmd.New(hub, pipellelcmd.Options{
+		Use:   "buildv2",
+		Short: "Gox monorepo build tool",
+	})
+	require.NotNil(t, cmd)
+
+	subCmdNames := make([]string, 0)
+	for _, sc := range cmd.Commands() {
+		subCmdNames = append(subCmdNames, sc.Name())
+	}
+
+	require.Contains(t, subCmdNames, "clean")
+	require.Contains(t, subCmdNames, "tidy")
+	require.Contains(t, subCmdNames, "lint")
+	require.Contains(t, subCmdNames, "fmt")
+	require.Contains(t, subCmdNames, "codegen")
+	require.Contains(t, subCmdNames, "update")
+	require.Contains(t, subCmdNames, "test")
+	require.Contains(t, subCmdNames, "test-remote")
+	require.Contains(t, subCmdNames, "work-init")
+	require.Contains(t, subCmdNames, "comp")
+
+	// Find "comp" subcommand
+	var compCmd *pipellel.Pipe
+	_ = compCmd
+	compSub, _, err := cmd.Find([]string{"comp", "commonz", "update"})
+	require.NoError(t, err)
+	require.NotNil(t, compSub)
+	require.Equal(t, "update", compSub.Name())
+
+	compTestSub, _, err := cmd.Find([]string{"comp", "commonz", "test"})
+	require.NoError(t, err)
+	require.NotNil(t, compTestSub)
+	require.Equal(t, "test", compTestSub.Name())
+}

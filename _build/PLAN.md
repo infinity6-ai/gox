@@ -329,8 +329,9 @@ exec go run ./_build "$@"
 - Add unit tests in `tasks_unit_test.go`.
 
 ### Step 4: Pipeline Assembly (`_build/internal/builder`)
-- Wire component groups, atomic pipes, DAG dependencies, and aggregate targets.
-- Add `builder_unit_test.go` to verify all expected pipe names, dependencies, and subgroup structures exist in the `pipellel.Hub`.
+- Wire component groups (`comp <name>`), leaf action pipes, DAG topological dependencies, and aggregate targets (`clean`, `tidy`, `lint`, `fmt`, `codegen`, `update`, `work-init`, `test`, `test-remote`).
+- Strictly isolate `test-remote` so it is excluded from standard test suites.
+- Add unit tests in `builder_unit_test.go` verifying the complete Hub registry, DAG dependency graph, and Cobra command mounting.
 
 ### Step 5: Root Entry & Launcher (`_build/main.go` & `buildv2.sh`)
 - Wire up `main.go` and `buildv2.sh`.

@@ -1,0 +1,161 @@
+package builder
+
+import (
+	"context"
+
+	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/pipellel"
+	"github.com/infinity6-ai/gox/_build/internal/comps"
+	"github.com/infinity6-ai/gox/_build/internal/tasks"
+	"github.com/infinity6-ai/gox/_build/internal/vprocs"
+)
+
+// Register builds the entire monorepo pipeline DAG and mounts it onto the provided Hub.
+func Register(hub *pipellel.Hub, repoDirOpt ...string) {
+	repoDir := "."
+	if len(repoDirOpt) > 0 && repoDirOpt[0] != "" {
+		repoDir = repoDirOpt[0]
+	}
+
+	compGroup := pipellel.NewGroup("comp", "Component operations")
+
+	var (
+		allCompClean       []*pipellel.Pipe
+		allCompTidy        []*pipellel.Pipe
+		allCompLint        []*pipellel.Pipe
+		allCompFmt         []*pipellel.Pipe
+		allCompCodegen     []*pipellel.Pipe
+		allCompUpdate      []*pipellel.Pipe
+		allCompStdTests    []*pipellel.Pipe
+		allCompRemoteTests []*pipellel.Pipe
+
+		updatePipes = make(map[string]*pipellel.Pipe)
+	)
+
+	// First pass: register update pipes for all components so dependencies can be wired
+	for _, c := range comps.All() {
+		comp := c.Name
+		grp := compGroup.SubGroup(comp, comp+" component operations")
+
+		uPipe := hub.PipeV("comp-"+comp+"-update", func(ctx context.Context, r *execllel.Runner) {
+			tasks.Tidy(r, comp)
+			tasks.Codegen(r, comp)
+		}).WithGroup(grp).WithCmd("update").WithDesc("Update dependencies and generate code for " + comp)
+
+		updatePipes[comp] = uPipe
+		allCompUpdate = append(allCompUpdate, uPipe)
+	}
+
+	// Wire inter-component update dependencies based on topological DAG
+	for _, c := range comps.All() {
+		uPipe := updatePipes[c.Name]
+		for _, dep := range c.Deps {
+			if depPipe, ok := updatePipes[dep]; ok {
+				uPipe.DependsOn(depPipe)
+			}
+		}
+	}
+
+	// Root update target: orchestrates all component updates respecting topological DAG
+	rootUpdate := hub.Pipes("update", allCompUpdate...).
+		WithDesc("Update all components respecting topological DAG")
+
+	// Second pass: register leaf and test pipes for each component
+	for _, c := range comps.All() {
+		comp := c.Name
+		grp := compGroup.SubGroup(comp, comp+" component operations")
+		uPipe := updatePipes[comp]
+
+		// comp <name> clean
+		cleanPipe := hub.PipeV("comp-"+comp+"-clean", func(ctx context.Context, r *execllel.Runner) {
+			r.Cmd("id:clean:"+comp, vprocs.CleanProc.Name(), comp).MustWait()
+		}).WithGroup(grp).WithCmd("clean").WithDesc("Remove target directories for " + comp)
+		allCompClean = append(allCompClean, cleanPipe)
+
+		// comp <name> tidy
+		tidyPipe := hub.PipeV("comp-"+comp+"-tidy", func(ctx context.Context, r *execllel.Runner) {
+			tasks.Tidy(r, comp)
+		}).WithGroup(grp).WithCmd("tidy").WithDesc("Run go mod tidy for " + comp)
+		allCompTidy = append(allCompTidy, tidyPipe)
+
+		// comp <name> lint
+		lintPipe := hub.PipeV("comp-"+comp+"-lint", func(ctx context.Context, r *execllel.Runner) {
+			tasks.Lint(r, comp)
+		}).WithGroup(grp).WithCmd("lint").WithDesc("Run go vet for " + comp)
+		allCompLint = append(allCompLint, lintPipe)
+
+		// comp <name> fmt
+		fmtPipe := hub.PipeV("comp-"+comp+"-fmt", func(ctx context.Context, r *execllel.Runner) {
+			tasks.Fmt(r, comp)
+		}).WithGroup(grp).WithCmd("fmt").WithDesc("Run go fmt for " + comp)
+		allCompFmt = append(allCompFmt, fmtPipe)
+
+		// comp <name> codegen
+		codegenPipe := hub.PipeV("comp-"+comp+"-codegen", func(ctx context.Context, r *execllel.Runner) {
+			tasks.Codegen(r, comp)
+		}).WithGroup(grp).WithCmd("codegen").WithDesc("Run go generate for " + comp)
+		allCompCodegen = append(allCompCodegen, codegenPipe)
+
+		// Atomic tests for component:
+		// 1. test-unit
+		tUnit := hub.PipeV("comp-"+comp+"-test-unit", func(ctx context.Context, r *execllel.Runner) {
+			tasks.TestUnit(r, comp)
+		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-unit").WithDesc("Run unit tests for " + comp)
+
+		// 2. test-web
+		tWeb := hub.PipeV("comp-"+comp+"-test-web", func(ctx context.Context, r *execllel.Runner) {
+			tasks.TestWeb(r, comp)
+		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-web").WithDesc("Run web tests for " + comp)
+
+		compStdTests := []*pipellel.Pipe{tUnit, tWeb}
+
+		// 3. test-script (if cmd_unit_test.sh exists)
+		if comps.HasTestScript(repoDir, comp) {
+			tScript := hub.PipeV("comp-"+comp+"-test-script", func(ctx context.Context, r *execllel.Runner) {
+				tasks.TestScript(r, comp)
+			}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-script").WithDesc("Run CLI script tests for " + comp)
+			compStdTests = append(compStdTests, tScript)
+		}
+
+		// 4. test-remote (STRICTLY ISOLATED: never included in std tests or root test)
+		tRemote := hub.PipeV("comp-"+comp+"-test-remote", func(ctx context.Context, r *execllel.Runner) {
+			tasks.TestRemote(r, comp)
+		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-remote").WithDesc("Run remote tests for " + comp + " (explicit target only)")
+		allCompRemoteTests = append(allCompRemoteTests, tRemote)
+
+		// comp <name> test (standard test aggregate for component)
+		hub.Pipes("comp-"+comp+"-test", compStdTests...).
+			WithGroup(grp).WithCmd("test").
+			WithDesc("Run standard tests (unit, web, script) for " + comp)
+
+		allCompStdTests = append(allCompStdTests, compStdTests...)
+	}
+
+	// Root Level Targets:
+
+	// root clean
+	hub.PipeV("clean", func(ctx context.Context, r *execllel.Runner) {
+		r.Cmd("id:clean", vprocs.CleanProc.Name(), "all").MustWait()
+	}).WithDesc("Recursively remove all target directories across all components")
+
+	// root tidy, lint, fmt, codegen
+	hub.Pipes("tidy", allCompTidy...).WithDesc("Run go mod tidy across all components in parallel")
+	hub.Pipes("lint", allCompLint...).WithDesc("Run go vet across all components in parallel")
+	hub.Pipes("fmt", allCompFmt...).WithDesc("Run go fmt across all components in parallel")
+	hub.Pipes("codegen", allCompCodegen...).WithDesc("Run go generate across all components in parallel")
+
+	// root work-init
+	hub.PipeV("work-init", func(ctx context.Context, r *execllel.Runner) {
+		tasks.WorkInit(r, repoDir)
+	}).WithDesc("Cleanly initialize go.work containing all 12 monorepo components")
+
+	// root test: runs all standard tests after root update completes (excludes remote)
+	hub.Pipes("test", allCompStdTests...).
+		DependsOn(rootUpdate).
+		WithDesc("Run all standard tests across all components in parallel (after update)")
+
+	// root test-remote: runs remote tests across all components (EXPLICIT ONLY)
+	hub.Pipes("test-remote", allCompRemoteTests...).
+		DependsOn(rootUpdate).
+		WithDesc("Run remote tests across all components (explicit target only)")
+}
