@@ -173,6 +173,11 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		tasks.WorkInit(r, repoDir)
 	}).WithDesc("Cleanly initialize go.work containing all 12 monorepo components")
 
+	// root version-inc
+	hub.PipeV("version-inc", func(ctx context.Context, r *execllel.Runner) {
+		tasks.VersionInc(repoDir)
+	}).WithDesc("Increment patch version number in versionz and print new version")
+
 	// root test: runs all standard tests after root update completes (excludes remote)
 	hub.Pipes("test", allCompStdTests...).
 		DependsOn(rootUpdate).

@@ -149,6 +149,7 @@ Powered by `pipellelcmd` and Cobra:
 ├── codegen                       # Run go generate across all components in parallel
 ├── update                        # Update all components respecting topological DAG
 ├── gox-update                    # Update internal gox deps to versionz version in DAG order
+├── version-inc                   # Increment patch version in versionz and print new version
 ├── test                          # Run all standard tests in parallel (unit, web, script)
 ├── test-remote                   # Run remote tests across all components (EXPLICIT ONLY)
 ├── work-init                     # Cleanly initialize go.work across all components
@@ -199,7 +200,10 @@ Powered by `pipellelcmd` and Cobra:
 ./buildv2.sh gox-update
 ./buildv2.sh comp commonz gox-update
 
-# 5. Update commonz and its upstream dependencies (versionz)
+# 5. Increment patch version in versionz
+./buildv2.sh version-inc
+
+# 6. Update commonz and its upstream dependencies (versionz)
 ./buildv2.sh comp commonz update
 
 # 3. Update commonz + dependencies, then execute standard tests for commonz only

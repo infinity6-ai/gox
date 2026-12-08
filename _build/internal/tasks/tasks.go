@@ -1,11 +1,14 @@
 package tasks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/must"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
+	"github.com/infinity6-ai/gox/_build/internal/versioninc"
 )
 
 // Tidy runs `go mod tidy` inside the component directory.
@@ -21,6 +24,17 @@ func Lint(r *execllel.Runner, comp string) {
 // Fmt runs `go fmt ./...` inside the component directory.
 func Fmt(r *execllel.Runner, comp string) {
 	r.Cmd("id:fmt:"+comp, "go", "-C", comp, "fmt", "./...").MustWait()
+}
+
+// VersionInc increments the patch version number directly in versionz/version/version.go and prints the new version.
+func VersionInc(repoDir string) string {
+	if repoDir == "" {
+		repoDir = "."
+	}
+	filePath := filepath.Join(repoDir, "versionz", "version", "version.go")
+	newVer := must.Must1(versioninc.IncrementFile(filePath))
+	fmt.Println(newVer)
+	return newVer
 }
 
 // Codegen runs `go generate ./...` inside the component directory.
