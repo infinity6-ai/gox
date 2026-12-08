@@ -31,6 +31,8 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		allCompCodegen      []*pipellel.Pipe
 		allCompUpdate       []*pipellel.Pipe
 		allCompLocalRelease []*pipellel.Pipe
+		allCompSourceTests  []*pipellel.Pipe
+		allCompUnitTests    []*pipellel.Pipe
 		allCompStdTests     []*pipellel.Pipe
 		allCompRemoteTests  []*pipellel.Pipe
 
@@ -135,17 +137,24 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		}).WithGroup(grp).WithCmd("version").WithDesc("Print current version for " + comp)
 
 		// Atomic tests for component:
-		// 1. test-unit
+		// 1. test-source
+		tSource := hub.PipeV("comp-"+comp+"-test-source", func(ctx context.Context, r *execllel.Runner) {
+			tasks.TestSource(r, repoDir, comp)
+		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-source").WithDesc("Run source checks (cyclic imports, no replaces, mod verify) for " + comp)
+		allCompSourceTests = append(allCompSourceTests, tSource)
+
+		// 2. test-unit
 		tUnit := hub.PipeV("comp-"+comp+"-test-unit", func(ctx context.Context, r *execllel.Runner) {
 			tasks.TestUnit(r, comp)
 		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-unit").WithDesc("Run unit tests for " + comp)
+		allCompUnitTests = append(allCompUnitTests, tUnit)
 
-		// 2. test-web
+		// 3. test-web
 		tWeb := hub.PipeV("comp-"+comp+"-test-web", func(ctx context.Context, r *execllel.Runner) {
 			tasks.TestWeb(r, comp)
 		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-web").WithDesc("Run web tests for " + comp)
 
-		compStdTests := []*pipellel.Pipe{tUnit, tWeb}
+		compStdTests := []*pipellel.Pipe{tSource, tUnit, tWeb}
 
 		// 3. test-script (if cmd_unit_test.sh exists)
 		if comps.HasTestScript(repoDir, comp) {
@@ -214,6 +223,16 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	hub.PipeV("version-inc", func(ctx context.Context, r *execllel.Runner) {
 		tasks.VersionInc(repoDir)
 	}).WithDesc("Increment patch version number in versionz and print new version")
+
+	// root test-source: runs source checks across all components in parallel
+	hub.Pipes("test-source", allCompSourceTests...).
+		DependsOn(rootUpdate).
+		WithDesc("Run source checks (cyclic imports, no replaces, mod verify) across all components in parallel")
+
+	// root test-unit: runs pure unit tests across all components in parallel
+	hub.Pipes("test-unit", allCompUnitTests...).
+		DependsOn(rootUpdate).
+		WithDesc("Run pure unit tests across all components in parallel")
 
 	// root test: runs all standard tests after root update completes (excludes remote), including root _build tests
 	rootTest := hub.PipeV("test-root", func(ctx context.Context, r *execllel.Runner) {

@@ -26,7 +26,7 @@ func TestUnitBuilderRegistration(t *testing.T) {
 
 	rootTargets := []string{
 		"clean", "tidy", "lint", "fmt", "codegen",
-		"update", "local-release", "work-init", "version", "version-inc", "test", "test-remote", "dispatch",
+		"update", "local-release", "work-init", "version", "version-inc", "test", "test-source", "test-unit", "test-remote", "dispatch",
 		"tidy-root", "lint-root", "fmt-root", "test-root",
 	}
 
@@ -53,6 +53,7 @@ func TestUnitBuilderComponentPipes(t *testing.T) {
 			"comp-" + comp + "-version",
 			"comp-" + comp + "-update",
 			"comp-" + comp + "-local-release",
+			"comp-" + comp + "-test-source",
 			"comp-" + comp + "-test-unit",
 			"comp-" + comp + "-test-web",
 			"comp-" + comp + "-test-remote",

@@ -78,6 +78,27 @@ func Codegen(r *execllel.Runner, comp string) {
 	r.Cmd("id:codegen:"+comp, "go", "-C", comp, "generate", "./...").MustWait()
 }
 
+// TestSource runs source code validations for a component:
+// 1. godev gomod check cyclic-imports
+// 2. godev gomod check no-replaces
+// 3. go mod verify
+func TestSource(r *execllel.Runner, repoDir string, comp string) {
+	if repoDir == "" {
+		repoDir = "."
+	}
+	goModPath := filepath.Join(repoDir, comp, "go.mod")
+	absGoMod, err := filepath.Abs(goModPath)
+	must.Must(err)
+
+	godevDir := filepath.Join(repoDir, "godev")
+	compDir := filepath.Join(repoDir, comp)
+
+	r.Cmd("id:cyclic:"+comp, "go", "-C", godevDir, "run", ".", "gomod", "check", "cyclic-imports", absGoMod)
+	r.Cmd("id:no-replaces:"+comp, "go", "-C", godevDir, "run", ".", "gomod", "check", "no-replaces", absGoMod)
+	r.Push(r.Command("id:verify:"+comp, "go", "mod", "verify").WithDir(compDir))
+	r.MustWait()
+}
+
 // TestUnit runs pure unit tests (`^TestUnit.*$`) inside the component directory.
 func TestUnit(r *execllel.Runner, comp string) {
 	r.Cmd("id:unit:"+comp, "go", "-C", comp, "test", "-run", "^TestUnit.*$", "./...").MustWait()
