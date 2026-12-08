@@ -75,7 +75,8 @@ func TestUnitTasksWorkInit(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 
-	// Setup 2 mock modules
+	// Setup root module and 2 mock modules
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module example.com/root\n\ngo 1.22\n"), 0644))
 	for _, mod := range []string{"modA", "modB"} {
 		dir := filepath.Join(tmpDir, mod)
 		require.NoError(t, os.MkdirAll(dir, 0755))

@@ -66,7 +66,7 @@ func TestRemote(r *execllel.Runner, comp string) {
 	r.Cmd("id:remote:"+comp, "go", "-C", comp, "test", "-run", "^TestRemote.*$", "./...").MustWait()
 }
 
-// WorkInit cleanly removes existing go.work files and generates a new go.work.
+// WorkInit cleanly removes existing go.work files and generates a new go.work containing . and all components.
 func WorkInit(r *execllel.Runner, repoDir string, compNames ...string) {
 	if repoDir == "" {
 		repoDir = "."
@@ -78,12 +78,12 @@ func WorkInit(r *execllel.Runner, repoDir string, compNames ...string) {
 	_ = os.Remove(filepath.Join(repoDir, "go.work"))
 	_ = os.Remove(filepath.Join(repoDir, "go.work.sum"))
 
-	args := []string{"go", "work", "init"}
+	args := []string{"go", "work", "init", "."}
 	for _, name := range compNames {
 		args = append(args, "./"+name)
 	}
 
-	r.Push(r.Command("id:work-init", args...).WithDir(repoDir)).MustWait()
+	r.Push(r.Command("id:work-init", args...).WithDir(repoDir).WithEnv("GOWORK=off")).MustWait()
 }
 
 // LocalGitEnv returns environment variables redirecting Go module fetches to the local git repo.
