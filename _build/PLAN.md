@@ -325,7 +325,8 @@ exec go run ./_build "$@"
 - Add unit tests in `vprocs_unit_test.go`.
 
 ### Step 3: Action Tasks (`_build/internal/tasks`)
-- Implement execution wrappers for `go test`, `go mod tidy`, `go vet`, and shell test scripts.
+- Implement execution wrappers for `go test` (unit, web, remote), `go mod tidy`, `go vet`, `go fmt`, `cmd_unit_test.sh`, and `work init`.
+- Add unit tests in `tasks_unit_test.go`.
 
 ### Step 4: Pipeline Assembly (`_build/internal/builder`)
 - Wire component groups, atomic pipes, DAG dependencies, and aggregate targets.
