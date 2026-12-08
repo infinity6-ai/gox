@@ -166,11 +166,12 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	var notFlag bool
 	hub.PipeV("release-exists", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"bash", "_build/internal/cmd.sh", "release-exists"}
+		subCmd := "release-exists"
 		if notFlag {
-			cmdArgs = append(cmdArgs, "--not")
+			subCmd = "release-not-exists"
 		}
+		args := pipellelcmd.Args(ctx)
+		cmdArgs := []string{"bash", "_build/internal/cmd.sh", subCmd}
 		if len(args) > 0 && args[0] != "" {
 			cmdArgs = append(cmdArgs, args[0])
 		}
