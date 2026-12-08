@@ -77,8 +77,8 @@ func LocalGitEnv(repoDir string) []string {
 	return []string{
 		"GOWORK=off",
 		"GOPROXY=direct",
-		"GOPRIVATE=github.com/infinity6-ai/*",
-		"GONOSUMDB=github.com/infinity6-ai/*",
+		"GOPRIVATE=github.com/infinity6-ai/gox/*",
+		"GONOSUMDB=github.com/infinity6-ai/gox/*",
 		"GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=url." + absRepoDir + "/.git.insteadOf",
 		"GIT_CONFIG_VALUE_0=https://github.com/infinity6-ai/gox",
