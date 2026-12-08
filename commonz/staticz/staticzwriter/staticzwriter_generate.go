@@ -107,15 +107,15 @@ func Generate(ctx context.Context, opts GenerateOptions) {
 
 	w := bufio.NewWriter(opts.Out)
 
-	w.WriteString("package stzfiles\n")
+	w.WriteString("package stzfiles\n\n")
 	w.WriteString("import \"")
 	w.WriteString(opts.Imp)
-	w.WriteString("\"\n")
+	w.WriteString("\"\n\n")
 	w.WriteString("func init() {\n")
-	w.WriteString("    ")
+	w.WriteString("\t")
 	w.WriteString(opts.Code)
 	w.WriteString("(Name, func() string {\n")
-	w.WriteString("        return `\n")
+	w.WriteString("\t\treturn `\n")
 
 	wcols := &lineEncoder{w: w, limit: 80}
 	enc := base64.StdEncoding
@@ -124,7 +124,7 @@ func Generate(ctx context.Context, opts GenerateOptions) {
 	b64.Close()
 
 	w.WriteString("\n`\n")
-	w.WriteString("    })\n")
+	w.WriteString("\t})\n")
 	w.WriteString("}\n")
 
 	w.Flush()

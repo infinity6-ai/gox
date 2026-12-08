@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"go/format"
 	"io"
 	"os"
 	"path/filepath"
@@ -168,13 +169,18 @@ func TestUnitGenerate(t *testing.T) {
 		optsCopy := opts
 		optsCopy.fix()
 
-		require.True(t, strings.HasPrefix(generatedCode, "package stzfiles\n"), "bad package")
-		require.Contains(t, generatedCode, `import "`+optsCopy.Imp+`"`, "bad import")
+		require.True(t, strings.HasPrefix(generatedCode, "package stzfiles\n\n"), "bad package")
+		require.Contains(t, generatedCode, `import "`+optsCopy.Imp+`"`+"\n\n", "bad import")
 		require.Contains(t, generatedCode, "func init() {\n", "bad init function start")
-		require.Contains(t, generatedCode, "    "+optsCopy.Code+"(Name, func() string {\n", "bad SetCode call")
-		require.Contains(t, generatedCode, "        return `\n", "bad return start")
+		require.Contains(t, generatedCode, "\t"+optsCopy.Code+"(Name, func() string {\n", "bad SetCode call")
+		require.Contains(t, generatedCode, "\t\treturn `\n", "bad return start")
 		require.Contains(t, generatedCode, "\n`\n", "bad return end")
-		require.Contains(t, generatedCode, "    })\n}\n", "bad init function end")
+		require.Contains(t, generatedCode, "\t})\n}\n", "bad init function end")
+
+		// Verify that generated code strictly matches gofmt output with zero diff
+		formatted, err := format.Source([]byte(generatedCode))
+		require.NoError(t, err, "generated code must be valid Go code")
+		require.Equal(t, generatedCode, string(formatted), "generated code must match gofmt output exactly")
 
 		// Extract base64 content
 		re := regexp.MustCompile("return `\n([\\s\\S]*?)\n`")
