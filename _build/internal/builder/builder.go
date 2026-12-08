@@ -9,7 +9,6 @@ import (
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/tasks"
 	"github.com/infinity6-ai/gox/_build/internal/vprocs"
-	"github.com/spf13/pflag"
 )
 
 // Register builds the entire monorepo pipeline DAG and mounts it onto the provided Hub.
@@ -164,22 +163,25 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// release group
 	releaseGroup := pipellel.NewGroup("release", "Release management operations")
 
-	var notFlag bool
 	hub.PipeV("release-exists", func(ctx context.Context, r *execllel.Runner) {
-		subCmd := "release-exists"
-		if notFlag {
-			subCmd = "release-not-exists"
-		}
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"bash", "_build/internal/cmd.sh", subCmd}
+		cmdArgs := []string{"bash", "_build/internal/cmd.sh", "release-exists"}
 		if len(args) > 0 && args[0] != "" {
 			cmdArgs = append(cmdArgs, args[0])
 		}
 		r.Cmd("id:release-exists", cmdArgs...).MustWait()
 	}).WithGroup(releaseGroup).
 		WithCmd("exists").
-		WithDesc("Check if a release tag exists locally or on remote origin").
-		WithFlags(func(flags *pflag.FlagSet) {
-			flags.BoolVar(&notFlag, "not", false, "Invert check: succeed if tag does NOT exist, fail if it exists")
-		})
+		WithDesc("Check if a release tag exists locally or on remote origin")
+
+	hub.PipeV("release-not-exists", func(ctx context.Context, r *execllel.Runner) {
+		args := pipellelcmd.Args(ctx)
+		cmdArgs := []string{"bash", "_build/internal/cmd.sh", "release-not-exists"}
+		if len(args) > 0 && args[0] != "" {
+			cmdArgs = append(cmdArgs, args[0])
+		}
+		r.Cmd("id:release-not-exists", cmdArgs...).MustWait()
+	}).WithGroup(releaseGroup).
+		WithCmd("not-exists").
+		WithDesc("Check if a release tag does NOT exist locally or on remote origin")
 }

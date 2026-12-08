@@ -153,7 +153,8 @@ Powered by `pipellelcmd` and Cobra:
 ├── work-init                     # Cleanly initialize go.work across all components
 │
 ├── release                       # Release management operations
-│   └── exists [--not] [version]  # Check if release tag exists locally or on remote
+│   ├── exists [version]          # Check if release tag exists locally or on remote
+│   └── not-exists [version]      # Check if release tag does NOT exist locally or on remote
 │
 └── comp                          # Subgroup for component-targeted actions
     ├── commonz
@@ -182,8 +183,8 @@ Powered by `pipellelcmd` and Cobra:
 
 # 2. Check release tag existence (defaults to current versionz version)
 ./buildv2.sh release exists
-./buildv2.sh release exists --not
-./buildv2.sh release exists --not v0.0.95
+./buildv2.sh release not-exists
+./buildv2.sh release not-exists v0.0.95
 
 # 3. Update commonz and its upstream dependencies (versionz)
 ./buildv2.sh comp commonz update

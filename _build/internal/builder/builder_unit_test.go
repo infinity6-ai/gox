@@ -154,12 +154,16 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.Contains(t, subCmdNames, "comp")
 	require.Contains(t, subCmdNames, "release")
 
-	// Find "release exists" subcommand and check --not flag
+	// Find "release exists" and "release not-exists" subcommands
 	releaseExistsCmd, _, err := cmd.Find([]string{"release", "exists"})
 	require.NoError(t, err)
 	require.NotNil(t, releaseExistsCmd)
 	require.Equal(t, "exists", releaseExistsCmd.Name())
-	require.NotNil(t, releaseExistsCmd.Flags().Lookup("not"), "release exists must have --not flag")
+
+	releaseNotExistsCmd, _, err := cmd.Find([]string{"release", "not-exists"})
+	require.NoError(t, err)
+	require.NotNil(t, releaseNotExistsCmd)
+	require.Equal(t, "not-exists", releaseNotExistsCmd.Name())
 
 	// Find "comp" subcommand
 	compSub, _, err := cmd.Find([]string{"comp", "commonz", "update"})
