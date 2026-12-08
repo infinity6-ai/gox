@@ -242,8 +242,8 @@ gox/
 
 2. **`vprocs` (Virtual Go Programs via `procs`)**
    - Pure-Go tasks with process isolation and signal handling.
-   - `cleanProc`: Cross-platform `os.RemoveAll` across all target directories.
-   - `workInitProc`: Clean initialization and generation of `go.work` and `go.work.sum`.
+   - `CleanProc` (`clean.llel`): Cross-platform `os.RemoveAll` across all target/bin directories, avoiding external shell scripts.
+   - Note: Command-based tasks like `work-init` run directly via runner pipes (`r.Cmd("id:work-init", "go", "work", "init", ...)`), avoiding unnecessary process-in-process wrapping.
 
 3. **`tasks` (Action Executors)**
    - Standardized execution wrappers inside pipes using `*execllel.Runner`.
@@ -321,7 +321,7 @@ exec go run ./_build "$@"
 - Verify with `go test ./_build/internal/comps/...`.
 
 ### Step 2: Virtual Procs (`_build/internal/vprocs`)
-- Implement `cleanProc` and `workInitProc`.
+- Implement `CleanProc` (`clean.llel`) for cross-platform artifact removal.
 - Add unit tests in `vprocs_unit_test.go`.
 
 ### Step 3: Action Tasks (`_build/internal/tasks`)
