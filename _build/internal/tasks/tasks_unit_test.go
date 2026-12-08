@@ -32,7 +32,6 @@ func TestUnitTasksFastRuns(t *testing.T) {
 		t.Helper()
 		r := execllel.New(ctx, execllel.Options{
 			Dir:                  root,
-			MaxConcurrency:       1,
 			SuppressLifecycleLog: true,
 		})
 		defer func() {
@@ -84,7 +83,6 @@ func TestUnitTasksWorkInit(t *testing.T) {
 	}
 
 	r := execllel.New(ctx, execllel.Options{
-		MaxConcurrency:       1,
 		SuppressLifecycleLog: true,
 	})
 	defer func() {
@@ -107,7 +105,6 @@ func TestUnitTasksWorkInit(t *testing.T) {
 func TestUnitTasksFailurePanics(t *testing.T) {
 	ctx := context.Background()
 	r := execllel.New(ctx, execllel.Options{
-		MaxConcurrency:       1,
 		SuppressLifecycleLog: true,
 	})
 	defer func() {

@@ -1,8 +1,9 @@
 package main
 
 import (
+	"os"
+
 	"github.com/infinity6-ai/execllel/execllel"
-	"github.com/infinity6-ai/execllel/must"
 	"github.com/infinity6-ai/execllel/pipellel"
 	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
 	"github.com/infinity6-ai/execllel/procs"
@@ -30,6 +31,9 @@ func main() {
 		Use:   "buildv2",
 		Short: "Gox monorepo build tool and task orchestrator",
 	})
+	cmd.SilenceUsage = true
 
-	must.Must(cmd.Execute())
+	if err := cmd.Execute(); err != nil {
+		os.Exit(1)
+	}
 }
