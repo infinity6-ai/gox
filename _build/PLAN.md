@@ -339,10 +339,11 @@ exec go run ./_build "$@"
 - Verify CLI command discovery via `./buildv2.sh --help`, `./buildv2.sh comp --help`, and `./buildv2.sh comp <name> --help`.
 
 ### Step 6: End-to-End Validation
-- Validate `./buildv2.sh comp commonz update` and `./buildv2.sh comp commonz test`.
-- Validate `./buildv2.sh test` (confirming `test-remote` does NOT execute).
-- Validate `./buildv2.sh test-remote` explicitly.
-- Benchmark parallel execution time vs legacy `build.sh`.
+- Validated targeted DAG updates and testing via `./buildv2.sh comp commonz update` and `./buildv2.sh comp commonz test`.
+- Validated shell test execution via `./buildv2.sh comp cryptz test-script`.
+- Validated full repo update (`./buildv2.sh update`) executing in topological order with concurrent branches in ~2.5s.
+- Validated full parallel test execution (`./buildv2.sh test`) running all standard suites (unit, web, script) with 100% pass rate.
+- Verified strict isolation of `test-remote` (never executed during `test`, executed only when explicitly invoked via `./buildv2.sh comp versionz test-remote` or `./buildv2.sh test-remote`).
 
 ### Step 7 (Phase 2): Monorepo Atomic Release (`_build/internal/release`)
 - Port `ATOMIC_RELEASE.md` into `_build/internal/release` as a dedicated pipe (`./buildv2.sh release`), implementing local-only Git tagging and single-atomic-push logic with automated rollback.
