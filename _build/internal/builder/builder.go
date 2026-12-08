@@ -139,19 +139,19 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		// Atomic tests for component:
 		// 1. test-source
 		tSource := hub.PipeV("comp-"+comp+"-test-source", func(ctx context.Context, r *execllel.Runner) {
-			tasks.TestSource(r, repoDir, comp)
+			tasks.CheckSource(r, repoDir, comp)
 		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-source").WithDesc("Run source checks (cyclic imports, no replaces, mod verify) for " + comp)
 		allCompSourceTests = append(allCompSourceTests, tSource)
 
 		// 2. test-unit
 		tUnit := hub.PipeV("comp-"+comp+"-test-unit", func(ctx context.Context, r *execllel.Runner) {
-			tasks.TestUnit(r, comp)
+			tasks.CheckUnit(r, comp)
 		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-unit").WithDesc("Run unit tests for " + comp)
 		allCompUnitTests = append(allCompUnitTests, tUnit)
 
 		// 3. test-web
 		tWeb := hub.PipeV("comp-"+comp+"-test-web", func(ctx context.Context, r *execllel.Runner) {
-			tasks.TestWeb(r, comp)
+			tasks.CheckWeb(r, comp)
 		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-web").WithDesc("Run web tests for " + comp)
 
 		compStdTests := []*pipellel.Pipe{tSource, tUnit, tWeb}
@@ -159,14 +159,14 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		// 3. test-script (if cmd_unit_test.sh exists)
 		if comps.HasTestScript(repoDir, comp) {
 			tScript := hub.PipeV("comp-"+comp+"-test-script", func(ctx context.Context, r *execllel.Runner) {
-				tasks.TestScript(r, comp)
+				tasks.CheckScript(r, comp)
 			}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-script").WithDesc("Run CLI script tests for " + comp)
 			compStdTests = append(compStdTests, tScript)
 		}
 
 		// 4. test-remote (STRICTLY ISOLATED: never included in std tests or root test)
 		tRemote := hub.PipeV("comp-"+comp+"-test-remote", func(ctx context.Context, r *execllel.Runner) {
-			tasks.TestRemote(r, comp)
+			tasks.CheckRemote(r, comp)
 		}).DependsOn(uPipe).WithGroup(grp).WithCmd("test-remote").WithDesc("Run remote tests for " + comp + " (explicit target only)")
 		allCompRemoteTests = append(allCompRemoteTests, tRemote)
 
@@ -236,7 +236,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	// root test: runs all standard tests after root update completes (excludes remote), including root _build tests
 	rootTest := hub.PipeV("test-root", func(ctx context.Context, r *execllel.Runner) {
-		tasks.TestRoot(r, repoDir)
+		tasks.CheckRoot(r, repoDir)
 	}).WithDesc("Run unit tests for _build")
 
 	hub.Pipes("test", append([]*pipellel.Pipe{rootTest}, allCompStdTests...)...).

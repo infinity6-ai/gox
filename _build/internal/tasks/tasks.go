@@ -54,8 +54,8 @@ func Fmt(r *execllel.Runner, comp string, repoDirOpt ...string) {
 	r.Cmd("id:fmt:"+comp, "go", "-C", comp, "fmt", "./...").MustWait()
 }
 
-// TestRoot runs unit tests for _build/internal/...
-func TestRoot(r *execllel.Runner, repoDir string) {
+// CheckRoot runs unit tests for _build/internal/...
+func CheckRoot(r *execllel.Runner, repoDir string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
@@ -78,11 +78,11 @@ func Codegen(r *execllel.Runner, comp string) {
 	r.Cmd("id:codegen:"+comp, "go", "-C", comp, "generate", "./...").MustWait()
 }
 
-// TestSource runs source code validations for a component:
+// CheckSource runs source code validations for a component:
 // 1. godev gomod check cyclic-imports
 // 2. godev gomod check no-replaces
 // 3. go mod verify
-func TestSource(r *execllel.Runner, repoDir string, comp string) {
+func CheckSource(r *execllel.Runner, repoDir string, comp string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
@@ -99,23 +99,23 @@ func TestSource(r *execllel.Runner, repoDir string, comp string) {
 	r.MustWait()
 }
 
-// TestUnit runs pure unit tests (`^TestUnit.*$`) inside the component directory.
-func TestUnit(r *execllel.Runner, comp string) {
+// CheckUnit runs pure unit tests (`^TestUnit.*$`) inside the component directory.
+func CheckUnit(r *execllel.Runner, comp string) {
 	r.Cmd("id:unit:"+comp, "go", "-C", comp, "test", "-run", "^TestUnit.*$", "./...").MustWait()
 }
 
-// TestWeb runs web / browser tests (`^TestWeb.*$`) inside the component directory.
-func TestWeb(r *execllel.Runner, comp string) {
+// CheckWeb runs web / browser tests (`^TestWeb.*$`) inside the component directory.
+func CheckWeb(r *execllel.Runner, comp string) {
 	r.Cmd("id:web:"+comp, "go", "-C", comp, "test", "-run", "^TestWeb.*$", "./...").MustWait()
 }
 
-// TestScript runs `./cmd_unit_test.sh all` inside the component directory.
-func TestScript(r *execllel.Runner, comp string) {
+// CheckScript runs `./cmd_unit_test.sh all` inside the component directory.
+func CheckScript(r *execllel.Runner, comp string) {
 	r.Push(r.Command("id:script:"+comp, "./cmd_unit_test.sh", "all").WithDir(comp)).MustWait()
 }
 
-// TestRemote runs remote cloud/API tests (`^TestRemote.*$`) inside the component directory.
-func TestRemote(r *execllel.Runner, comp string) {
+// CheckRemote runs remote cloud/API tests (`^TestRemote.*$`) inside the component directory.
+func CheckRemote(r *execllel.Runner, comp string) {
 	r.Cmd("id:remote:"+comp, "go", "-C", comp, "test", "-run", "^TestRemote.*$", "./...").MustWait()
 }
 

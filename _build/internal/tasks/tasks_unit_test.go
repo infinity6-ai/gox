@@ -61,11 +61,11 @@ func TestUnitTasksFastRuns(t *testing.T) {
 		})
 	})
 
-	t.Run("TestUnit succeeds on versionz", func(t *testing.T) {
+	t.Run("CheckUnit succeeds on versionz", func(t *testing.T) {
 		check(t, testScenario{
-			name: "TestUnit succeeds on versionz",
+			name: "CheckUnit succeeds on versionz",
 			run: func(r *execllel.Runner) {
-				TestUnit(r, "versionz")
+				CheckUnit(r, "versionz")
 			},
 		})
 	})
@@ -114,6 +114,6 @@ func TestUnitTasksFailurePanics(t *testing.T) {
 
 	// Running test on a nonexistent directory must fail and panic via MustWait
 	require.Panics(t, func() {
-		TestUnit(r, "nonexistent-dir-xyz")
+		CheckUnit(r, "nonexistent-dir-xyz")
 	})
 }
