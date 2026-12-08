@@ -1,4 +1,4 @@
-//go:generate go run github.com/infinity6-ai/gox/commonz@latest staticz generate --out internal/stzfiles/stzfiles.blob.go
+//go:generate go run ../commonz staticz generate --out internal/stzfiles/stzfiles.blob.go
 package main
 
 import (
