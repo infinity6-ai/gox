@@ -193,6 +193,12 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.NotNil(t, releaseNotExistsCmd)
 	require.Equal(t, "not-exists", releaseNotExistsCmd.Name())
 
+	// Find "release drop" subcommand
+	releaseDropCmd, _, err := cmd.Find([]string{"release", "drop"})
+	require.NoError(t, err)
+	require.NotNil(t, releaseDropCmd)
+	require.Equal(t, "drop", releaseDropCmd.Name())
+
 	// Find "comp" subcommand
 	compSub, _, err := cmd.Find([]string{"comp", "commonz", "update"})
 	require.NoError(t, err)

@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/pipellel"
@@ -219,6 +220,17 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithGroup(releaseGroup).
 		WithCmd("not-exists").
 		WithDesc("Check if a release tag does NOT exist locally or on remote origin")
+
+	hub.PipeV("release-drop", func(ctx context.Context, r *execllel.Runner) {
+		args := pipellelcmd.Args(ctx)
+		if len(args) == 0 || args[0] == "" {
+			panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
+		}
+		ver := args[0]
+		r.Cmd("id:release-drop", "bash", "_build/internal/cmd.sh", "release-drop", ver).MustWait()
+	}).WithGroup(releaseGroup).
+		WithCmd("drop").
+		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>)")
 
 	// code group
 	codeGroup := pipellel.NewGroup("code", "Codebase checks and operations")
