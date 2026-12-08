@@ -82,7 +82,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		WithDesc("Update all components respecting topological DAG")
 
 	// Root local-release target: depends on every component local-release, then tidies root and creates root version tag
-	hub.PipeV("local-release", func(ctx context.Context, r *execllel.Runner) {
+	rootLocalRelease := hub.PipeV("local-release", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
 		ver := versioninc.MustCurrentVersion(repoDir)
 		if len(args) > 0 && args[0] != "" {
@@ -251,6 +251,18 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithGroup(releaseGroup).
 		WithCmd("push").
 		WithDesc("Push all 13 release tags for current version to origin in a single command (no force)")
+
+	hub.PipeV("release-do", func(ctx context.Context, r *execllel.Runner) {
+		args := pipellelcmd.Args(ctx)
+		ver := versioninc.MustCurrentVersion(repoDir)
+		if len(args) > 0 && args[0] != "" {
+			ver = args[0]
+		}
+		tasks.ReleasePush(r, repoDir, ver)
+	}).DependsOn(rootLocalRelease).
+		WithGroup(releaseGroup).
+		WithCmd("do").
+		WithDesc("Perform full monorepo release (clean check, local release in DAG order, tests, and push tags to origin)")
 
 	// code group
 	codeGroup := pipellel.NewGroup("code", "Codebase checks and operations")

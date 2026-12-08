@@ -129,6 +129,11 @@ func TestUnitBuilderDAGDependencies(t *testing.T) {
 	versionzLocalRelease, ok := hub.Get("comp-versionz-local-release")
 	require.True(t, ok)
 	require.Contains(t, versionzLocalRelease.Deps, "release-check", "versionz local release must require release-check preflight")
+
+	// Release do depends on local-release
+	releaseDo, ok := hub.Get("release-do")
+	require.True(t, ok)
+	require.Contains(t, releaseDo.Deps, "local-release", "release-do must depend on local-release")
 }
 
 func TestUnitBuilderRemoteTestIsolation(t *testing.T) {
@@ -215,6 +220,12 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, releasePushCmd)
 	require.Equal(t, "push", releasePushCmd.Name())
+
+	// Find "release do" subcommand
+	releaseDoCmd, _, err := cmd.Find([]string{"release", "do"})
+	require.NoError(t, err)
+	require.NotNil(t, releaseDoCmd)
+	require.Equal(t, "do", releaseDoCmd.Name())
 
 	// Find "comp" subcommand
 	compSub, _, err := cmd.Find([]string{"comp", "commonz", "update"})
