@@ -2,13 +2,8 @@
 
 [ "x$I6DEV_DEBUG" != "xtrue" ] || set -x
 
-function cmd_version() {
-  go -C versionz run . version "$@"
-}
-
 function cmd_release_exists() {
-  local _version="${1:-$(cmd_version)}"
-  [ ! -z "$_version" ]
+  local _version="${1?"version is required"}"
   echo "looking for release: $_version"
   git fetch --tags origin 2>/dev/null || git fetch --tags 2>/dev/null || true
   git rev-parse -q --verify "refs/tags/$_version" >/dev/null 2>&1 || \

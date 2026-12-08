@@ -128,6 +128,11 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		}).WithGroup(grp).WithCmd("codegen").WithDesc("Run go generate for " + comp)
 		allCompCodegen = append(allCompCodegen, codegenPipe)
 
+		// comp <name> version
+		hub.PipeV("comp-"+comp+"-version", func(ctx context.Context, r *execllel.Runner) {
+			fmt.Println(versioninc.MustCurrentVersion(repoDir))
+		}).WithGroup(grp).WithCmd("version").WithDesc("Print current version for " + comp)
+
 		// Atomic tests for component:
 		// 1. test-unit
 		tUnit := hub.PipeV("comp-"+comp+"-test-unit", func(ctx context.Context, r *execllel.Runner) {
@@ -206,22 +211,22 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("release-exists", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"_build/internal/cmd.sh", "release-exists"}
+		ver := versioninc.MustCurrentVersion(repoDir)
 		if len(args) > 0 && args[0] != "" {
-			cmdArgs = append(cmdArgs, args[0])
+			ver = args[0]
 		}
-		r.Cmd("id:release-exists", cmdArgs...).MustWait()
+		r.Cmd("id:release-exists", "_build/internal/cmd.sh", "release-exists", ver).MustWait()
 	}).WithGroup(releaseGroup).
 		WithCmd("exists").
 		WithDesc("Check if a release tag exists locally or on remote origin")
 
 	hub.PipeV("release-not-exists", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"_build/internal/cmd.sh", "release-not-exists"}
+		ver := versioninc.MustCurrentVersion(repoDir)
 		if len(args) > 0 && args[0] != "" {
-			cmdArgs = append(cmdArgs, args[0])
+			ver = args[0]
 		}
-		r.Cmd("id:release-not-exists", cmdArgs...).MustWait()
+		r.Cmd("id:release-not-exists", "_build/internal/cmd.sh", "release-not-exists", ver).MustWait()
 	}).WithGroup(releaseGroup).
 		WithCmd("not-exists").
 		WithDesc("Check if a release tag does NOT exist locally or on remote origin")
@@ -261,7 +266,8 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// Release pre-flight gate: verify working tree is clean and tag does NOT already exist
 	releaseCheck := hub.PipeV("release-check", func(ctx context.Context, r *execllel.Runner) {
 		r.Cmd("id:is-clean", "_build/internal/cmd.sh", "code-is-clean").MustWait()
-		r.Cmd("id:not-exists", "_build/internal/cmd.sh", "release-not-exists").MustWait()
+		ver := versioninc.MustCurrentVersion(repoDir)
+		r.Cmd("id:not-exists", "_build/internal/cmd.sh", "release-not-exists", ver).MustWait()
 	}).WithDesc("Pre-flight release gate: verify clean tree and tag does not exist")
 
 	if verLr, ok := localReleasePipes["versionz"]; ok {

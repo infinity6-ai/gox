@@ -49,6 +49,7 @@ func TestUnitBuilderComponentPipes(t *testing.T) {
 			"comp-" + comp + "-lint",
 			"comp-" + comp + "-fmt",
 			"comp-" + comp + "-codegen",
+			"comp-" + comp + "-version",
 			"comp-" + comp + "-update",
 			"comp-" + comp + "-local-release",
 			"comp-" + comp + "-test-unit",
