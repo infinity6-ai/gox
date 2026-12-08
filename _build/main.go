@@ -50,7 +50,7 @@ func main() {
 
 	// 4. Generate Cobra CLI
 	cmd := pipellelcmd.New(hub, pipellelcmd.Options{
-		Use:   "buildv2",
+		Use:   "build",
 		Short: "Gox monorepo build tool and task orchestrator",
 	})
 	cmd.SilenceUsage = true

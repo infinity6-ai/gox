@@ -206,7 +206,7 @@ func ReleaseDrop(r *execllel.Runner, repoDir string, versions ...string) {
 		repoDir = "."
 	}
 	if len(versions) == 0 {
-		panic(fmt.Errorf("at least one release version argument is required: ./buildv2.sh release drop <version> [versions...]"))
+		panic(fmt.Errorf("at least one release version argument is required: ./build.sh release drop <version> [versions...]"))
 	}
 
 	// 1. Collect all target tags for the specified versions
@@ -355,7 +355,7 @@ func CodeIsClean(r *execllel.Runner, repoDir string, paths ...string) {
 // in topological DAG order, respecting prerequisite module dependencies before downstream modules start.
 func Dispatch(ctx context.Context, r *execllel.Runner, repoDir string, cmdAndArgs ...string) {
 	if len(cmdAndArgs) == 0 {
-		panic(fmt.Errorf("command is required: ./buildv2.sh dispatch <cmd> [args...]"))
+		panic(fmt.Errorf("command is required: ./build.sh dispatch -- <cmd> [args...]"))
 	}
 
 	doneChans := make(map[string]chan struct{}, len(comps.All()))

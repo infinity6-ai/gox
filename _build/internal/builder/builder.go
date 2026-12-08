@@ -300,7 +300,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("dispatch", func(ctx context.Context, r *execllel.Runner) {
 		if len(dispatchExtraArgs) == 0 {
-			panic(fmt.Errorf("command is required after '--': ./buildv2.sh dispatch -- <cmd> [args...]"))
+			panic(fmt.Errorf("command is required after '--': ./build.sh dispatch -- <cmd> [args...]"))
 		}
 		tasks.Dispatch(ctx, r, repoDir, dispatchExtraArgs...)
 	}).WithArgs(nil, dispatchValidator).
