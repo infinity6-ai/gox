@@ -3,6 +3,7 @@ package builder
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/pipellel"
@@ -287,4 +288,32 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	if verLr, ok := localReleasePipes["versionz"]; ok {
 		verLr.DependsOn(releaseCheck)
 	}
+
+	// dispatch: execute a command inside each component module directory in topological DAG order (requires -- <cmd> [args...])
+	var dispatchExtraArgs []string
+	dispatchValidator := func(args []string) error {
+		if len(args) > 0 {
+			return fmt.Errorf("dispatch requires '-- <command> [args...]': received %q before '--'", strings.Join(args, " "))
+		}
+		return nil
+	}
+
+	hub.PipeV("dispatch", func(ctx context.Context, r *execllel.Runner) {
+		if len(dispatchExtraArgs) == 0 {
+			panic(fmt.Errorf("command is required after '--': ./buildv2.sh dispatch -- <cmd> [args...]"))
+		}
+		tasks.Dispatch(ctx, r, repoDir, dispatchExtraArgs...)
+	}).WithArgs(nil, dispatchValidator).
+		WithExtraArgs(&dispatchExtraArgs).
+		WithDesc("Execute a command across all component module directories in topological DAG order (requires -- <cmd> [args...])")
+
+	// dispath: alias for dispatch
+	hub.PipeV("dispath", func(ctx context.Context, r *execllel.Runner) {
+		if len(dispatchExtraArgs) == 0 {
+			panic(fmt.Errorf("command is required after '--': ./buildv2.sh dispath -- <cmd> [args...]"))
+		}
+		tasks.Dispatch(ctx, r, repoDir, dispatchExtraArgs...)
+	}).WithArgs(nil, dispatchValidator).
+		WithExtraArgs(&dispatchExtraArgs).
+		WithDesc("Alias for dispatch (requires -- <cmd> [args...])")
 }

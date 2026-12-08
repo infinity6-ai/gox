@@ -26,7 +26,7 @@ func TestUnitBuilderRegistration(t *testing.T) {
 
 	rootTargets := []string{
 		"clean", "tidy", "lint", "fmt", "codegen",
-		"update", "local-release", "work-init", "version", "version-inc", "test", "test-remote",
+		"update", "local-release", "work-init", "version", "version-inc", "test", "test-remote", "dispatch",
 	}
 
 	for _, target := range rootTargets {
