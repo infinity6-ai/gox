@@ -237,6 +237,17 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		WithCmd("drop").
 		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>)")
 
+	hub.PipeV("release-push", func(ctx context.Context, r *execllel.Runner) {
+		args := pipellelcmd.Args(ctx)
+		cmdArgs := []string{"_build/internal/cmd.sh", "release-push"}
+		if len(args) > 0 && args[0] != "" {
+			cmdArgs = append(cmdArgs, args[0])
+		}
+		r.Cmd("id:release-push", cmdArgs...).MustWait()
+	}).WithGroup(releaseGroup).
+		WithCmd("push").
+		WithDesc("Push all 13 release tags for current version to origin in a single command (no force)")
+
 	// code group
 	codeGroup := pipellel.NewGroup("code", "Codebase checks and operations")
 

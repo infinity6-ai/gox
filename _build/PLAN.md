@@ -158,7 +158,8 @@ Powered by `pipellelcmd` and Cobra:
 ├── release                       # Release management operations
 │   ├── exists [version]          # Check if release tag exists locally or on remote
 │   ├── not-exists [version]      # Check if release tag does NOT exist locally or on remote
-│   └── drop <version>            # Delete release tags locally and on remote for all components
+│   ├── drop <version>            # Delete release tags locally and on remote for all components
+│   └── push [version]            # Push all 13 release tags in one command to origin (no force)
 │
 ├── code                          # Codebase checks and operations
 │   └── is-clean [paths...]       # Check if git working tree (or path) has uncommitted changes
@@ -197,18 +198,22 @@ Powered by `pipellelcmd` and Cobra:
 # 3. Drop all release tags locally and remotely for a specific version
 ./buildv2.sh release drop v0.0.95
 
-# 4. Check git working tree cleanliness (whole repo or targeted path)
+# 4. Push all 13 release tags in one command to origin (no force)
+./buildv2.sh release push
+./buildv2.sh release push v0.0.95
+
+# 5. Check git working tree cleanliness (whole repo or targeted path)
 ./buildv2.sh code is-clean
 ./buildv2.sh code is-clean commonz
 
-# 5. Perform full monorepo local release (clean+not-exists gate, per-comp test with GOWORK=off, local tag)
+# 6. Perform full monorepo local release (clean+not-exists gate, per-comp test with GOWORK=off, local tag)
 ./buildv2.sh local-release
 ./buildv2.sh comp commonz local-release
 
-# 6. Increment patch version in versionz
+# 7. Increment patch version in versionz
 ./buildv2.sh version-inc
 
-# 7. Update commonz and its upstream dependencies (versionz)
+# 8. Update commonz and its upstream dependencies (versionz)
 ./buildv2.sh comp commonz update
 
 # 3. Update commonz + dependencies, then execute standard tests for commonz only
