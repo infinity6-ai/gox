@@ -215,7 +215,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		if len(args) > 0 && args[0] != "" {
 			ver = args[0]
 		}
-		r.Cmd("id:release-exists", "_build/internal/cmd.sh", "release-exists", ver).MustWait()
+		tasks.ReleaseExists(r, repoDir, ver, false)
 	}).WithGroup(releaseGroup).
 		WithCmd("exists").
 		WithDesc("Check if a release tag exists locally or on remote origin")
@@ -226,7 +226,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		if len(args) > 0 && args[0] != "" {
 			ver = args[0]
 		}
-		r.Cmd("id:release-not-exists", "_build/internal/cmd.sh", "release-not-exists", ver).MustWait()
+		tasks.ReleaseExists(r, repoDir, ver, true)
 	}).WithGroup(releaseGroup).
 		WithCmd("not-exists").
 		WithDesc("Check if a release tag does NOT exist locally or on remote origin")
@@ -257,17 +257,16 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("code-is-clean", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := append([]string{"_build/internal/cmd.sh", "code-is-clean"}, args...)
-		r.Cmd("id:is-clean", cmdArgs...).MustWait()
+		tasks.CodeIsClean(r, repoDir, args...)
 	}).WithGroup(codeGroup).
 		WithCmd("is-clean").
 		WithDesc("Check if git working tree (or specified path) has uncommitted changes")
 
 	// Release pre-flight gate: verify working tree is clean and tag does NOT already exist
 	releaseCheck := hub.PipeV("release-check", func(ctx context.Context, r *execllel.Runner) {
-		r.Cmd("id:is-clean", "_build/internal/cmd.sh", "code-is-clean").MustWait()
+		tasks.CodeIsClean(r, repoDir)
 		ver := versioninc.MustCurrentVersion(repoDir)
-		r.Cmd("id:not-exists", "_build/internal/cmd.sh", "release-not-exists", ver).MustWait()
+		tasks.ReleaseExists(r, repoDir, ver, true)
 	}).WithDesc("Pre-flight release gate: verify clean tree and tag does not exist")
 
 	if verLr, ok := localReleasePipes["versionz"]; ok {

@@ -238,3 +238,62 @@ func ReleasePush(r *execllel.Runner, repoDir string, targetVersion string) {
 	args := append([]string{"git", "push", "origin"}, tags...)
 	r.Cmd("id:release-push", args...).MustWait()
 }
+
+// ReleaseExists checks if a release tag exists locally or on remote origin.
+// If notFlag is true, it expects the tag NOT to exist (and panics if it already exists).
+// If notFlag is false, it expects the tag to exist (and panics if it does not exist).
+func ReleaseExists(r *execllel.Runner, repoDir string, version string, notFlag bool) {
+	if repoDir == "" {
+		repoDir = "."
+	}
+	if version == "" {
+		version = versioninc.MustCurrentVersion(repoDir)
+	}
+
+	fmt.Printf("looking for release: %s\n", version)
+
+	// Best-effort tag fetch from origin
+	r.Cmd("id:fetch-tags", "git", "fetch", "--tags", "origin").WithIgnoreError().MustWait()
+
+	// Check local tag via git rev-parse with WithIgnoreError
+	tagJob := r.Cmd("id:check-tag", "git", "rev-parse", "-q", "--verify", "refs/tags/"+version).WithIgnoreError()
+	_ = tagJob.Wait()
+
+	exists := tagJob.Err() == nil
+	if !exists {
+		commitJob := r.Cmd("id:check-commit", "git", "rev-parse", "-q", "--verify", "refs/tags/"+version+"^{commit}").WithIgnoreError()
+		_ = commitJob.Wait()
+		exists = commitJob.Err() == nil
+	}
+
+	if notFlag {
+		if exists {
+			panic(fmt.Errorf("release tag already exists: %s", version))
+		}
+	} else {
+		if !exists {
+			panic(fmt.Errorf("release tag does not exist: %s", version))
+		}
+	}
+}
+
+// CodeIsClean checks if git working tree (or specified paths) has uncommitted changes.
+func CodeIsClean(r *execllel.Runner, repoDir string, paths ...string) {
+	if repoDir == "" {
+		repoDir = "."
+	}
+
+	args := append([]string{"status", "-s"}, paths...)
+	cmd := exec.Command("git", args...)
+	cmd.Dir = repoDir
+	out, err := cmd.CombinedOutput()
+	must.Must(err)
+
+	status := strings.TrimSpace(string(out))
+	if status != "" {
+		fmt.Fprintln(os.Stderr, "error: working tree is dirty:")
+		fmt.Fprintln(os.Stderr, status)
+		panic(fmt.Errorf("working tree is dirty:\n%s", status))
+	}
+	fmt.Println("working tree is clean")
+}
