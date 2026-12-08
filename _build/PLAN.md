@@ -195,25 +195,111 @@ Powered by `pipellelcmd` and Cobra:
 
 ---
 
-## 5. File & Directory Layout
+## 5. Modular Package & Directory Layout
+
+To maintain long-term maintainability, avoid monolithic code, and enable isolated unit testing, the build system is organized into modular packages under `_build/internal/`:
 
 ```
 gox/
 ├── build.sh                      # Existing bash script (maintained in parallel)
 ├── buildv2.sh                    # Minimal launcher script
-└── _build/                       # Ignored by 'go test ./...'
+└── _build/                       # Ignored by root 'go test ./...'
     ├── PLAN.md                   # This architecture document
-    ├── main.go                   # Main build application & pipeline definitions
+    ├── main.go                   # Lean application entry point (~40 lines)
     └── internal/
-        ├── comps/                # Monorepo topology definitions & metadata
+        ├── comps/                # Monorepo topology definitions, metadata & cycle check
         │   ├── comps.go
         │   └── comps_unit_test.go
-        └── release/              # Atomic release implementation (Phase 2)
+        │
+        ├── vprocs/               # Go-native virtual procs (clean, work-init)
+        │   ├── vprocs.go
+        │   └── vprocs_unit_test.go
+        │
+        ├── tasks/                # Pure action execution functions (tidy, vet, test, codegen)
+        │   ├── tasks.go
+        │   └── tasks_unit_test.go
+        │
+        ├── builder/              # Hub & DAG wiring (comp groups, leaf pipes, aggregates)
+        │   ├── builder.go
+        │   └── builder_unit_test.go
+        │
+        └── release/              # Atomic release implementation (Phase 2, ATOMIC_RELEASE.md)
             ├── release.go
             └── release_unit_test.go
 ```
 
+### Module Responsibilities:
+
+1. **`comps` (Data & Dependency Graph)**
+   - Declarative registry of the 12 components and their upstream dependencies.
+   - Helpers: `All()`, `Find(name)`, `HasTestScript(name)`.
+   - Unit tests verify graph integrity (cycle detection and that all upstream dependencies exist on disk).
+
+2. **`vprocs` (Virtual Go Programs via `procs`)**
+   - Pure-Go tasks with process isolation and signal handling.
+   - `cleanProc`: Cross-platform `os.RemoveAll` across all target directories.
+   - `workInitProc`: Clean initialization and generation of `go.work` and `go.work.sum`.
+
+3. **`tasks` (Action Executors)**
+   - Standardized execution wrappers inside pipes using `*execllel.Runner`.
+   - `RunTidy(r, comp)`
+   - `RunLint(r, comp)`
+   - `RunCodegen(r, comp)`
+   - `RunTest(r, comp, testType)` (handles `-run`, environment variables, and `cmd_unit_test.sh`).
+
+4. **`builder` (Pipeline Registry & DAG Assembler)**
+   - Iterates over `comps.All()`.
+   - Creates the `comp <name>` Cobra subgroups.
+   - Registers leaf pipes (`clean`, `tidy`, `lint`, `codegen`, `test-unit`, `test-web`, `test-script`, `test-remote`).
+   - Wires component `update` to prerequisite component `update` targets.
+   - Wires component `test` to component `update`.
+   - Builds root aggregate targets (`clean`, `tidy`, `lint`, `codegen`, `update`, `test`, `test-remote`).
+
+5. **`release` (Atomic Release Workflow)**
+   - Encapsulates `ATOMIC_RELEASE.md` logic: pre-flight checks, local Git URL redirection, topological tagging, local module cache download, error rollback, and atomic origin push.
+
+### The Lean Entry Point (`_build/main.go`):
+
+```go
+package main
+
+import (
+	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/internal/must"
+	"github.com/infinity6-ai/execllel/pipellel"
+	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
+	"github.com/infinity6-ai/execllel/procs"
+
+	"github.com/infinity6-ai/gox/_build/internal/builder"
+	"github.com/infinity6-ai/gox/_build/internal/vprocs"
+)
+
+func main() {
+	// 1. Anti-recursion guard and virtual proc dispatcher (must be first line)
+	if procs.Init() {
+		return
+	}
+	defer execllel.CatchAndExit()
+
+	// 2. Register virtual procs
+	vprocs.Register()
+
+	// 3. Assemble task pipeline DAG
+	hub := pipellel.NewHub()
+	builder.Register(hub)
+
+	// 4. Generate Cobra CLI
+	cmd := pipellelcmd.New(hub, pipellelcmd.Options{
+		Use:   "buildv2",
+		Short: "Gox monorepo build tool and task orchestrator",
+	})
+
+	must.Must(cmd.Execute())
+}
+```
+
 ### The Launcher Script (`buildv2.sh`):
+
 ```bash
 #!/bin/bash -e
 cd "$(dirname "$0")"
@@ -222,33 +308,33 @@ exec go run ./_build "$@"
 
 ---
 
-## 6. Implementation Strategy
+## 6. Implementation Strategy & Verification
 
-### Step 1: Declarative Component Topology (`_build/internal/comps`)
-Define a clean struct representing each component and its dependencies:
-```go
-type Comp struct {
-    Name string
-    Deps []string
-}
-```
+### Step 1: Component Registry & Topology (`_build/internal/comps`)
+- Implement `comps.go` with declarative data table.
+- Add `comps_unit_test.go` to test DAG validity, missing directory checks, and circular dependency prevention.
+- Verify with `go test ./_build/internal/comps/...`.
 
-### Step 2: Virtual Procs (`procs`)
-- Register pure-Go virtual procs for tasks that benefit from process isolation and cross-platform reliability (e.g. recursive `clean` via `os.RemoveAll`).
+### Step 2: Virtual Procs (`_build/internal/vprocs`)
+- Implement `cleanProc` and `workInitProc`.
+- Add unit tests in `vprocs_unit_test.go`.
 
-### Step 3: Pipeline Generation in `_build/main.go`
-- Construct `pipellel.Hub`.
-- Loop over `comps` to instantiate:
-  - Component command groups (`comp <name>`).
-  - Leaf pipes: `clean`, `tidy`, `lint`, `codegen`, `test`.
-  - Composite `update` pipe wired to upstream component `update` pipes.
-  - Component `test` pipe wired to component `update`.
-- Register root-level aggregate pipes (`clean`, `tidy`, `lint`, `codegen`, `update`, `test`).
-- Mount into Cobra via `pipellelcmd.New(hub, ...)`.
+### Step 3: Action Tasks (`_build/internal/tasks`)
+- Implement execution wrappers for `go test`, `go mod tidy`, `go vet`, and shell test scripts.
 
-### Step 4: Verification & Benchmarking
-- Validate `./buildv2.sh comp <comp> update` and `./buildv2.sh comp <comp> test`.
-- Compare end-to-end execution speed of `./buildv2.sh test` against legacy `./build.sh test`.
+### Step 4: Pipeline Assembly (`_build/internal/builder`)
+- Wire component groups, atomic pipes, DAG dependencies, and aggregate targets.
+- Add `builder_unit_test.go` to verify all expected pipe names, dependencies, and subgroup structures exist in the `pipellel.Hub`.
 
-### Step 5 (Future Expansion): Monorepo Atomic Release
+### Step 5: Root Entry & Launcher (`_build/main.go` & `buildv2.sh`)
+- Wire up `main.go` and `buildv2.sh`.
+- Test `./buildv2.sh --help`, `./buildv2.sh comp commonz --help`.
+
+### Step 6: End-to-End Validation
+- Validate `./buildv2.sh comp commonz update` and `./buildv2.sh comp commonz test`.
+- Validate `./buildv2.sh test` (confirming `test-remote` does NOT execute).
+- Validate `./buildv2.sh test-remote` explicitly.
+- Benchmark parallel execution time vs legacy `build.sh`.
+
+### Step 7 (Phase 2): Monorepo Atomic Release (`_build/internal/release`)
 - Port `ATOMIC_RELEASE.md` into `_build/internal/release` as a dedicated pipe (`./buildv2.sh release`), implementing local-only Git tagging and single-atomic-push logic with automated rollback.
