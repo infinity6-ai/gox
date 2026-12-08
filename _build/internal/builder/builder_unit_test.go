@@ -26,7 +26,7 @@ func TestUnitBuilderRegistration(t *testing.T) {
 
 	rootTargets := []string{
 		"clean", "tidy", "lint", "fmt", "codegen",
-		"update", "local-release", "work-init", "version-inc", "test", "test-remote",
+		"update", "local-release", "work-init", "version", "version-inc", "test", "test-remote",
 	}
 
 	for _, target := range rootTargets {
@@ -180,6 +180,7 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.Contains(t, subCmdNames, "test")
 	require.Contains(t, subCmdNames, "test-remote")
 	require.Contains(t, subCmdNames, "work-init")
+	require.Contains(t, subCmdNames, "version")
 	require.Contains(t, subCmdNames, "version-inc")
 	require.Contains(t, subCmdNames, "comp")
 	require.Contains(t, subCmdNames, "release")

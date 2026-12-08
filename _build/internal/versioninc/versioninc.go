@@ -3,14 +3,46 @@ package versioninc
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
+
+	"github.com/infinity6-ai/execllel/must"
 )
 
 var (
 	versionPattern = regexp.MustCompile(`^(.*?)(\d+)([^\d]*)$`)
 	fileExtractRe  = regexp.MustCompile(`(return\s+")([^"]+)(")`)
 )
+
+// Current reads the version string from filePath (expecting `return "vX.Y.Z"`).
+func Current(filePath string) (string, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", fmt.Errorf("failed to read version file %s: %w", filePath, err)
+	}
+
+	content := string(data)
+	matches := fileExtractRe.FindStringSubmatch(content)
+	if len(matches) < 4 {
+		return "", fmt.Errorf("unable to find version return statement in %s", filePath)
+	}
+
+	return matches[2], nil
+}
+
+// CurrentVersion reads the current version from versionz/version/version.go.
+func CurrentVersion(repoDir string) (string, error) {
+	if repoDir == "" {
+		repoDir = "."
+	}
+	return Current(filepath.Join(repoDir, "versionz", "version", "version.go"))
+}
+
+// MustCurrentVersion returns CurrentVersion or panics.
+func MustCurrentVersion(repoDir string) string {
+	return must.Must1(CurrentVersion(repoDir))
+}
 
 // Next calculates the next version string by incrementing the last number by 1.
 // For example:

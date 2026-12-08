@@ -9,8 +9,8 @@ import (
 	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/tasks"
+	"github.com/infinity6-ai/gox/_build/internal/versioninc"
 	"github.com/infinity6-ai/gox/_build/internal/vprocs"
-	"github.com/infinity6-ai/gox/versionz/version"
 )
 
 // Register builds the entire monorepo pipeline DAG and mounts it onto the provided Hub.
@@ -52,7 +52,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 		lrPipe := hub.PipeV("comp-"+comp+"-local-release", func(ctx context.Context, r *execllel.Runner) {
 			args := pipellelcmd.Args(ctx)
-			ver := version.Version()
+			ver := versioninc.MustCurrentVersion(repoDir)
 			if len(args) > 0 && args[0] != "" {
 				ver = args[0]
 			}
@@ -84,7 +84,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// Root local-release target: depends on every component local-release, then tidies root and creates root version tag
 	hub.PipeV("local-release", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		ver := version.Version()
+		ver := versioninc.MustCurrentVersion(repoDir)
 		if len(args) > 0 && args[0] != "" {
 			ver = args[0]
 		}
@@ -180,6 +180,11 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	hub.PipeV("work-init", func(ctx context.Context, r *execllel.Runner) {
 		tasks.WorkInit(r, repoDir)
 	}).WithDesc("Cleanly initialize go.work containing all 12 monorepo components")
+
+	// root version
+	hub.PipeV("version", func(ctx context.Context, r *execllel.Runner) {
+		fmt.Println(versioninc.MustCurrentVersion(repoDir))
+	}).WithDesc("Print current monorepo version")
 
 	// root version-inc
 	hub.PipeV("version-inc", func(ctx context.Context, r *execllel.Runner) {
