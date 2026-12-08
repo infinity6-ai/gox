@@ -118,11 +118,13 @@ func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVer
 	if comp != "versionz" {
 		goModPath := filepath.Join(repoDir, comp, "go.mod")
 		if _, err := os.Stat(goModPath); err == nil {
+			absGoMod, _ := filepath.Abs(goModPath)
+			godevDir := filepath.Join(repoDir, "godev")
 			r.Cmd("id:set-ver:"+comp,
-				"go", "run", "./godev", "gomod", "dep", "set-version",
+				"go", "-C", godevDir, "run", ".", "gomod", "dep", "set-version",
 				"--prefix", "github.com/infinity6-ai/gox",
 				"--target-version", targetVersion,
-				"-i", filepath.Join(repoDir, comp, "go.mod"),
+				"-i", absGoMod,
 			).MustWait()
 		}
 	}
@@ -168,11 +170,13 @@ func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) 
 	// 1. Defensive set-version on root go.mod
 	goModPath := filepath.Join(repoDir, "go.mod")
 	if _, err := os.Stat(goModPath); err == nil {
+		absGoMod, _ := filepath.Abs(goModPath)
+		godevDir := filepath.Join(repoDir, "godev")
 		r.Cmd("id:root-set-ver",
-			"go", "run", "./godev", "gomod", "dep", "set-version",
+			"go", "-C", godevDir, "run", ".", "gomod", "dep", "set-version",
 			"--prefix", "github.com/infinity6-ai/gox",
 			"--target-version", targetVersion,
-			"-i", goModPath,
+			"-i", absGoMod,
 		).MustWait()
 	}
 
