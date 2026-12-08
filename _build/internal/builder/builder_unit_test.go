@@ -153,6 +153,13 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.Contains(t, subCmdNames, "work-init")
 	require.Contains(t, subCmdNames, "comp")
 	require.Contains(t, subCmdNames, "release")
+	require.Contains(t, subCmdNames, "code")
+
+	// Find "code is-clean" subcommand
+	codeIsCleanCmd, _, err := cmd.Find([]string{"code", "is-clean"})
+	require.NoError(t, err)
+	require.NotNil(t, codeIsCleanCmd)
+	require.Equal(t, "is-clean", codeIsCleanCmd.Name())
 
 	// Find "release exists" and "release not-exists" subcommands
 	releaseExistsCmd, _, err := cmd.Find([]string{"release", "exists"})

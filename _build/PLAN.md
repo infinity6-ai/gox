@@ -156,6 +156,9 @@ Powered by `pipellelcmd` and Cobra:
 │   ├── exists [version]          # Check if release tag exists locally or on remote
 │   └── not-exists [version]      # Check if release tag does NOT exist locally or on remote
 │
+├── code                          # Codebase checks and operations
+│   └── is-clean [paths...]       # Check if git working tree (or path) has uncommitted changes
+│
 └── comp                          # Subgroup for component-targeted actions
     ├── commonz
     │   ├── clean
@@ -186,7 +189,11 @@ Powered by `pipellelcmd` and Cobra:
 ./buildv2.sh release not-exists
 ./buildv2.sh release not-exists v0.0.95
 
-# 3. Update commonz and its upstream dependencies (versionz)
+# 3. Check git working tree cleanliness (whole repo or targeted path)
+./buildv2.sh code is-clean
+./buildv2.sh code is-clean commonz
+
+# 4. Update commonz and its upstream dependencies (versionz)
 ./buildv2.sh comp commonz update
 
 # 3. Update commonz + dependencies, then execute standard tests for commonz only

@@ -184,4 +184,15 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithGroup(releaseGroup).
 		WithCmd("not-exists").
 		WithDesc("Check if a release tag does NOT exist locally or on remote origin")
+
+	// code group
+	codeGroup := pipellel.NewGroup("code", "Codebase checks and operations")
+
+	hub.PipeV("code-is-clean", func(ctx context.Context, r *execllel.Runner) {
+		args := pipellelcmd.Args(ctx)
+		cmdArgs := append([]string{"bash", "_build/internal/cmd.sh", "code-is-clean"}, args...)
+		r.Cmd("id:is-clean", cmdArgs...).MustWait()
+	}).WithGroup(codeGroup).
+		WithCmd("is-clean").
+		WithDesc("Check if git working tree (or specified path) has uncommitted changes")
 }

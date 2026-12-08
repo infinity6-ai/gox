@@ -21,6 +21,17 @@ function cmd_release_not_exists() {
   fi
 }
 
+function cmd_code_is_clean() {
+  local _status
+  _status="$(git status -s "$@")"
+  if [ -n "$_status" ]; then
+    echo "error: working tree is dirty:" 1>&2
+    echo "$_status" 1>&2
+    return 1
+  fi
+  echo "working tree is clean"
+}
+
 _cmd="${1?"cmd is required"}"; shift
 _fn="cmd_${_cmd//-/_}"
 "$_fn" "$@"
