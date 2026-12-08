@@ -34,6 +34,7 @@ func TestUnitVprocsClean(t *testing.T) {
 			filepath.Join(tmpDir, "bin"),
 			filepath.Join(tmpDir, "commonz", "target"),
 			filepath.Join(tmpDir, "commonz", "bin"),
+			filepath.Join(tmpDir, "commonz", "nested", "sub", "target"),
 			filepath.Join(tmpDir, "cryptz", "target"),
 			filepath.Join(tmpDir, "cryptz", "bin"),
 		}
@@ -62,36 +63,39 @@ func TestUnitVprocsClean(t *testing.T) {
 		}
 	}
 
-	t.Run("Clean single component removes only that component target and bin", func(t *testing.T) {
+	t.Run("Clean single component removes only that component target directories recursively and preserves bin", func(t *testing.T) {
 		check(t, testScenario{
-			name:      "Clean single component removes only that component target and bin",
+			name:      "Clean single component removes only that component target directories recursively and preserves bin",
 			compNames: []string{"commonz"},
 			wantGone: []string{
 				filepath.Join("commonz", "target"),
-				filepath.Join("commonz", "bin"),
+				filepath.Join("commonz", "nested", "sub", "target"),
 			},
 			wantRemain: []string{
 				"target",
 				"bin",
+				filepath.Join("commonz", "bin"),
 				filepath.Join("cryptz", "target"),
 				filepath.Join("cryptz", "bin"),
 			},
 		})
 	})
 
-	t.Run("Clean all removes root and all component target and bin directories", func(t *testing.T) {
+	t.Run("Clean all removes all target directories anywhere but preserves bin directories", func(t *testing.T) {
 		check(t, testScenario{
-			name:      "Clean all removes root and all component target and bin directories",
+			name:      "Clean all removes all target directories anywhere but preserves bin directories",
 			compNames: []string{"all"},
 			wantGone: []string{
 				"target",
-				"bin",
 				filepath.Join("commonz", "target"),
-				filepath.Join("commonz", "bin"),
+				filepath.Join("commonz", "nested", "sub", "target"),
 				filepath.Join("cryptz", "target"),
+			},
+			wantRemain: []string{
+				"bin",
+				filepath.Join("commonz", "bin"),
 				filepath.Join("cryptz", "bin"),
 			},
-			wantRemain: nil,
 		})
 	})
 }

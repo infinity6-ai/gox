@@ -97,7 +97,7 @@ tidy               lint
                                   [test] (standard test aggregate)
 ```
 
-1. **`clean`**: Removes build artifacts (e.g. `target/`, temporary test outputs).
+1. **`clean`**: Recursively removes any directory named `target` (matching legacy `find -name target | xargs rm -rf`), preserving `bin` and all other directories.
 2. **`tidy`**: Runs `go mod tidy` for the module.
 3. **`lint`**: Runs `go vet ./...` (and optionally linter tools).
 4. **`codegen`**: Runs `go generate ./...`.
@@ -242,7 +242,7 @@ gox/
 
 2. **`vprocs` (Virtual Go Programs via `procs`)**
    - Pure-Go tasks with process isolation and signal handling.
-   - `CleanProc` (`clean.llel`): Cross-platform `os.RemoveAll` across all target/bin directories, avoiding external shell scripts.
+   - `CleanProc` (`clean.llel`): Cross-platform recursive removal of any directory named `target`, avoiding external shell scripts and preserving `bin`.
    - Note: Command-based tasks like `work-init` run directly via runner pipes (`r.Cmd("id:work-init", "go", "work", "init", ...)`), avoiding unnecessary process-in-process wrapping.
 
 3. **`tasks` (Action Executors)**
