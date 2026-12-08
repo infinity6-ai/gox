@@ -231,19 +231,18 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		if len(args) == 0 || args[0] == "" {
 			panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
 		}
-		ver := args[0]
-		r.Cmd("id:release-drop", "_build/internal/cmd.sh", "release-drop", ver).MustWait()
+		tasks.ReleaseDrop(r, repoDir, args[0])
 	}).WithGroup(releaseGroup).
 		WithCmd("drop").
 		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>)")
 
 	hub.PipeV("release-push", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"_build/internal/cmd.sh", "release-push"}
+		ver := versioninc.MustCurrentVersion(repoDir)
 		if len(args) > 0 && args[0] != "" {
-			cmdArgs = append(cmdArgs, args[0])
+			ver = args[0]
 		}
-		r.Cmd("id:release-push", cmdArgs...).MustWait()
+		tasks.ReleasePush(r, repoDir, ver)
 	}).WithGroup(releaseGroup).
 		WithCmd("push").
 		WithDesc("Push all 13 release tags for current version to origin in a single command (no force)")

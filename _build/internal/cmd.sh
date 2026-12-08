@@ -23,42 +23,6 @@ function cmd_release_not_exists() {
   fi
 }
 
-function cmd_release_drop() {
-  local _version="${1?"version is required"}"
-  if [ -z "$_version" ]; then
-    echo "error: version argument is required" 1>&2
-    return 1
-  fi
-
-  echo "==> Dropping release tags for version: $_version"
-
-  local _comps=(versionz commonz godev cryptz schemaz httpz routez fsz msgz storez bqz brwjsz)
-  for _k in "${_comps[@]}"; do
-    git tag -d "$_k/$_version" 2>/dev/null || true
-    git push --delete origin "$_k/$_version" 2>/dev/null || true
-  done
-
-  git tag -d "$_version" 2>/dev/null || true
-  git push --delete origin "$_version" 2>/dev/null || true
-
-  echo "==> Successfully dropped release tags for $_version"
-}
-
-function cmd_release_push() {
-  local _version="${1:-$(cmd_version)}"
-  [ ! -z "$_version" ]
-
-  local _comps=(versionz commonz godev cryptz schemaz httpz routez fsz msgz storez bqz brwjsz)
-  local _tags=()
-  for _k in "${_comps[@]}"; do
-    _tags+=("$_k/$_version")
-  done
-  _tags+=("$_version")
-
-  echo "==> Pushing release tags for $_version to origin..."
-  git push origin "${_tags[@]}"
-}
-
 function cmd_code_is_clean() {
   local _status
   _status="$(git status -s "$@")"

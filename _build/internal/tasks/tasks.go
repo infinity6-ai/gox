@@ -196,3 +196,44 @@ func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) 
 	// 4. Tag root release locally (do NOT push)
 	r.Push(r.Command("id:root-tag", "git", "tag", targetVersion).WithDir(repoDir)).MustWait()
 }
+
+// ReleaseDrop deletes release tags for all components and root locally and on remote origin.
+// Uses WithIgnoreError so that missing tags on local or remote do not cause failure.
+func ReleaseDrop(r *execllel.Runner, repoDir string, version string) {
+	if version == "" {
+		panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
+	}
+
+	// 1. Delete local tags for all components and root (ignoring errors if not present)
+	for _, comp := range comps.Names() {
+		tag := comp + "/" + version
+		r.Cmd("id:drop-local:"+comp, "git", "tag", "-d", tag).WithIgnoreError().MustWait()
+	}
+	r.Cmd("id:drop-local", "git", "tag", "-d", version).WithIgnoreError().MustWait()
+
+	// 2. Delete remote tags on origin in parallel (ignoring errors if not present on origin)
+	for _, comp := range comps.Names() {
+		tag := comp + "/" + version
+		r.Cmd("id:drop-remote:"+comp, "git", "push", "--delete", "origin", tag).WithIgnoreError()
+	}
+	r.Cmd("id:drop-remote", "git", "push", "--delete", "origin", version).WithIgnoreError()
+	r.MustWait()
+}
+
+// ReleasePush pushes all 13 release tags (all components and root) for targetVersion in one command (no force).
+func ReleasePush(r *execllel.Runner, repoDir string, targetVersion string) {
+	if targetVersion == "" {
+		panic(fmt.Errorf("release version cannot be empty"))
+	}
+
+	// Construct list of all 13 tags using comps.Names() as single source of truth
+	tags := make([]string, 0, len(comps.Names())+1)
+	for _, comp := range comps.Names() {
+		tags = append(tags, comp+"/"+targetVersion)
+	}
+	tags = append(tags, targetVersion)
+
+	// Push all tags in one single command (no force)
+	args := append([]string{"git", "push", "origin"}, tags...)
+	r.Cmd("id:release-push", args...).MustWait()
+}
