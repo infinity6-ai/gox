@@ -7,6 +7,7 @@ function cmd_version() {
 function cmd_release_exists() {
   local _version="${1:-$(cmd_version)}"
   [ ! -z "$_version" ]
+  echo "looking for release: $_version"
   git fetch --tags origin 2>/dev/null || git fetch --tags 2>/dev/null || true
   git rev-parse -q --verify "refs/tags/$_version" >/dev/null 2>&1 || \
     git rev-parse -q --verify "refs/tags/$_version^{commit}" >/dev/null 2>&1 || \
