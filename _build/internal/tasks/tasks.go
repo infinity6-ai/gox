@@ -3,7 +3,9 @@ package tasks
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/must"
@@ -99,28 +101,87 @@ func LocalGitEnv(repoDir string) []string {
 	}
 }
 
-// GoxUpdate updates internal dependency versions in comp/go.mod and runs go mod tidy locally.
-func GoxUpdate(r *execllel.Runner, repoDir string, comp string, targetVersion string) {
+// LocalReleaseComp performs a local release for a single component:
+// 1. Sets internal gox dependency versions in comp/go.mod (if comp != "versionz")
+// 2. Runs go mod tidy using LocalGitEnv
+// 3. Commits locally if comp/go.mod or comp/go.sum is modified
+// 4. Tags release locally: [comp]/[version] (does NOT push)
+// 5. Warms local module cache via go mod download
+func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVersion string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
 
-	goModPath := filepath.Join(repoDir, comp, "go.mod")
-	if _, err := os.Stat(goModPath); err != nil {
-		return
-	}
+	tag := comp + "/" + targetVersion
 
-	// 1. If not versionz, update internal dependencies using godev set-version
+	// 1. Update internal dependency versions in comp/go.mod (except versionz which has none)
 	if comp != "versionz" {
-		r.Cmd("id:gox-update:"+comp,
-			"go", "run", "./godev", "gomod", "dep", "set-version",
-			"--prefix", "github.com/infinity6-ai/gox",
-			"--target-version", targetVersion,
-			"-i", filepath.Join(repoDir, comp, "go.mod"),
-		).MustWait()
+		goModPath := filepath.Join(repoDir, comp, "go.mod")
+		if _, err := os.Stat(goModPath); err == nil {
+			r.Cmd("id:set-ver:"+comp,
+				"go", "run", "./godev", "gomod", "dep", "set-version",
+				"--prefix", "github.com/infinity6-ai/gox",
+				"--target-version", targetVersion,
+				"-i", filepath.Join(repoDir, comp, "go.mod"),
+			).MustWait()
+		}
 	}
 
 	// 2. Run go mod tidy using local git redirection
 	env := LocalGitEnv(repoDir)
-	r.Push(r.Command("id:gox-tidy:"+comp, "go", "-C", comp, "mod", "tidy").WithEnv(env...)).MustWait()
+	r.Push(r.Command("id:tidy:"+comp, "go", "-C", comp, "mod", "tidy").WithEnv(env...)).MustWait()
+
+	// 3. Commit locally if modified
+	gitStatusCmd := exec.Command("git", "status", "-s", filepath.Join(comp, "go.mod"), filepath.Join(comp, "go.sum"))
+	gitStatusCmd.Dir = repoDir
+	out, err := gitStatusCmd.Output()
+	if err == nil && len(strings.TrimSpace(string(out))) > 0 {
+		r.Push(r.Command("id:commit:"+comp, "git", "add", filepath.Join(comp, "go.mod"), filepath.Join(comp, "go.sum")).WithDir(repoDir)).MustWait()
+		r.Push(r.Command("id:commit:"+comp, "git", "commit", "-m", "release: "+tag).WithDir(repoDir)).MustWait()
+	}
+
+	// 4. Tag locally (do NOT push)
+	r.Push(r.Command("id:tag:"+comp, "git", "tag", "-f", tag).WithDir(repoDir)).MustWait()
+
+	// 5. Warm local module cache so downstream components resolve it instantly from .git
+	modulePath := "github.com/infinity6-ai/gox/" + comp + "@" + targetVersion
+	r.Push(r.Command("id:download:"+comp, "go", "mod", "download", modulePath).WithDir(repoDir).WithEnv(env...)).MustWait()
+}
+
+// LocalReleaseRoot performs the final local release at root:
+// 1. Updates root go.mod dependency versions (defensive)
+// 2. Runs root go mod tidy using LocalGitEnv
+// 3. Commits root changes locally if modified
+// 4. Tags release locally: [version] (does NOT push)
+func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) {
+	if repoDir == "" {
+		repoDir = "."
+	}
+
+	// 1. Defensive set-version on root go.mod
+	goModPath := filepath.Join(repoDir, "go.mod")
+	if _, err := os.Stat(goModPath); err == nil {
+		r.Cmd("id:root-set-ver",
+			"go", "run", "./godev", "gomod", "dep", "set-version",
+			"--prefix", "github.com/infinity6-ai/gox",
+			"--target-version", targetVersion,
+			"-i", goModPath,
+		).MustWait()
+	}
+
+	// 2. Root go mod tidy
+	env := LocalGitEnv(repoDir)
+	r.Push(r.Command("id:root-tidy", "go", "mod", "tidy").WithDir(repoDir).WithEnv(env...)).MustWait()
+
+	// 3. Commit locally if modified
+	gitStatusCmd := exec.Command("git", "status", "-s", "go.mod", "go.sum")
+	gitStatusCmd.Dir = repoDir
+	out, err := gitStatusCmd.Output()
+	if err == nil && len(strings.TrimSpace(string(out))) > 0 {
+		r.Push(r.Command("id:root-commit", "git", "add", "go.mod", "go.sum").WithDir(repoDir)).MustWait()
+		r.Push(r.Command("id:root-commit", "git", "commit", "-m", "release: "+targetVersion).WithDir(repoDir)).MustWait()
+	}
+
+	// 4. Tag root release locally (do NOT push)
+	r.Push(r.Command("id:root-tag", "git", "tag", "-f", targetVersion).WithDir(repoDir)).MustWait()
 }

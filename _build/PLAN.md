@@ -148,7 +148,7 @@ Powered by `pipellelcmd` and Cobra:
 ├── lint                          # Run go vet across all components
 ├── codegen                       # Run go generate across all components in parallel
 ├── update                        # Update all components respecting topological DAG
-├── gox-update                    # Update internal gox deps to versionz version in DAG order
+├── local-release                 # Tag all components & root locally in DAG order (no push)
 ├── version-inc                   # Increment patch version in versionz and print new version
 ├── test                          # Run all standard tests in parallel (unit, web, script)
 ├── test-remote                   # Run remote tests across all components (EXPLICIT ONLY)
@@ -168,7 +168,7 @@ Powered by `pipellelcmd` and Cobra:
     │   ├── lint
     │   ├── codegen
     │   ├── update                # Updates commonz and its upstream dependencies
-    │   ├── gox-update            # Updates internal gox deps and tidies locally
+    │   ├── local-release         # Update internal gox deps, tidy, and tag locally
     │   ├── test-unit             # Run unit tests only
     │   ├── test-web              # Run web tests only
     │   ├── test-script           # Run cmd_unit_test.sh (if present)
@@ -196,9 +196,9 @@ Powered by `pipellelcmd` and Cobra:
 ./buildv2.sh code is-clean
 ./buildv2.sh code is-clean commonz
 
-# 4. Update internal gox dependencies across all modules in topological DAG order
-./buildv2.sh gox-update
-./buildv2.sh comp commonz gox-update
+# 4. Perform full monorepo local release in DAG order (no push)
+./buildv2.sh local-release
+./buildv2.sh comp commonz local-release
 
 # 5. Increment patch version in versionz
 ./buildv2.sh version-inc

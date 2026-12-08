@@ -27,16 +27,16 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		allCompLint        []*pipellel.Pipe
 		allCompFmt         []*pipellel.Pipe
 		allCompCodegen     []*pipellel.Pipe
-		allCompUpdate      []*pipellel.Pipe
-		allCompGoxUpdate   []*pipellel.Pipe
-		allCompStdTests    []*pipellel.Pipe
-		allCompRemoteTests []*pipellel.Pipe
+		allCompUpdate       []*pipellel.Pipe
+		allCompLocalRelease []*pipellel.Pipe
+		allCompStdTests     []*pipellel.Pipe
+		allCompRemoteTests  []*pipellel.Pipe
 
-		updatePipes    = make(map[string]*pipellel.Pipe)
-		goxUpdatePipes = make(map[string]*pipellel.Pipe)
+		updatePipes       = make(map[string]*pipellel.Pipe)
+		localReleasePipes = make(map[string]*pipellel.Pipe)
 	)
 
-	// First pass: register update and gox-update pipes for all components so dependencies can be wired
+	// First pass: register update and local-release pipes for all components so dependencies can be wired
 	for _, c := range comps.All() {
 		comp := c.Name
 		grp := compGroup.SubGroup(comp, comp+" component operations")
@@ -49,29 +49,29 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		updatePipes[comp] = uPipe
 		allCompUpdate = append(allCompUpdate, uPipe)
 
-		guPipe := hub.PipeV("comp-"+comp+"-gox-update", func(ctx context.Context, r *execllel.Runner) {
+		lrPipe := hub.PipeV("comp-"+comp+"-local-release", func(ctx context.Context, r *execllel.Runner) {
 			args := pipellelcmd.Args(ctx)
 			ver := version.Version()
 			if len(args) > 0 && args[0] != "" {
 				ver = args[0]
 			}
-			tasks.GoxUpdate(r, repoDir, comp, ver)
-		}).WithGroup(grp).WithCmd("gox-update").WithDesc("Update internal gox dependencies to target version and tidy locally for " + comp)
+			tasks.LocalReleaseComp(r, repoDir, comp, ver)
+		}).WithGroup(grp).WithCmd("local-release").WithDesc("Update internal gox dependencies, tidy, and tag release locally for " + comp)
 
-		goxUpdatePipes[comp] = guPipe
-		allCompGoxUpdate = append(allCompGoxUpdate, guPipe)
+		localReleasePipes[comp] = lrPipe
+		allCompLocalRelease = append(allCompLocalRelease, lrPipe)
 	}
 
 	// Wire inter-component update dependencies based on topological DAG
 	for _, c := range comps.All() {
 		uPipe := updatePipes[c.Name]
-		guPipe := goxUpdatePipes[c.Name]
+		lrPipe := localReleasePipes[c.Name]
 		for _, dep := range c.Deps {
 			if depPipe, ok := updatePipes[dep]; ok {
 				uPipe.DependsOn(depPipe)
 			}
-			if depGoxPipe, ok := goxUpdatePipes[dep]; ok {
-				guPipe.DependsOn(depGoxPipe)
+			if depLrPipe, ok := localReleasePipes[dep]; ok {
+				lrPipe.DependsOn(depLrPipe)
 			}
 		}
 	}
@@ -80,9 +80,16 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	rootUpdate := hub.Pipes("update", allCompUpdate...).
 		WithDesc("Update all components respecting topological DAG")
 
-	// Root gox-update target: updates all components to target version in topological dependency order
-	hub.Pipes("gox-update", allCompGoxUpdate...).
-		WithDesc("Update all component internal gox dependencies in topological order")
+	// Root local-release target: depends on every component local-release, then tidies root and creates root version tag
+	hub.PipeV("local-release", func(ctx context.Context, r *execllel.Runner) {
+		args := pipellelcmd.Args(ctx)
+		ver := version.Version()
+		if len(args) > 0 && args[0] != "" {
+			ver = args[0]
+		}
+		tasks.LocalReleaseRoot(r, repoDir, ver)
+	}).DependsOn(allCompLocalRelease...).
+		WithDesc("Perform full monorepo local release across all components and tag root version locally (no push)")
 
 	// Second pass: register leaf and test pipes for each component
 	for _, c := range comps.All() {

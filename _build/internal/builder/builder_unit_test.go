@@ -26,7 +26,7 @@ func TestUnitBuilderRegistration(t *testing.T) {
 
 	rootTargets := []string{
 		"clean", "tidy", "lint", "fmt", "codegen",
-		"update", "gox-update", "work-init", "version-inc", "test", "test-remote",
+		"update", "local-release", "work-init", "version-inc", "test", "test-remote",
 	}
 
 	for _, target := range rootTargets {
@@ -50,7 +50,7 @@ func TestUnitBuilderComponentPipes(t *testing.T) {
 			"comp-" + comp + "-fmt",
 			"comp-" + comp + "-codegen",
 			"comp-" + comp + "-update",
-			"comp-" + comp + "-gox-update",
+			"comp-" + comp + "-local-release",
 			"comp-" + comp + "-test-unit",
 			"comp-" + comp + "-test-web",
 			"comp-" + comp + "-test-remote",
@@ -86,10 +86,10 @@ func TestUnitBuilderDAGDependencies(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, commonzUpdate.Deps, "comp-versionz-update")
 
-	// commonz gox-update depends on versionz gox-update
-	commonzGoxUpdate, ok := hub.Get("comp-commonz-gox-update")
+	// commonz local-release depends on versionz local-release
+	commonzLocalRelease, ok := hub.Get("comp-commonz-local-release")
 	require.True(t, ok)
-	require.Contains(t, commonzGoxUpdate.Deps, "comp-versionz-gox-update")
+	require.Contains(t, commonzLocalRelease.Deps, "comp-versionz-local-release")
 
 	// storez update depends on commonz and cryptz updates
 	storezUpdate, ok := hub.Get("comp-storez-update")
@@ -97,11 +97,11 @@ func TestUnitBuilderDAGDependencies(t *testing.T) {
 	require.Contains(t, storezUpdate.Deps, "comp-commonz-update")
 	require.Contains(t, storezUpdate.Deps, "comp-cryptz-update")
 
-	// storez gox-update depends on commonz and cryptz gox-updates
-	storezGoxUpdate, ok := hub.Get("comp-storez-gox-update")
+	// storez local-release depends on commonz and cryptz local-releases
+	storezLocalRelease, ok := hub.Get("comp-storez-local-release")
 	require.True(t, ok)
-	require.Contains(t, storezGoxUpdate.Deps, "comp-commonz-gox-update")
-	require.Contains(t, storezGoxUpdate.Deps, "comp-cryptz-gox-update")
+	require.Contains(t, storezLocalRelease.Deps, "comp-commonz-local-release")
+	require.Contains(t, storezLocalRelease.Deps, "comp-cryptz-local-release")
 
 	// Component unit tests depend on component update
 	commonzTestUnit, ok := hub.Get("comp-commonz-test-unit")
@@ -112,6 +112,13 @@ func TestUnitBuilderDAGDependencies(t *testing.T) {
 	rootTest, ok := hub.Get("test")
 	require.True(t, ok)
 	require.Contains(t, rootTest.Deps, "update")
+
+	// Root local-release depends on component local-releases
+	rootLocalRelease, ok := hub.Get("local-release")
+	require.True(t, ok)
+	require.Contains(t, rootLocalRelease.Deps, "comp-versionz-local-release")
+	require.Contains(t, rootLocalRelease.Deps, "comp-commonz-local-release")
+	require.Contains(t, rootLocalRelease.Deps, "comp-brwjsz-local-release")
 }
 
 func TestUnitBuilderRemoteTestIsolation(t *testing.T) {
@@ -160,7 +167,7 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.Contains(t, subCmdNames, "fmt")
 	require.Contains(t, subCmdNames, "codegen")
 	require.Contains(t, subCmdNames, "update")
-	require.Contains(t, subCmdNames, "gox-update")
+	require.Contains(t, subCmdNames, "local-release")
 	require.Contains(t, subCmdNames, "test")
 	require.Contains(t, subCmdNames, "test-remote")
 	require.Contains(t, subCmdNames, "work-init")
