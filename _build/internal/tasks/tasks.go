@@ -141,7 +141,7 @@ func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVer
 	}
 
 	// 4. Tag locally (do NOT push)
-	r.Push(r.Command("id:tag:"+comp, "git", "tag", "-f", tag).WithDir(repoDir)).MustWait()
+	r.Push(r.Command("id:tag:"+comp, "git", "tag", tag).WithDir(repoDir)).MustWait()
 
 	// 5. Warm local module cache so downstream components resolve it instantly from .git
 	modulePath := "github.com/infinity6-ai/gox/" + comp + "@" + targetVersion
@@ -183,5 +183,5 @@ func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) 
 	}
 
 	// 4. Tag root release locally (do NOT push)
-	r.Push(r.Command("id:root-tag", "git", "tag", "-f", targetVersion).WithDir(repoDir)).MustWait()
+	r.Push(r.Command("id:root-tag", "git", "tag", targetVersion).WithDir(repoDir)).MustWait()
 }
