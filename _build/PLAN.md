@@ -148,7 +148,8 @@ Powered by `pipellelcmd` and Cobra:
 ├── lint                          # Run go vet across all components
 ├── codegen                       # Run go generate across all components in parallel
 ├── update                        # Update all components respecting topological DAG
-├── local-release                 # Pre-flight clean check + test gate, then tag in DAG order (no push)
+├── local-release                 # Pre-flight check (clean+not-exists), then test & tag in DAG order (GOWORK=off, no push)
+├── version                       # Print current monorepo version from versionz
 ├── version-inc                   # Increment patch version in versionz and print new version
 ├── test                          # Run all standard tests in parallel (unit, web, script)
 ├── test-remote                   # Run remote tests across all components (EXPLICIT ONLY)
@@ -200,7 +201,7 @@ Powered by `pipellelcmd` and Cobra:
 ./buildv2.sh code is-clean
 ./buildv2.sh code is-clean commonz
 
-# 5. Perform full monorepo local release (verifies clean tree + runs tests before tagging)
+# 5. Perform full monorepo local release (clean+not-exists gate, per-comp test with GOWORK=off, local tag)
 ./buildv2.sh local-release
 ./buildv2.sh comp commonz local-release
 

@@ -131,7 +131,14 @@ func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVer
 	env := LocalGitEnv(repoDir)
 	r.Push(r.Command("id:tidy:"+comp, "go", "-C", comp, "mod", "tidy").WithEnv(env...)).MustWait()
 
-	// 3. Commit locally if modified
+	// 3. Run component tests under GOWORK=off and LocalGitEnv
+	r.Push(r.Command("id:unit:"+comp, "go", "-C", comp, "test", "-run", "^TestUnit.*$", "./...").WithEnv(env...)).MustWait()
+	r.Push(r.Command("id:web:"+comp, "go", "-C", comp, "test", "-run", "^TestWeb.*$", "./...").WithEnv(env...)).MustWait()
+	if comps.HasTestScript(repoDir, comp) {
+		r.Push(r.Command("id:script:"+comp, "./cmd_unit_test.sh", "all").WithDir(comp).WithEnv(env...)).MustWait()
+	}
+
+	// 4. Commit locally if modified
 	gitStatusCmd := exec.Command("git", "status", "-s", filepath.Join(comp, "go.mod"), filepath.Join(comp, "go.sum"))
 	gitStatusCmd.Dir = repoDir
 	out, err := gitStatusCmd.Output()
@@ -140,10 +147,10 @@ func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVer
 		r.Push(r.Command("id:commit:"+comp, "git", "commit", "-m", "release: "+tag).WithDir(repoDir)).MustWait()
 	}
 
-	// 4. Tag locally (do NOT push)
+	// 5. Tag locally (do NOT push)
 	r.Push(r.Command("id:tag:"+comp, "git", "tag", tag).WithDir(repoDir)).MustWait()
 
-	// 5. Warm local module cache so downstream components resolve it instantly from .git
+	// 6. Warm local module cache so downstream components resolve it instantly from .git
 	modulePath := "github.com/infinity6-ai/gox/" + comp + "@" + targetVersion
 	r.Push(r.Command("id:download:"+comp, "go", "mod", "download", modulePath).WithDir(repoDir).WithEnv(env...)).MustWait()
 }

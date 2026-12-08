@@ -248,12 +248,11 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		WithCmd("is-clean").
 		WithDesc("Check if git working tree (or specified path) has uncommitted changes")
 
-	// Release pre-flight gate: verify working tree is clean, verify tag does NOT exist, then run test suite
+	// Release pre-flight gate: verify working tree is clean and tag does NOT already exist
 	releaseCheck := hub.PipeV("release-check", func(ctx context.Context, r *execllel.Runner) {
 		r.Cmd("id:is-clean", "bash", "_build/internal/cmd.sh", "code-is-clean").MustWait()
 		r.Cmd("id:not-exists", "bash", "_build/internal/cmd.sh", "release-not-exists").MustWait()
-		r.Cmd("id:test", "./buildv2.sh", "test").MustWait()
-	}).WithDesc("Pre-flight release gate: verify clean tree, verify tag does not exist, then run test suite")
+	}).WithDesc("Pre-flight release gate: verify clean tree and tag does not exist")
 
 	if verLr, ok := localReleasePipes["versionz"]; ok {
 		verLr.DependsOn(releaseCheck)
