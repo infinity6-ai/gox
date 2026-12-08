@@ -306,14 +306,4 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithArgs(nil, dispatchValidator).
 		WithExtraArgs(&dispatchExtraArgs).
 		WithDesc("Execute a command across all component module directories in topological DAG order (requires -- <cmd> [args...])")
-
-	// dispath: alias for dispatch
-	hub.PipeV("dispath", func(ctx context.Context, r *execllel.Runner) {
-		if len(dispatchExtraArgs) == 0 {
-			panic(fmt.Errorf("command is required after '--': ./buildv2.sh dispath -- <cmd> [args...]"))
-		}
-		tasks.Dispatch(ctx, r, repoDir, dispatchExtraArgs...)
-	}).WithArgs(nil, dispatchValidator).
-		WithExtraArgs(&dispatchExtraArgs).
-		WithDesc("Alias for dispatch (requires -- <cmd> [args...])")
 }
