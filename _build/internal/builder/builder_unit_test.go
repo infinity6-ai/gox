@@ -119,6 +119,15 @@ func TestUnitBuilderDAGDependencies(t *testing.T) {
 	require.Contains(t, rootLocalRelease.Deps, "comp-versionz-local-release")
 	require.Contains(t, rootLocalRelease.Deps, "comp-commonz-local-release")
 	require.Contains(t, rootLocalRelease.Deps, "comp-brwjsz-local-release")
+
+	// Release pre-flight gate: verify working tree is clean first, then run test suite
+	releaseCheck, ok := hub.Get("release-check")
+	require.True(t, ok)
+	require.NotNil(t, releaseCheck)
+
+	versionzLocalRelease, ok := hub.Get("comp-versionz-local-release")
+	require.True(t, ok)
+	require.Contains(t, versionzLocalRelease.Deps, "release-check", "versionz local release must require release-check preflight")
 }
 
 func TestUnitBuilderRemoteTestIsolation(t *testing.T) {

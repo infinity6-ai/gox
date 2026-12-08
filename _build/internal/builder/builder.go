@@ -242,4 +242,14 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithGroup(codeGroup).
 		WithCmd("is-clean").
 		WithDesc("Check if git working tree (or specified path) has uncommitted changes")
+
+	// Release pre-flight gate: verify working tree is clean first, then run full test suite
+	releaseCheck := hub.PipeV("release-check", func(ctx context.Context, r *execllel.Runner) {
+		r.Cmd("id:is-clean", "bash", "_build/internal/cmd.sh", "code-is-clean").MustWait()
+		r.Cmd("id:test", "./buildv2.sh", "test").MustWait()
+	}).WithDesc("Pre-flight release gate: verify working tree is clean, then run test suite")
+
+	if verLr, ok := localReleasePipes["versionz"]; ok {
+		verLr.DependsOn(releaseCheck)
+	}
 }
