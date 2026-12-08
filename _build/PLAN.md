@@ -25,6 +25,11 @@ done
 - **Topological DAG:** Automatic task dependencies that respect the true inter-module dependency tree.
 - **Concurrent by Default:** Parallel execution of independent tasks with clean, thread-safe, prefixed log streaming (`id:test:commonz`, `id:test:httpz`).
 - **Granular CLI:** Full Cobra CLI supporting both repo-wide commands (`./buildv2.sh test`) and targeted component subcommands (`./buildv2.sh comp commonz test`).
+- **Readability First (Must-Idiom):** Maximize code clarity and eliminate repetitive boilerplate by using `must` methods throughout:
+  - Void pipelines (`hub.PipeV`) which automatically recover panics and convert them to pipeline errors.
+  - Command execution via `r.Cmd(...).MustWait()` and `r.MustRun(...)`.
+  - Utility helpers from `github.com/infinity6-ai/execllel/must` (`must.Must`, `must.Must1`).
+  - Top-level panic catching and clean exits via `defer execllel.CatchAndExit()`.
 
 ---
 
