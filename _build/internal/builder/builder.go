@@ -177,15 +177,33 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithDesc("Recursively remove all target directories across all components")
 
 	// root tidy, lint, fmt, codegen
-	hub.Pipes("tidy", allCompTidy...).WithDesc("Run go mod tidy across all components in parallel")
-	hub.Pipes("lint", allCompLint...).WithDesc("Run go vet across all components in parallel")
-	hub.Pipes("fmt", allCompFmt...).WithDesc("Run go fmt across all components in parallel")
+	rootTidy := hub.PipeV("tidy-root", func(ctx context.Context, r *execllel.Runner) {
+		tasks.Tidy(r, ".", repoDir)
+	}).WithDesc("Run go mod tidy in root module")
+
+	rootLint := hub.PipeV("lint-root", func(ctx context.Context, r *execllel.Runner) {
+		tasks.Lint(r, ".", repoDir)
+	}).WithDesc("Run go vet in root module")
+
+	rootFmt := hub.PipeV("fmt-root", func(ctx context.Context, r *execllel.Runner) {
+		tasks.Fmt(r, ".", repoDir)
+	}).WithDesc("Run go fmt in root module")
+
+	hub.Pipes("tidy", append([]*pipellel.Pipe{rootTidy}, allCompTidy...)...).
+		WithDesc("Run go mod tidy across root and all components in parallel")
+
+	hub.Pipes("lint", append([]*pipellel.Pipe{rootLint}, allCompLint...)...).
+		WithDesc("Run go vet across root and all components in parallel")
+
+	hub.Pipes("fmt", append([]*pipellel.Pipe{rootFmt}, allCompFmt...)...).
+		WithDesc("Run go fmt across root and all components in parallel")
+
 	hub.Pipes("codegen", allCompCodegen...).WithDesc("Run go generate across all components in parallel")
 
 	// root work-init
 	hub.PipeV("work-init", func(ctx context.Context, r *execllel.Runner) {
 		tasks.WorkInit(r, repoDir)
-	}).WithDesc("Cleanly initialize go.work containing all 12 monorepo components")
+	}).WithDesc("Cleanly initialize go.work containing . and all 12 monorepo components")
 
 	// root version
 	hub.PipeV("version", func(ctx context.Context, r *execllel.Runner) {
@@ -197,10 +215,14 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		tasks.VersionInc(repoDir)
 	}).WithDesc("Increment patch version number in versionz and print new version")
 
-	// root test: runs all standard tests after root update completes (excludes remote)
-	hub.Pipes("test", allCompStdTests...).
+	// root test: runs all standard tests after root update completes (excludes remote), including root _build tests
+	rootTest := hub.PipeV("test-root", func(ctx context.Context, r *execllel.Runner) {
+		tasks.TestRoot(r, repoDir)
+	}).WithDesc("Run unit tests for _build")
+
+	hub.Pipes("test", append([]*pipellel.Pipe{rootTest}, allCompStdTests...)...).
 		DependsOn(rootUpdate).
-		WithDesc("Run all standard tests across all components in parallel (after update)")
+		WithDesc("Run all standard tests across root and all components in parallel (after update)")
 
 	// root test-remote: runs remote tests across all components (EXPLICIT ONLY)
 	hub.Pipes("test-remote", allCompRemoteTests...).
