@@ -197,27 +197,45 @@ func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) 
 	r.Push(r.Command("id:root-tag", "git", "tag", targetVersion).WithDir(repoDir)).MustWait()
 }
 
-// ReleaseDrop deletes release tags for all components and root locally and on remote origin.
+// ReleaseDrop deletes release tags for all components and root locally and on remote origin for one or more versions.
 // Uses WithIgnoreError so that missing tags on local or remote do not cause failure.
-func ReleaseDrop(r *execllel.Runner, repoDir string, version string) {
-	if version == "" {
-		panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
+func ReleaseDrop(r *execllel.Runner, repoDir string, versions ...string) {
+	if len(versions) == 0 {
+		panic(fmt.Errorf("at least one release version argument is required: ./buildv2.sh release drop <version> [versions...]"))
 	}
 
-	// 1. Delete local tags for all components and root in parallel (ignoring errors if not present)
-	for _, comp := range comps.Names() {
-		tag := comp + "/" + version
-		r.Cmd("id:drop-local:"+comp, "git", "tag", "-d", tag).WithIgnoreError()
+	// 1. Delete local tags for all versions in parallel (ignoring errors if not present)
+	for _, ver := range versions {
+		if ver == "" {
+			continue
+		}
+		idSuffix := ""
+		if len(versions) > 1 {
+			idSuffix = ":" + ver
+		}
+		for _, comp := range comps.Names() {
+			tag := comp + "/" + ver
+			r.Cmd("id:drop-local:"+comp+idSuffix, "git", "tag", "-d", tag).WithIgnoreError()
+		}
+		r.Cmd("id:drop-local"+idSuffix, "git", "tag", "-d", ver).WithIgnoreError()
 	}
-	r.Cmd("id:drop-local", "git", "tag", "-d", version).WithIgnoreError()
 	r.MustWait()
 
 	// 2. Delete remote tags on origin in parallel (ignoring errors if not present on origin)
-	for _, comp := range comps.Names() {
-		tag := comp + "/" + version
-		r.Cmd("id:drop-remote:"+comp, "git", "push", "--delete", "origin", tag).WithIgnoreError()
+	for _, ver := range versions {
+		if ver == "" {
+			continue
+		}
+		idSuffix := ""
+		if len(versions) > 1 {
+			idSuffix = ":" + ver
+		}
+		for _, comp := range comps.Names() {
+			tag := comp + "/" + ver
+			r.Cmd("id:drop-remote:"+comp+idSuffix, "git", "push", "--delete", "origin", tag).WithIgnoreError()
+		}
+		r.Cmd("id:drop-remote"+idSuffix, "git", "push", "--delete", "origin", ver).WithIgnoreError()
 	}
-	r.Cmd("id:drop-remote", "git", "push", "--delete", "origin", version).WithIgnoreError()
 	r.MustWait()
 }
 

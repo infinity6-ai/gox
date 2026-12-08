@@ -233,13 +233,13 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("release-drop", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		if len(args) == 0 || args[0] == "" {
-			panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
+		if len(args) == 0 {
+			panic(fmt.Errorf("at least one release version argument is required: ./buildv2.sh release drop <version> [versions...]"))
 		}
-		tasks.ReleaseDrop(r, repoDir, args[0])
+		tasks.ReleaseDrop(r, repoDir, args...)
 	}).WithGroup(releaseGroup).
 		WithCmd("drop").
-		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>)")
+		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>...)")
 
 	hub.PipeV("release-push", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
