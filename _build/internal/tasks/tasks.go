@@ -198,45 +198,78 @@ func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) 
 }
 
 // ReleaseDrop deletes release tags for all components and root locally and on remote origin for one or more versions.
-// Uses WithIgnoreError so that missing tags on local or remote do not cause failure.
+// Deletes all matching local tags in a single command, and all matching remote tags in a single command.
 func ReleaseDrop(r *execllel.Runner, repoDir string, versions ...string) {
+	if repoDir == "" {
+		repoDir = "."
+	}
 	if len(versions) == 0 {
 		panic(fmt.Errorf("at least one release version argument is required: ./buildv2.sh release drop <version> [versions...]"))
 	}
 
-	// 1. Delete local tags for all versions in parallel (ignoring errors if not present)
+	// 1. Collect all target tags for the specified versions
+	targetTagsSet := make(map[string]bool)
+	var allTargetTags []string
 	for _, ver := range versions {
 		if ver == "" {
 			continue
 		}
-		idSuffix := ""
-		if len(versions) > 1 {
-			idSuffix = ":" + ver
-		}
 		for _, comp := range comps.Names() {
-			tag := comp + "/" + ver
-			r.Cmd("id:drop-local:"+comp+idSuffix, "git", "tag", "-d", tag).WithIgnoreError()
+			t := comp + "/" + ver
+			if !targetTagsSet[t] {
+				targetTagsSet[t] = true
+				allTargetTags = append(allTargetTags, t)
+			}
 		}
-		r.Cmd("id:drop-local"+idSuffix, "git", "tag", "-d", ver).WithIgnoreError()
+		if !targetTagsSet[ver] {
+			targetTagsSet[ver] = true
+			allTargetTags = append(allTargetTags, ver)
+		}
 	}
-	r.MustWait()
 
-	// 2. Delete remote tags on origin in parallel (ignoring errors if not present on origin)
-	for _, ver := range versions {
-		if ver == "" {
-			continue
+	// 2. Local: delete all existing local tags in ONE command
+	var localTagsToDelete []string
+	for _, t := range allTargetTags {
+		checkCmd := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/"+t)
+		checkCmd.Dir = repoDir
+		if err := checkCmd.Run(); err == nil {
+			localTagsToDelete = append(localTagsToDelete, t)
 		}
-		idSuffix := ""
-		if len(versions) > 1 {
-			idSuffix = ":" + ver
-		}
-		for _, comp := range comps.Names() {
-			tag := comp + "/" + ver
-			r.Cmd("id:drop-remote:"+comp+idSuffix, "git", "push", "--delete", "origin", tag).WithIgnoreError()
-		}
-		r.Cmd("id:drop-remote"+idSuffix, "git", "push", "--delete", "origin", ver).WithIgnoreError()
 	}
-	r.MustWait()
+	if len(localTagsToDelete) > 0 {
+		args := append([]string{"tag", "-d"}, localTagsToDelete...)
+		r.Cmd("id:drop-local", append([]string{"git"}, args...)...).MustWait()
+	}
+
+	// 3. Remote: discover existing tags on origin, and delete all matching tags in ONE command
+	lsCmd := exec.Command("git", "ls-remote", "--tags", "origin")
+	lsCmd.Dir = repoDir
+	out, err := lsCmd.Output()
+	if err == nil {
+		remoteExisting := make(map[string]bool)
+		lines := strings.Split(string(out), "\n")
+		for _, line := range lines {
+			parts := strings.Fields(line)
+			if len(parts) >= 2 {
+				ref := parts[1]
+				ref = strings.TrimPrefix(ref, "refs/tags/")
+				ref = strings.TrimSuffix(ref, "^{}")
+				remoteExisting[ref] = true
+			}
+		}
+
+		var remoteTagsToDelete []string
+		for _, t := range allTargetTags {
+			if remoteExisting[t] {
+				remoteTagsToDelete = append(remoteTagsToDelete, t)
+			}
+		}
+
+		if len(remoteTagsToDelete) > 0 {
+			args := append([]string{"push", "origin", "--delete"}, remoteTagsToDelete...)
+			r.Cmd("id:drop-remote", append([]string{"git"}, args...)...).MustWait()
+		}
+	}
 }
 
 // ReleasePush pushes all 13 release tags (all components and root) for targetVersion in one command (no force).

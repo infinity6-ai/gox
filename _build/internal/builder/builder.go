@@ -50,14 +50,14 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		updatePipes[comp] = uPipe
 		allCompUpdate = append(allCompUpdate, uPipe)
 
+		var lrArgs []string
 		lrPipe := hub.PipeV("comp-"+comp+"-local-release", func(ctx context.Context, r *execllel.Runner) {
-			args := pipellelcmd.Args(ctx)
 			ver := versioninc.MustCurrentVersion(repoDir)
-			if len(args) > 0 && args[0] != "" {
-				ver = args[0]
+			if len(lrArgs) > 0 && lrArgs[0] != "" {
+				ver = lrArgs[0]
 			}
 			tasks.LocalReleaseComp(r, repoDir, comp, ver)
-		}).WithGroup(grp).WithCmd("local-release").WithDesc("Update internal gox dependencies, tidy, and tag release locally for " + comp)
+		}).WithArgs(&lrArgs).WithGroup(grp).WithCmd("local-release").WithDesc("Update internal gox dependencies, tidy, and tag release locally for " + comp)
 
 		localReleasePipes[comp] = lrPipe
 		allCompLocalRelease = append(allCompLocalRelease, lrPipe)
@@ -82,14 +82,14 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		WithDesc("Update all components respecting topological DAG")
 
 	// Root local-release target: depends on every component local-release, then tidies root and creates root version tag
+	var rootLrArgs []string
 	rootLocalRelease := hub.PipeV("local-release", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
 		ver := versioninc.MustCurrentVersion(repoDir)
-		if len(args) > 0 && args[0] != "" {
-			ver = args[0]
+		if len(rootLrArgs) > 0 && rootLrArgs[0] != "" {
+			ver = rootLrArgs[0]
 		}
 		tasks.LocalReleaseRoot(r, repoDir, ver)
-	}).DependsOn(allCompLocalRelease...).
+	}).WithArgs(&rootLrArgs).DependsOn(allCompLocalRelease...).
 		WithDesc("Perform full monorepo local release across all components and tag root version locally (no push)")
 
 	// Second pass: register leaf and test pipes for each component
@@ -209,57 +209,59 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// release group
 	releaseGroup := pipellel.NewGroup("release", "Release management operations")
 
+	var releaseExistsArgs []string
 	hub.PipeV("release-exists", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
 		ver := versioninc.MustCurrentVersion(repoDir)
-		if len(args) > 0 && args[0] != "" {
-			ver = args[0]
+		if len(releaseExistsArgs) > 0 && releaseExistsArgs[0] != "" {
+			ver = releaseExistsArgs[0]
 		}
 		tasks.ReleaseExists(r, repoDir, ver, false)
-	}).WithGroup(releaseGroup).
+	}).WithArgs(&releaseExistsArgs).
+		WithGroup(releaseGroup).
 		WithCmd("exists").
 		WithDesc("Check if a release tag exists locally or on remote origin")
 
+	var releaseNotExistsArgs []string
 	hub.PipeV("release-not-exists", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
 		ver := versioninc.MustCurrentVersion(repoDir)
-		if len(args) > 0 && args[0] != "" {
-			ver = args[0]
+		if len(releaseNotExistsArgs) > 0 && releaseNotExistsArgs[0] != "" {
+			ver = releaseNotExistsArgs[0]
 		}
 		tasks.ReleaseExists(r, repoDir, ver, true)
-	}).WithGroup(releaseGroup).
+	}).WithArgs(&releaseNotExistsArgs).
+		WithGroup(releaseGroup).
 		WithCmd("not-exists").
 		WithDesc("Check if a release tag does NOT exist locally or on remote origin")
 
+	var releaseDropArgs []string
 	hub.PipeV("release-drop", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
-		if len(args) == 0 {
-			panic(fmt.Errorf("at least one release version argument is required: ./buildv2.sh release drop <version> [versions...]"))
-		}
-		tasks.ReleaseDrop(r, repoDir, args...)
-	}).WithGroup(releaseGroup).
+		tasks.ReleaseDrop(r, repoDir, releaseDropArgs...)
+	}).WithArgs(&releaseDropArgs, pipellelcmd.MinimumNArgs(1)).
+		WithGroup(releaseGroup).
 		WithCmd("drop").
 		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>...)")
 
+	var releasePushArgs []string
 	hub.PipeV("release-push", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
 		ver := versioninc.MustCurrentVersion(repoDir)
-		if len(args) > 0 && args[0] != "" {
-			ver = args[0]
+		if len(releasePushArgs) > 0 && releasePushArgs[0] != "" {
+			ver = releasePushArgs[0]
 		}
 		tasks.ReleasePush(r, repoDir, ver)
-	}).WithGroup(releaseGroup).
+	}).WithArgs(&releasePushArgs).
+		WithGroup(releaseGroup).
 		WithCmd("push").
 		WithDesc("Push all 13 release tags for current version to origin in a single command (no force)")
 
+	var releaseDoArgs []string
 	hub.PipeV("release-do", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
 		ver := versioninc.MustCurrentVersion(repoDir)
-		if len(args) > 0 && args[0] != "" {
-			ver = args[0]
+		if len(releaseDoArgs) > 0 && releaseDoArgs[0] != "" {
+			ver = releaseDoArgs[0]
 		}
 		tasks.ReleasePush(r, repoDir, ver)
-	}).DependsOn(rootLocalRelease).
+	}).WithArgs(&releaseDoArgs).
+		DependsOn(rootLocalRelease).
 		WithGroup(releaseGroup).
 		WithCmd("do").
 		WithDesc("Perform full monorepo release (clean check, local release in DAG order, tests, and push tags to origin)")
@@ -267,10 +269,11 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// code group
 	codeGroup := pipellel.NewGroup("code", "Codebase checks and operations")
 
+	var codeIsCleanArgs []string
 	hub.PipeV("code-is-clean", func(ctx context.Context, r *execllel.Runner) {
-		args := pipellelcmd.Args(ctx)
-		tasks.CodeIsClean(r, repoDir, args...)
-	}).WithGroup(codeGroup).
+		tasks.CodeIsClean(r, repoDir, codeIsCleanArgs...)
+	}).WithArgs(&codeIsCleanArgs).
+		WithGroup(codeGroup).
 		WithCmd("is-clean").
 		WithDesc("Check if git working tree (or specified path) has uncommitted changes")
 
