@@ -204,12 +204,13 @@ func ReleaseDrop(r *execllel.Runner, repoDir string, version string) {
 		panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
 	}
 
-	// 1. Delete local tags for all components and root (ignoring errors if not present)
+	// 1. Delete local tags for all components and root in parallel (ignoring errors if not present)
 	for _, comp := range comps.Names() {
 		tag := comp + "/" + version
-		r.Cmd("id:drop-local:"+comp, "git", "tag", "-d", tag).WithIgnoreError().MustWait()
+		r.Cmd("id:drop-local:"+comp, "git", "tag", "-d", tag).WithIgnoreError()
 	}
-	r.Cmd("id:drop-local", "git", "tag", "-d", version).WithIgnoreError().MustWait()
+	r.Cmd("id:drop-local", "git", "tag", "-d", version).WithIgnoreError()
+	r.MustWait()
 
 	// 2. Delete remote tags on origin in parallel (ignoring errors if not present on origin)
 	for _, comp := range comps.Names() {
