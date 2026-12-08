@@ -1,5 +1,7 @@
 #!/bin/bash -e
 
+[ "x$I6DEV_DEBUG" != "xtrue" ] || set -x
+
 function cmd_version() {
   go -C versionz run . version "$@"
 }

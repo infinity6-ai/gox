@@ -23,11 +23,11 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	compGroup := pipellel.NewGroup("comp", "Component operations")
 
 	var (
-		allCompClean       []*pipellel.Pipe
-		allCompTidy        []*pipellel.Pipe
-		allCompLint        []*pipellel.Pipe
-		allCompFmt         []*pipellel.Pipe
-		allCompCodegen     []*pipellel.Pipe
+		allCompClean        []*pipellel.Pipe
+		allCompTidy         []*pipellel.Pipe
+		allCompLint         []*pipellel.Pipe
+		allCompFmt          []*pipellel.Pipe
+		allCompCodegen      []*pipellel.Pipe
 		allCompUpdate       []*pipellel.Pipe
 		allCompLocalRelease []*pipellel.Pipe
 		allCompStdTests     []*pipellel.Pipe
@@ -206,7 +206,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("release-exists", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"bash", "_build/internal/cmd.sh", "release-exists"}
+		cmdArgs := []string{"_build/internal/cmd.sh", "release-exists"}
 		if len(args) > 0 && args[0] != "" {
 			cmdArgs = append(cmdArgs, args[0])
 		}
@@ -217,7 +217,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("release-not-exists", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := []string{"bash", "_build/internal/cmd.sh", "release-not-exists"}
+		cmdArgs := []string{"_build/internal/cmd.sh", "release-not-exists"}
 		if len(args) > 0 && args[0] != "" {
 			cmdArgs = append(cmdArgs, args[0])
 		}
@@ -232,7 +232,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 			panic(fmt.Errorf("release version argument is required: ./buildv2.sh release drop <version>"))
 		}
 		ver := args[0]
-		r.Cmd("id:release-drop", "bash", "_build/internal/cmd.sh", "release-drop", ver).MustWait()
+		r.Cmd("id:release-drop", "_build/internal/cmd.sh", "release-drop", ver).MustWait()
 	}).WithGroup(releaseGroup).
 		WithCmd("drop").
 		WithDesc("Delete release tags locally and on remote origin for all components and root (requires <version>)")
@@ -242,7 +242,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	hub.PipeV("code-is-clean", func(ctx context.Context, r *execllel.Runner) {
 		args := pipellelcmd.Args(ctx)
-		cmdArgs := append([]string{"bash", "_build/internal/cmd.sh", "code-is-clean"}, args...)
+		cmdArgs := append([]string{"_build/internal/cmd.sh", "code-is-clean"}, args...)
 		r.Cmd("id:is-clean", cmdArgs...).MustWait()
 	}).WithGroup(codeGroup).
 		WithCmd("is-clean").
@@ -250,8 +250,8 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	// Release pre-flight gate: verify working tree is clean and tag does NOT already exist
 	releaseCheck := hub.PipeV("release-check", func(ctx context.Context, r *execllel.Runner) {
-		r.Cmd("id:is-clean", "bash", "_build/internal/cmd.sh", "code-is-clean").MustWait()
-		r.Cmd("id:not-exists", "bash", "_build/internal/cmd.sh", "release-not-exists").MustWait()
+		r.Cmd("id:is-clean", "_build/internal/cmd.sh", "code-is-clean").MustWait()
+		r.Cmd("id:not-exists", "_build/internal/cmd.sh", "release-not-exists").MustWait()
 	}).WithDesc("Pre-flight release gate: verify clean tree and tag does not exist")
 
 	if verLr, ok := localReleasePipes["versionz"]; ok {
