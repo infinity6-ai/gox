@@ -67,3 +67,46 @@ func WorkInit(r *execllel.Runner, repoDir string, compNames ...string) {
 
 	r.Push(r.Command("id:work-init", args...).WithDir(repoDir)).MustWait()
 }
+
+// LocalGitEnv returns environment variables redirecting Go module fetches to the local git repo.
+func LocalGitEnv(repoDir string) []string {
+	absRepoDir, err := filepath.Abs(repoDir)
+	if err != nil {
+		absRepoDir = repoDir
+	}
+	return []string{
+		"GOWORK=off",
+		"GOPROXY=direct",
+		"GOPRIVATE=github.com/infinity6-ai/*",
+		"GONOSUMDB=github.com/infinity6-ai/*",
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=url." + absRepoDir + "/.git.insteadOf",
+		"GIT_CONFIG_VALUE_0=https://github.com/infinity6-ai/gox",
+	}
+}
+
+// GoxUpdate updates internal dependency versions in comp/go.mod and runs go mod tidy locally.
+func GoxUpdate(r *execllel.Runner, repoDir string, comp string, targetVersion string) {
+	if repoDir == "" {
+		repoDir = "."
+	}
+
+	goModPath := filepath.Join(repoDir, comp, "go.mod")
+	if _, err := os.Stat(goModPath); err != nil {
+		return
+	}
+
+	// 1. If not versionz, update internal dependencies using godev set-version
+	if comp != "versionz" {
+		r.Cmd("id:gox-update:"+comp,
+			"go", "run", "./godev", "gomod", "dep", "set-version",
+			"--prefix", "github.com/infinity6-ai/gox",
+			"--target-version", targetVersion,
+			"-i", filepath.Join(repoDir, comp, "go.mod"),
+		).MustWait()
+	}
+
+	// 2. Run go mod tidy using local git redirection
+	env := LocalGitEnv(repoDir)
+	r.Push(r.Command("id:gox-tidy:"+comp, "go", "-C", comp, "mod", "tidy").WithEnv(env...)).MustWait()
+}

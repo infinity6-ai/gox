@@ -146,8 +146,9 @@ Powered by `pipellelcmd` and Cobra:
 ├── clean                         # Clean artifacts across all components
 ├── tidy                          # Run go mod tidy across all components
 ├── lint                          # Run go vet across all components
-├── codegen                       # Run go generate across all components
+├── codegen                       # Run go generate across all components in parallel
 ├── update                        # Update all components respecting topological DAG
+├── gox-update                    # Update internal gox deps to versionz version in DAG order
 ├── test                          # Run all standard tests in parallel (unit, web, script)
 ├── test-remote                   # Run remote tests across all components (EXPLICIT ONLY)
 ├── work-init                     # Cleanly initialize go.work across all components
@@ -166,6 +167,7 @@ Powered by `pipellelcmd` and Cobra:
     │   ├── lint
     │   ├── codegen
     │   ├── update                # Updates commonz and its upstream dependencies
+    │   ├── gox-update            # Updates internal gox deps and tidies locally
     │   ├── test-unit             # Run unit tests only
     │   ├── test-web              # Run web tests only
     │   ├── test-script           # Run cmd_unit_test.sh (if present)
@@ -193,7 +195,11 @@ Powered by `pipellelcmd` and Cobra:
 ./buildv2.sh code is-clean
 ./buildv2.sh code is-clean commonz
 
-# 4. Update commonz and its upstream dependencies (versionz)
+# 4. Update internal gox dependencies across all modules in topological DAG order
+./buildv2.sh gox-update
+./buildv2.sh comp commonz gox-update
+
+# 5. Update commonz and its upstream dependencies (versionz)
 ./buildv2.sh comp commonz update
 
 # 3. Update commonz + dependencies, then execute standard tests for commonz only

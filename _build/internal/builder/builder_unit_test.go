@@ -26,7 +26,7 @@ func TestUnitBuilderRegistration(t *testing.T) {
 
 	rootTargets := []string{
 		"clean", "tidy", "lint", "fmt", "codegen",
-		"update", "work-init", "test", "test-remote",
+		"update", "gox-update", "work-init", "test", "test-remote",
 	}
 
 	for _, target := range rootTargets {
@@ -50,6 +50,7 @@ func TestUnitBuilderComponentPipes(t *testing.T) {
 			"comp-" + comp + "-fmt",
 			"comp-" + comp + "-codegen",
 			"comp-" + comp + "-update",
+			"comp-" + comp + "-gox-update",
 			"comp-" + comp + "-test-unit",
 			"comp-" + comp + "-test-web",
 			"comp-" + comp + "-test-remote",
@@ -85,11 +86,22 @@ func TestUnitBuilderDAGDependencies(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, commonzUpdate.Deps, "comp-versionz-update")
 
+	// commonz gox-update depends on versionz gox-update
+	commonzGoxUpdate, ok := hub.Get("comp-commonz-gox-update")
+	require.True(t, ok)
+	require.Contains(t, commonzGoxUpdate.Deps, "comp-versionz-gox-update")
+
 	// storez update depends on commonz and cryptz updates
 	storezUpdate, ok := hub.Get("comp-storez-update")
 	require.True(t, ok)
 	require.Contains(t, storezUpdate.Deps, "comp-commonz-update")
 	require.Contains(t, storezUpdate.Deps, "comp-cryptz-update")
+
+	// storez gox-update depends on commonz and cryptz gox-updates
+	storezGoxUpdate, ok := hub.Get("comp-storez-gox-update")
+	require.True(t, ok)
+	require.Contains(t, storezGoxUpdate.Deps, "comp-commonz-gox-update")
+	require.Contains(t, storezGoxUpdate.Deps, "comp-cryptz-gox-update")
 
 	// Component unit tests depend on component update
 	commonzTestUnit, ok := hub.Get("comp-commonz-test-unit")
@@ -148,6 +160,7 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.Contains(t, subCmdNames, "fmt")
 	require.Contains(t, subCmdNames, "codegen")
 	require.Contains(t, subCmdNames, "update")
+	require.Contains(t, subCmdNames, "gox-update")
 	require.Contains(t, subCmdNames, "test")
 	require.Contains(t, subCmdNames, "test-remote")
 	require.Contains(t, subCmdNames, "work-init")

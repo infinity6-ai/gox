@@ -9,6 +9,7 @@ import (
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/tasks"
 	"github.com/infinity6-ai/gox/_build/internal/vprocs"
+	"github.com/infinity6-ai/gox/versionz/version"
 )
 
 // Register builds the entire monorepo pipeline DAG and mounts it onto the provided Hub.
@@ -27,13 +28,15 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		allCompFmt         []*pipellel.Pipe
 		allCompCodegen     []*pipellel.Pipe
 		allCompUpdate      []*pipellel.Pipe
+		allCompGoxUpdate   []*pipellel.Pipe
 		allCompStdTests    []*pipellel.Pipe
 		allCompRemoteTests []*pipellel.Pipe
 
-		updatePipes = make(map[string]*pipellel.Pipe)
+		updatePipes    = make(map[string]*pipellel.Pipe)
+		goxUpdatePipes = make(map[string]*pipellel.Pipe)
 	)
 
-	// First pass: register update pipes for all components so dependencies can be wired
+	// First pass: register update and gox-update pipes for all components so dependencies can be wired
 	for _, c := range comps.All() {
 		comp := c.Name
 		grp := compGroup.SubGroup(comp, comp+" component operations")
@@ -45,14 +48,30 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 		updatePipes[comp] = uPipe
 		allCompUpdate = append(allCompUpdate, uPipe)
+
+		guPipe := hub.PipeV("comp-"+comp+"-gox-update", func(ctx context.Context, r *execllel.Runner) {
+			args := pipellelcmd.Args(ctx)
+			ver := version.Version()
+			if len(args) > 0 && args[0] != "" {
+				ver = args[0]
+			}
+			tasks.GoxUpdate(r, repoDir, comp, ver)
+		}).WithGroup(grp).WithCmd("gox-update").WithDesc("Update internal gox dependencies to target version and tidy locally for " + comp)
+
+		goxUpdatePipes[comp] = guPipe
+		allCompGoxUpdate = append(allCompGoxUpdate, guPipe)
 	}
 
 	// Wire inter-component update dependencies based on topological DAG
 	for _, c := range comps.All() {
 		uPipe := updatePipes[c.Name]
+		guPipe := goxUpdatePipes[c.Name]
 		for _, dep := range c.Deps {
 			if depPipe, ok := updatePipes[dep]; ok {
 				uPipe.DependsOn(depPipe)
+			}
+			if depGoxPipe, ok := goxUpdatePipes[dep]; ok {
+				guPipe.DependsOn(depGoxPipe)
 			}
 		}
 	}
@@ -60,6 +79,10 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// Root update target: orchestrates all component updates respecting topological DAG
 	rootUpdate := hub.Pipes("update", allCompUpdate...).
 		WithDesc("Update all components respecting topological DAG")
+
+	// Root gox-update target: updates all components to target version in topological dependency order
+	hub.Pipes("gox-update", allCompGoxUpdate...).
+		WithDesc("Update all component internal gox dependencies in topological order")
 
 	// Second pass: register leaf and test pipes for each component
 	for _, c := range comps.All() {
