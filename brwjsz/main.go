@@ -1,4 +1,4 @@
-//go:generate go run ../commonz staticz generate --out internal/stzfiles/stzfiles.blob.go
+//go:generate go run -C ../commonz . staticz generate --out ../brwjsz/internal/stzfiles/stzfiles.blob.go --dir ../brwjsz/stzfiles
 package main
 
 import (
