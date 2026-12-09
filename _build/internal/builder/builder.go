@@ -3,16 +3,17 @@ package builder
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/pipellel"
 	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
 	"github.com/infinity6-ai/execllel/shs/shsgit"
+	"github.com/infinity6-ai/execllel/shs/shsos"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/tasks"
 	"github.com/infinity6-ai/gox/_build/internal/versioninc"
-	"github.com/infinity6-ai/gox/_build/internal/vprocs"
 )
 
 // Register builds the entire monorepo pipeline DAG and mounts it onto the provided Hub.
@@ -104,7 +105,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 		// comp <name> clean
 		cleanPipe := hub.PipeV("comp-"+comp+"-clean", func(ctx context.Context, r *execllel.Runner) {
-			r.Cmd("id:clean:"+comp, vprocs.CleanProc.Name, comp).MustWait()
+			shsos.Clean.Cmd(r, "id:clean:"+comp, "-C", filepath.Join(repoDir, comp), "target").MustWait()
 		}).WithGroup(grp).WithCmd("clean").WithDesc("Remove target directories for " + comp)
 		allCompClean = append(allCompClean, cleanPipe)
 
@@ -183,7 +184,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	// root clean
 	hub.PipeV("clean", func(ctx context.Context, r *execllel.Runner) {
-		r.Cmd("id:clean", vprocs.CleanProc.Name, "all").MustWait()
+		shsos.Clean.Cmd(r, "id:clean", "-C", repoDir, "target").MustWait()
 	}).WithDesc("Recursively remove all target directories across all components")
 
 	// root tidy, lint, fmt, codegen

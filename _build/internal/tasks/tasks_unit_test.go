@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	"github.com/infinity6-ai/execllel/execllel"
-	"github.com/infinity6-ai/execllel/procs"
+	"github.com/infinity6-ai/execllel/shs"
 	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) {
-	if procs.Init() {
+	if shs.Init() {
 		return
 	}
 	os.Exit(m.Run())

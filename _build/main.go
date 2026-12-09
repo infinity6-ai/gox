@@ -8,10 +8,9 @@ import (
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/pipellel"
 	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
-	"github.com/infinity6-ai/execllel/procs"
+	"github.com/infinity6-ai/execllel/shs"
 
 	"github.com/infinity6-ai/gox/_build/internal/builder"
-	"github.com/infinity6-ai/gox/_build/internal/vprocs"
 )
 
 func formatError(err error) string {
@@ -36,15 +35,12 @@ func formatError(err error) string {
 
 func main() {
 	// 1. Anti-recursion guard and virtual proc dispatcher (must be first statement)
-	if procs.Init() {
+	if shs.Init() {
 		return
 	}
 	defer execllel.CatchAndExit()
 
-	// 2. Register virtual procs
-	vprocs.Register()
-
-	// 3. Assemble task pipeline DAG
+	// 2. Assemble task pipeline DAG
 	hub := pipellel.NewHub()
 	builder.Register(hub)
 
