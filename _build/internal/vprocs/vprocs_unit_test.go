@@ -13,7 +13,7 @@ func TestUnitVprocsRegistration(t *testing.T) {
 		Register()
 	})
 	require.NotNil(t, CleanProc)
-	require.Equal(t, "clean.llel", CleanProc.Name())
+	require.Equal(t, "clean.llel", CleanProc.Name)
 }
 
 func TestUnitVprocsClean(t *testing.T) {

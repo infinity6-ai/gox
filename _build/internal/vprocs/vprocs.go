@@ -10,13 +10,13 @@ import (
 
 var (
 	// CleanProc is the virtual proc for recursively cleaning all "target" directories.
-	CleanProc = procs.NewV("clean.llel", func() {
+	CleanProc = procs.New("clean.llel", must.Catch(func() {
 		var args []string
 		if len(os.Args) > 1 {
 			args = os.Args[1:]
 		}
 		Clean(".", args...)
-	})
+	}))
 )
 
 // Register ensures virtual procs are initialized and registered.

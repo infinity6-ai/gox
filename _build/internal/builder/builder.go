@@ -103,7 +103,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 		// comp <name> clean
 		cleanPipe := hub.PipeV("comp-"+comp+"-clean", func(ctx context.Context, r *execllel.Runner) {
-			r.Cmd("id:clean:"+comp, vprocs.CleanProc.Name(), comp).MustWait()
+			r.Cmd("id:clean:"+comp, vprocs.CleanProc.Name, comp).MustWait()
 		}).WithGroup(grp).WithCmd("clean").WithDesc("Remove target directories for " + comp)
 		allCompClean = append(allCompClean, cleanPipe)
 
@@ -182,7 +182,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 
 	// root clean
 	hub.PipeV("clean", func(ctx context.Context, r *execllel.Runner) {
-		r.Cmd("id:clean", vprocs.CleanProc.Name(), "all").MustWait()
+		r.Cmd("id:clean", vprocs.CleanProc.Name, "all").MustWait()
 	}).WithDesc("Recursively remove all target directories across all components")
 
 	// root tidy, lint, fmt, codegen
