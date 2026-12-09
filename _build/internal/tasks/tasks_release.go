@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/shs/shsgit"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/versioninc"
 )
@@ -212,29 +213,11 @@ func ReleaseExists(r *execllel.Runner, repoDir string, version string, notFlag b
 		version = versioninc.MustCurrentVersion(repoDir)
 	}
 
-	fmt.Printf("looking for release: %s\n", version)
-
-	// Best-effort tag fetch from origin
-	r.Cmd("id:fetch-tags", "git", "fetch", "--tags", "origin").WithIgnoreError().MustWait()
-
-	// Check local tag via git rev-parse with WithIgnoreError
-	tagJob := r.Cmd("id:check-tag", "git", "rev-parse", "-q", "--verify", "refs/tags/"+version).WithIgnoreError()
-	_ = tagJob.Wait()
-
-	exists := tagJob.Err() == nil
-	if !exists {
-		commitJob := r.Cmd("id:check-commit", "git", "rev-parse", "-q", "--verify", "refs/tags/"+version+"^{commit}").WithIgnoreError()
-		_ = commitJob.Wait()
-		exists = commitJob.Err() == nil
-	}
-
+	var args []string
 	if notFlag {
-		if exists {
-			panic(fmt.Errorf("release tag already exists: %s", version))
-		}
-	} else {
-		if !exists {
-			panic(fmt.Errorf("release tag does not exist: %s", version))
-		}
+		args = append(args, "--not")
 	}
+	args = append(args, version)
+
+	r.Push(shsgit.TagExists.Command(append([]string{"id:check-tag"}, args...)...).WithDir(repoDir)).MustWait()
 }

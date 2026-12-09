@@ -6,6 +6,8 @@ import (
 
 	"github.com/infinity6-ai/execllel/must"
 	"github.com/infinity6-ai/execllel/procs"
+	_ "github.com/infinity6-ai/execllel/shs/shsgit"
+	_ "github.com/infinity6-ai/execllel/shs/shsos"
 )
 
 var (

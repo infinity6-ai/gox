@@ -8,6 +8,7 @@ import (
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/pipellel"
 	"github.com/infinity6-ai/execllel/pipellel/pipellelcmd"
+	"github.com/infinity6-ai/execllel/shs/shsgit"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/tasks"
 	"github.com/infinity6-ai/gox/_build/internal/versioninc"
@@ -319,12 +320,21 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 		WithCmd("is-clean").
 		WithDesc("Check if git working tree (or specified path) has uncommitted changes")
 
-	// Release pre-flight gate: verify working tree is clean and tag does NOT already exist
-	releaseCheck := hub.PipeV("release-check", func(ctx context.Context, r *execllel.Runner) {
-		tasks.CodeIsClean(r, repoDir)
+	// Release pre-flight gate: verify working tree is clean, synced with upstream, and tag does NOT already exist
+	runReleaseCheck := func(ctx context.Context, r *execllel.Runner) {
+		shsgit.PorcelainCheck.Cmd(r, "id:check-clean", "-C", repoDir).MustWait()
+		shsgit.UpstreamCheck.Cmd(r, "id:check-upstream", "-C", repoDir).MustWait()
 		ver := versioninc.MustCurrentVersion(repoDir)
 		tasks.ReleaseExists(r, repoDir, ver, true)
-	}).WithDesc("Pre-flight release gate: verify clean tree and tag does not exist")
+	}
+
+	releaseCheck := hub.PipeV("release-check", runReleaseCheck).
+		WithDesc("Pre-flight release gate: verify clean tree, synced upstream, and tag does not exist")
+
+	hub.PipeV("release-check-cmd", runReleaseCheck).
+		WithGroup(releaseGroup).
+		WithCmd("check").
+		WithDesc("Pre-flight release gate: verify clean tree, synced upstream, and tag does not exist")
 
 	if verLr, ok := localReleasePipes["versionz"]; ok {
 		verLr.DependsOn(releaseCheck)

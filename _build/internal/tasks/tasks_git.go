@@ -9,6 +9,7 @@ import (
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/must"
+	"github.com/infinity6-ai/execllel/shs/shsgit"
 )
 
 // LocalGitEnv returns environment variables redirecting Go module fetches to the local git repo.
@@ -32,6 +33,11 @@ func LocalGitEnv(repoDir string) []string {
 func CodeIsClean(r *execllel.Runner, repoDir string, paths ...string) {
 	if repoDir == "" {
 		repoDir = "."
+	}
+
+	if len(paths) == 0 {
+		r.Push(shsgit.PorcelainCheck.Command("id:check-clean", "-C", repoDir)).MustWait()
+		return
 	}
 
 	args := append([]string{"status", "-s"}, paths...)

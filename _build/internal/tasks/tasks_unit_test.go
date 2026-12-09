@@ -3,13 +3,22 @@ package tasks
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/procs"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	if procs.Init() {
+		return
+	}
+	os.Exit(m.Run())
+}
 
 // repoRoot resolves the repository root relative to this test file.
 func repoRoot(t *testing.T) string {
@@ -115,5 +124,106 @@ func TestUnitTasksFailurePanics(t *testing.T) {
 	// Running test on a nonexistent directory must fail and panic via MustWait
 	require.Panics(t, func() {
 		CheckUnit(r, "nonexistent-dir-xyz")
+	})
+}
+
+func TestUnitTasksGitOperations(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+
+	// Initialize a temporary git repository
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = tmpDir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	runGit("init")
+	runGit("config", "user.name", "Test User")
+	runGit("config", "user.email", "test@example.com")
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "README.md"), []byte("# Test\n"), 0644))
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial commit")
+	runGit("tag", "v1.0.0")
+
+	type testScenario struct {
+		name        string
+		fn          func(r *execllel.Runner)
+		expectPanic bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		r := execllel.New(ctx, execllel.Options{
+			SuppressLifecycleLog: true,
+		})
+		defer func() {
+			_ = r.Close()
+		}()
+
+		if s.expectPanic {
+			require.Panics(t, func() {
+				s.fn(r)
+			})
+		} else {
+			require.NotPanics(t, func() {
+				s.fn(r)
+			})
+		}
+	}
+
+	t.Run("CodeIsClean succeeds on clean repo", func(t *testing.T) {
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				CodeIsClean(r, tmpDir)
+			},
+			expectPanic: false,
+		})
+	})
+
+	t.Run("ReleaseExists succeeds for existing tag", func(t *testing.T) {
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				ReleaseExists(r, tmpDir, "v1.0.0", false)
+			},
+			expectPanic: false,
+		})
+	})
+
+	t.Run("ReleaseExists succeeds with notFlag for non-existent tag", func(t *testing.T) {
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				ReleaseExists(r, tmpDir, "v2.0.0", true)
+			},
+			expectPanic: false,
+		})
+	})
+
+	t.Run("ReleaseExists panics with notFlag for existing tag", func(t *testing.T) {
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				ReleaseExists(r, tmpDir, "v1.0.0", true)
+			},
+			expectPanic: true,
+		})
+	})
+
+	t.Run("ReleaseExists panics for non-existent tag", func(t *testing.T) {
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				ReleaseExists(r, tmpDir, "v2.0.0", false)
+			},
+			expectPanic: true,
+		})
+	})
+
+	t.Run("CodeIsClean panics on dirty repo", func(t *testing.T) {
+		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "dirty.txt"), []byte("dirty"), 0644))
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				CodeIsClean(r, tmpDir)
+			},
+			expectPanic: true,
+		})
 	})
 }
