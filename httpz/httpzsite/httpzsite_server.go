@@ -23,8 +23,17 @@ type Site struct {
 	Pack          any
 	BasicUsers    map[string]string
 	TrokerOptions []trokerz.Options
+	Filters       []httpzserver.Filter
 
 	server *httpzserver.Server
+}
+
+func (s *Site) AddFilter(filter httpzserver.Filter) {
+	s.Filters = append(s.Filters, filter)
+}
+
+func (s *Site) Server() *httpzserver.Server {
+	return s.server
 }
 
 func (s *Site) Listen() {
@@ -76,6 +85,9 @@ func (s *Site) AddHandlers() {
 				errorz.Check(err)
 			}
 		})
+	}
+	for _, filter := range s.Filters {
+		s.server.AddFilter(filter)
 	}
 	s.server.AddHandler("GET", "/*", httpzserverstatic.StaticHandler(s.Pack))
 }

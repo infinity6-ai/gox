@@ -1,12 +1,15 @@
 package httpzsite_test
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/infinity6-ai/gox/httpz/httpzrequest"
+	"github.com/infinity6-ai/gox/httpz/httpzserver"
 	"github.com/infinity6-ai/gox/httpz/httpzsite"
 	"github.com/stretchr/testify/require"
 )
@@ -265,4 +268,30 @@ func TestUnitSiteLifecycle(t *testing.T) {
 
 		require.NoError(t, site.Close())
 	})
+}
+
+func TestUnitSiteFilters(t *testing.T) {
+	ctx := t.Context()
+
+	filterCalled := false
+	customFilter := func(ctx context.Context, resp httpzserver.Resp, req *httpzrequest.Req, next httpzserver.Handler) {
+		filterCalled = true
+		next(ctx, resp, req)
+	}
+
+	site := &httpzsite.Site{
+		Context:      ctx,
+		LocalAddress: "localhost:0",
+		Pack:         testPackName,
+		Filters:      []httpzserver.Filter{customFilter},
+	}
+	site.Listen()
+	site.AddHandlers()
+	site.Start()
+	defer site.Close()
+
+	resp, err := http.Get(site.Base().String())
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.True(t, filterCalled)
 }
