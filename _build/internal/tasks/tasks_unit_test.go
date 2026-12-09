@@ -3,12 +3,12 @@ package tasks
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/execz"
 	"github.com/infinity6-ai/execllel/shs"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/stretchr/testify/require"
@@ -134,10 +134,8 @@ func TestUnitTasksGitOperations(t *testing.T) {
 
 	// Initialize a temporary git repository
 	runGit := func(args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = tmpDir
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, string(out))
+		res := execz.Cmd("git", args...).Dir(tmpDir).Capture().Run()
+		require.True(t, res.IsSuccess(), res.StderrString())
 	}
 	runGit("init")
 	runGit("config", "user.name", "Test User")
@@ -229,10 +227,8 @@ func TestUnitTasksGitOperations(t *testing.T) {
 
 	t.Run("ReleasePush pushes HEAD and tags to origin", func(t *testing.T) {
 		remoteDir := t.TempDir()
-		bareCmd := exec.Command("git", "init", "--bare")
-		bareCmd.Dir = remoteDir
-		out, err := bareCmd.CombinedOutput()
-		require.NoError(t, err, string(out))
+		res := execz.Cmd("git", "init", "--bare").Dir(remoteDir).Capture().Run()
+		require.True(t, res.IsSuccess(), res.StderrString())
 
 		runGit("remote", "add", "origin", remoteDir)
 		for _, comp := range comps.Names() {
@@ -247,13 +243,8 @@ func TestUnitTasksGitOperations(t *testing.T) {
 		})
 
 		// Verify remote received HEAD commit and tags
-		verifyCmd := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/v1.0.0")
-		verifyCmd.Dir = remoteDir
-		require.NoError(t, verifyCmd.Run())
-
-		verifyCompCmd := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/versionz/v1.0.0")
-		verifyCompCmd.Dir = remoteDir
-		require.NoError(t, verifyCompCmd.Run())
+		require.True(t, execz.Cmd("git", "rev-parse", "-q", "--verify", "refs/tags/v1.0.0").Dir(remoteDir).Run().IsSuccess())
+		require.True(t, execz.Cmd("git", "rev-parse", "-q", "--verify", "refs/tags/versionz/v1.0.0").Dir(remoteDir).Run().IsSuccess())
 	})
 
 	t.Run("CodeIsClean panics on dirty repo", func(t *testing.T) {

@@ -3,11 +3,11 @@ package tasks
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/execz"
 	"github.com/infinity6-ai/execllel/shs/shsgit"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/infinity6-ai/gox/_build/internal/versioninc"
@@ -53,10 +53,11 @@ func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVer
 	}
 
 	// 4. Commit locally if modified
-	gitStatusCmd := exec.Command("git", "status", "-s", filepath.Join(comp, "go.mod"), filepath.Join(comp, "go.sum"))
-	gitStatusCmd.Dir = repoDir
-	out, err := gitStatusCmd.Output()
-	if err == nil && len(strings.TrimSpace(string(out))) > 0 {
+	statusRes := execz.Cmd("git", "status", "-s", filepath.Join(comp, "go.mod"), filepath.Join(comp, "go.sum")).
+		Dir(repoDir).
+		CaptureStdoutOnly().
+		Run()
+	if statusRes.IsSuccess() && len(statusRes.StdoutString()) > 0 {
 		r.Push(r.Command("id:commit:"+comp, "git", "add", filepath.Join(comp, "go.mod"), filepath.Join(comp, "go.sum")).WithDir(repoDir)).MustWait()
 		r.Push(r.Command("id:commit:"+comp, "git", "commit", "-m", "release: "+tag).WithDir(repoDir)).MustWait()
 	}
@@ -97,10 +98,11 @@ func LocalReleaseRoot(r *execllel.Runner, repoDir string, targetVersion string) 
 	r.Push(r.Command("id:root-tidy", "go", "mod", "tidy").WithDir(repoDir).WithEnv(env...)).MustWait()
 
 	// 3. Commit locally if modified
-	gitStatusCmd := exec.Command("git", "status", "-s", "go.mod", "go.sum")
-	gitStatusCmd.Dir = repoDir
-	out, err := gitStatusCmd.Output()
-	if err == nil && len(strings.TrimSpace(string(out))) > 0 {
+	statusRes := execz.Cmd("git", "status", "-s", "go.mod", "go.sum").
+		Dir(repoDir).
+		CaptureStdoutOnly().
+		Run()
+	if statusRes.IsSuccess() && len(statusRes.StdoutString()) > 0 {
 		r.Push(r.Command("id:root-commit", "git", "add", "go.mod", "go.sum").WithDir(repoDir)).MustWait()
 		r.Push(r.Command("id:root-commit", "git", "commit", "-m", "release: "+targetVersion).WithDir(repoDir)).MustWait()
 	}
@@ -142,9 +144,7 @@ func ReleaseDrop(r *execllel.Runner, repoDir string, versions ...string) {
 	// 2. Local: delete all existing local tags in ONE command
 	var localTagsToDelete []string
 	for _, t := range allTargetTags {
-		checkCmd := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/"+t)
-		checkCmd.Dir = repoDir
-		if err := checkCmd.Run(); err == nil {
+		if execz.Cmd("git", "rev-parse", "-q", "--verify", "refs/tags/"+t).Dir(repoDir).Run().IsSuccess() {
 			localTagsToDelete = append(localTagsToDelete, t)
 		}
 	}
@@ -154,12 +154,10 @@ func ReleaseDrop(r *execllel.Runner, repoDir string, versions ...string) {
 	}
 
 	// 3. Remote: discover existing tags on origin, and delete all matching tags in ONE command
-	lsCmd := exec.Command("git", "ls-remote", "--tags", "origin")
-	lsCmd.Dir = repoDir
-	out, err := lsCmd.Output()
-	if err == nil {
+	lsRes := execz.Cmd("git", "ls-remote", "--tags", "origin").Dir(repoDir).CaptureStdoutOnly().Run()
+	if lsRes.IsSuccess() {
 		remoteExisting := make(map[string]bool)
-		lines := strings.Split(string(out), "\n")
+		lines := strings.Split(lsRes.StdoutString(), "\n")
 		for _, line := range lines {
 			parts := strings.Fields(line)
 			if len(parts) >= 2 {
