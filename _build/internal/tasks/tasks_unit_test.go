@@ -10,6 +10,7 @@ import (
 
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/shs"
+	"github.com/infinity6-ai/gox/_build/internal/comps"
 	"github.com/stretchr/testify/require"
 )
 
@@ -215,6 +216,44 @@ func TestUnitTasksGitOperations(t *testing.T) {
 			},
 			expectPanic: true,
 		})
+	})
+
+	t.Run("ReleasePush panics on empty version", func(t *testing.T) {
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				ReleasePush(r, tmpDir, "")
+			},
+			expectPanic: true,
+		})
+	})
+
+	t.Run("ReleasePush pushes HEAD and tags to origin", func(t *testing.T) {
+		remoteDir := t.TempDir()
+		bareCmd := exec.Command("git", "init", "--bare")
+		bareCmd.Dir = remoteDir
+		out, err := bareCmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+
+		runGit("remote", "add", "origin", remoteDir)
+		for _, comp := range comps.Names() {
+			runGit("tag", comp+"/v1.0.0")
+		}
+
+		check(t, testScenario{
+			fn: func(r *execllel.Runner) {
+				ReleasePush(r, tmpDir, "v1.0.0")
+			},
+			expectPanic: false,
+		})
+
+		// Verify remote received HEAD commit and tags
+		verifyCmd := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/v1.0.0")
+		verifyCmd.Dir = remoteDir
+		require.NoError(t, verifyCmd.Run())
+
+		verifyCompCmd := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/versionz/v1.0.0")
+		verifyCompCmd.Dir = remoteDir
+		require.NoError(t, verifyCompCmd.Run())
 	})
 
 	t.Run("CodeIsClean panics on dirty repo", func(t *testing.T) {

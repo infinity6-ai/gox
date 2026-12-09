@@ -295,7 +295,7 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	}).WithArgs(&releasePushArgs).
 		WithGroup(releaseGroup).
 		WithCmd("push").
-		WithDesc("Push all 13 release tags for current version to origin in a single command (no force)")
+		WithDesc("Push branch HEAD and all 13 release tags for current version to origin (no force)")
 
 	var releaseDoArgs []string
 	hub.PipeV("release-do", func(ctx context.Context, r *execllel.Runner) {

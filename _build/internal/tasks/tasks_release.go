@@ -184,22 +184,28 @@ func ReleaseDrop(r *execllel.Runner, repoDir string, versions ...string) {
 	}
 }
 
-// ReleasePush pushes all 13 release tags (all components and root) for targetVersion in one command (no force).
+// ReleasePush pushes branch HEAD and all 13 release tags (all components and root) for targetVersion to origin (no force).
 func ReleasePush(r *execllel.Runner, repoDir string, targetVersion string) {
+	if repoDir == "" {
+		repoDir = "."
+	}
 	if targetVersion == "" {
 		panic(fmt.Errorf("release version cannot be empty"))
 	}
 
-	// Construct list of all 13 tags using comps.Names() as single source of truth
+	// 1. Push branch HEAD to origin
+	r.Push(r.Command("id:push-head", "git", "push", "origin", "HEAD").WithDir(repoDir)).MustWait()
+
+	// 2. Construct list of all 13 tags using comps.Names() as single source of truth
 	tags := make([]string, 0, len(comps.Names())+1)
 	for _, comp := range comps.Names() {
 		tags = append(tags, comp+"/"+targetVersion)
 	}
 	tags = append(tags, targetVersion)
 
-	// Push all tags in one single command (no force)
+	// 3. Push all tags in one single command (no force)
 	args := append([]string{"git", "push", "origin"}, tags...)
-	r.Cmd("id:release-push", args...).MustWait()
+	r.Push(r.Command("id:release-push", args...).WithDir(repoDir)).MustWait()
 }
 
 // ReleaseExists checks if a release tag exists locally or on remote origin.
