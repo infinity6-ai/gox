@@ -71,13 +71,30 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 	// Wire inter-component update dependencies based on topological DAG
 	for _, c := range comps.All() {
 		uPipe := updatePipes[c.Name]
-		lrPipe := localReleasePipes[c.Name]
 		for _, dep := range c.Deps {
 			if depPipe, ok := updatePipes[dep]; ok {
 				uPipe.DependsOn(depPipe)
 			}
+		}
+	}
+
+	// Wire component local-release dependencies sequentially in topological order.
+	// Release operations modify git state (commit, tag, download), so components must execute
+	// strictly sequentially to prevent concurrent git index.lock collisions and ensure a clean history.
+	allComps := comps.All()
+	for i, c := range allComps {
+		lrPipe := localReleasePipes[c.Name]
+		// Retain direct DAG dependencies for explicit dependency tracking
+		for _, dep := range c.Deps {
 			if depLrPipe, ok := localReleasePipes[dep]; ok {
 				lrPipe.DependsOn(depLrPipe)
+			}
+		}
+		// Also enforce strict sequential ordering across the topological list
+		if i > 0 {
+			prevComp := allComps[i-1]
+			if prevLrPipe, ok := localReleasePipes[prevComp.Name]; ok {
+				lrPipe.DependsOn(prevLrPipe)
 			}
 		}
 	}
