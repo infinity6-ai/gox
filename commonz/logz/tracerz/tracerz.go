@@ -38,7 +38,7 @@ func StartDump(ctx context.Context) io.Closer {
 	dfz := deferz.New(ctx)
 	defer dfz.Close()
 
-	f, err := os.OpenFile(traceFile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.ModePerm)
+	f, err := os.OpenFile(traceFile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0666)
 	errorz.Check(err)
 	dfz.AddCloserS(f)
 

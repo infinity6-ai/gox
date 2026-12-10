@@ -44,7 +44,7 @@ func ExtractTo(ctx context.Context, dest *pathz.Path, name ...any) error {
 				return fmt.Errorf("failed to open staticz entry %s: %w", entry.Name(), err)
 			}
 			defer r.Close()
-			w, err := os.OpenFile(destPath.String(), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, os.ModePerm)
+			w, err := os.OpenFile(destPath.String(), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
 			if err != nil {
 				return fmt.Errorf("failed to create or open destination file %s for staticz entry %s: %w", destPath, entry.Name(), err)
 			}
