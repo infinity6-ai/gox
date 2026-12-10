@@ -4,8 +4,8 @@ go 1.26.1
 
 require (
 	github.com/infinity6-ai/execllel v0.0.18
-	github.com/infinity6-ai/gox/commonz v0.0.100
-	github.com/infinity6-ai/gox/versionz v0.0.100
+	github.com/infinity6-ai/gox/commonz v0.0.101
+	github.com/infinity6-ai/gox/versionz v0.0.101
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/mod v0.41.0
