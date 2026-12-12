@@ -12,18 +12,10 @@ func UrlValues(s *schemaz.Schema, path ...any) ([]string, any) {
 		return nil, nil
 	}
 	if target.UrlValues != nil {
-		p := target.UrlValues()
-		if p == nil || p.Format == nil {
-			return nil, nil
-		}
-		return p.Format()
+		return target.UrlValues().Format()
 	}
 	if target.UrlValue != nil {
-		p := target.UrlValue()
-		if p == nil || p.Format == nil {
-			return nil, nil
-		}
-		str, val := p.Format()
+		str, val := target.UrlValue().Format()
 		return []string{str}, val
 	}
 	panic(fmt.Errorf("[]string is required at %s: schema is %s", FormatPath(path...), target.Type()))
