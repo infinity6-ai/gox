@@ -32,6 +32,28 @@ type Schema struct {
 	UrlValues func() *Parser[[]string]
 }
 
+func (s *Schema) Type() string {
+	if s == nil {
+		return "nil"
+	}
+	if s.Object != nil {
+		return "Object"
+	}
+	if s.Array != nil {
+		return "Array"
+	}
+	if s.Field != nil {
+		return "Field"
+	}
+	if s.UrlValue != nil {
+		return "UrlValue"
+	}
+	if s.UrlValues != nil {
+		return "UrlValues"
+	}
+	return "Unknown"
+}
+
 // =====================================
 // MARSHAL (Writing to JSON)
 // =====================================
