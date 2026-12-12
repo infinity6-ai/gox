@@ -7,7 +7,7 @@ import (
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
 )
 
-func Nav(s *schemaz.Schema, path ...any) *schemaz.Schema {
+func nav(s *schemaz.Schema, read bool, path ...any) *schemaz.Schema {
 	ret := s
 	currentPath := navPath{sb: strings.Builder{}}
 
@@ -28,7 +28,7 @@ func Nav(s *schemaz.Schema, path ...any) *schemaz.Schema {
 			if ret.Object == nil {
 				panic(fmt.Errorf("object is required to access %s%s: schema is %s", currentPath.String(), remStr(idx), ret.Type()))
 			}
-			obj := ret.Object(true)
+			obj := ret.Object(read)
 			if obj == nil {
 				return nil
 			}
@@ -43,10 +43,10 @@ func Nav(s *schemaz.Schema, path ...any) *schemaz.Schema {
 			if array == nil || array.Get == nil {
 				return nil
 			}
-			if v < 0 || (array.Len != nil && v >= array.Len()) {
+			if v < 0 || (read && array.Len != nil && v >= array.Len()) {
 				return nil
 			}
-			ret = array.Get(v, true)
+			ret = array.Get(v, read)
 
 		default:
 			currentPath.AppendAny(v)
@@ -54,4 +54,12 @@ func Nav(s *schemaz.Schema, path ...any) *schemaz.Schema {
 		}
 	}
 	return ret
+}
+
+func Nav(s *schemaz.Schema, path ...any) *schemaz.Schema {
+	return nav(s, true, path...)
+}
+
+func Fill(s *schemaz.Schema, path ...any) *schemaz.Schema {
+	return nav(s, false, path...)
 }

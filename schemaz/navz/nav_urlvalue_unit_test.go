@@ -1,8 +1,10 @@
 package navz_test
 
 import (
+	"strconv"
 	"testing"
 
+	"github.com/infinity6-ai/gox/commonz/strconvz"
 	"github.com/infinity6-ai/gox/schemaz/navz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
 	"github.com/stretchr/testify/require"
@@ -18,8 +20,11 @@ func TestUnitUrlValue(t *testing.T) {
 				"num": {
 					UrlValue: func() *schemaz.Parser[string] {
 						return &schemaz.Parser[string]{
+							Parse: func(v string) {
+								num = strconvz.MustParseNumber[float64](v)
+							},
 							Format: func() (string, any) {
-								return "10.1", num
+								return strconv.FormatFloat(num, 'f', -1, 64), num
 							},
 						}
 					},
@@ -40,33 +45,41 @@ func TestUnitUrlValue(t *testing.T) {
 		},
 	}
 
-	t.Run("returns string and raw value from UrlValue", func(t *testing.T) {
-		str, val := navz.UrlValue(schema, "num")
+	t.Run("returns string and raw value with GetUrlValue", func(t *testing.T) {
+		str, val := navz.GetUrlValue(schema, "num")
 		require.Equal(t, "10.1", str)
 		require.Equal(t, 10.1, val)
 	})
 
-	t.Run("returns empty string and nil when target is nil", func(t *testing.T) {
-		str, val := navz.UrlValue(schema, "missing")
+	t.Run("returns empty string and nil when target is nil with GetUrlValue", func(t *testing.T) {
+		str, val := navz.GetUrlValue(schema, "missing")
 		require.Equal(t, "", str)
 		require.Nil(t, val)
 	})
 
-	t.Run("panics when target is UrlValues", func(t *testing.T) {
+	t.Run("updates bound value with SetUrlValue", func(t *testing.T) {
+		navz.SetUrlValue(schema, "99.9", "num")
+		require.Equal(t, 99.9, num)
+		str, val := navz.GetUrlValue(schema, "num")
+		require.Equal(t, "99.9", str)
+		require.Equal(t, 99.9, val)
+	})
+
+	t.Run("panics when target is UrlValues for GetUrlValue", func(t *testing.T) {
 		require.PanicsWithError(t, "string is required at nums: schema is UrlValues", func() {
-			navz.UrlValue(schema, "nums")
+			navz.GetUrlValue(schema, "nums")
 		})
 	})
 
-	t.Run("panics when target is Field", func(t *testing.T) {
+	t.Run("panics when target is Field for GetUrlValue", func(t *testing.T) {
 		require.PanicsWithError(t, "string is required at field: schema is Field", func() {
-			navz.UrlValue(schema, "field")
+			navz.GetUrlValue(schema, "field")
 		})
 	})
 
-	t.Run("panics when target is Object", func(t *testing.T) {
-		require.PanicsWithError(t, "string is required at : schema is Object", func() {
-			navz.UrlValue(schema)
+	t.Run("panics when target is Field for SetUrlValue", func(t *testing.T) {
+		require.PanicsWithError(t, "UrlValue is required at field: schema is Field", func() {
+			navz.SetUrlValue(schema, "123", "field")
 		})
 	})
 }

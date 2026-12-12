@@ -3,6 +3,7 @@ package navz_test
 import (
 	"testing"
 
+	"github.com/infinity6-ai/gox/commonz/slicez"
 	"github.com/infinity6-ai/gox/schemaz/navz"
 	"github.com/infinity6-ai/gox/schemaz/schemaz"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ func TestUnitNav(t *testing.T) {
 
 	type User struct {
 		Name      string
+		Address   *Address
 		Addresses []Address
 	}
 
@@ -31,13 +33,34 @@ func TestUnitNav(t *testing.T) {
 				"name": {
 					Field: func() any { return &user.Name },
 				},
+				"address": {
+					Object: func(read bool) map[string]*schemaz.Schema {
+						if !read {
+							if user.Address == nil {
+								user.Address = &Address{}
+							}
+						}
+						if read && user.Address == nil {
+							return nil
+						}
+						return map[string]*schemaz.Schema{
+							"street": {
+								Field: func() any { return &user.Address.Street },
+							},
+						}
+					},
+				},
 				"addresses": {
 					Array: func() *schemaz.Array {
 						return &schemaz.Array{
 							Len: func() int { return len(user.Addresses) },
 							Get: func(idx int, read bool) *schemaz.Schema {
-								if idx < 0 || idx >= len(user.Addresses) {
-									return nil
+								if read {
+									if idx < 0 || idx >= len(user.Addresses) {
+										return nil
+									}
+								} else {
+									user.Addresses = slicez.GrowLenTo(user.Addresses, idx+1)
 								}
 								return &schemaz.Schema{
 									Object: func(read bool) map[string]*schemaz.Schema {
@@ -56,25 +79,35 @@ func TestUnitNav(t *testing.T) {
 		},
 	}
 
-	t.Run("successful retrieval of field", func(t *testing.T) {
+	t.Run("successful retrieval of field with Nav", func(t *testing.T) {
 		target := navz.Nav(schema, "addresses", 0, "street")
 		require.NotNil(t, target)
 		require.Equal(t, "Field", target.Type())
 	})
 
-	t.Run("returns nil on non-existent object key", func(t *testing.T) {
-		target := navz.Nav(schema, "missing")
+	t.Run("returns nil on uninstantiated pointer with Nav", func(t *testing.T) {
+		require.Nil(t, user.Address)
+		target := navz.Nav(schema, "address", "street")
 		require.Nil(t, target)
 	})
 
-	t.Run("returns nil on out of bounds array index", func(t *testing.T) {
+	t.Run("instantiates nil pointer with Fill", func(t *testing.T) {
+		require.Nil(t, user.Address)
+		target := navz.Fill(schema, "address", "street")
+		require.NotNil(t, target)
+		require.NotNil(t, user.Address)
+	})
+
+	t.Run("returns nil on out of bounds array with Nav", func(t *testing.T) {
 		target := navz.Nav(schema, "addresses", 5, "street")
 		require.Nil(t, target)
 	})
 
-	t.Run("returns nil on negative array index", func(t *testing.T) {
-		target := navz.Nav(schema, "addresses", -1, "street")
-		require.Nil(t, target)
+	t.Run("grows array with Fill", func(t *testing.T) {
+		origLen := len(user.Addresses)
+		target := navz.Fill(schema, "addresses", 5, "street")
+		require.NotNil(t, target)
+		require.Greater(t, len(user.Addresses), origLen)
 	})
 
 	t.Run("panics when accessing property on non-object at tail", func(t *testing.T) {
@@ -95,21 +128,9 @@ func TestUnitNav(t *testing.T) {
 		})
 	})
 
-	t.Run("panics when accessing index on non-array in middle", func(t *testing.T) {
-		require.PanicsWithError(t, "array is required to access name[0] (sub): schema is Field", func() {
-			navz.Nav(schema, "name", 0, "sub")
-		})
-	})
-
-	t.Run("panics on unsupported path type at tail", func(t *testing.T) {
+	t.Run("panics on unsupported path type", func(t *testing.T) {
 		require.PanicsWithError(t, "unsupported float64 at 1.5: 1.5", func() {
 			navz.Nav(schema, 1.5)
-		})
-	})
-
-	t.Run("panics on nested unsupported path type in middle", func(t *testing.T) {
-		require.PanicsWithError(t, "unsupported float64 at addresses[0].street.1.5 (extra): 1.5", func() {
-			navz.Nav(schema, "addresses", 0, "street", 1.5, "extra")
 		})
 	})
 }

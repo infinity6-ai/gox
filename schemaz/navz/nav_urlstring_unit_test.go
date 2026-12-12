@@ -40,25 +40,25 @@ func TestUnitUrlString(t *testing.T) {
 		},
 	}
 
-	t.Run("returns string from UrlValue", func(t *testing.T) {
-		str := navz.UrlString(schema, "num")
+	t.Run("returns string from UrlValue with GetUrlString", func(t *testing.T) {
+		str := navz.GetUrlString(schema, "num")
 		require.Equal(t, "10.1", str)
 	})
 
-	t.Run("returns empty string when target is nil", func(t *testing.T) {
-		str := navz.UrlString(schema, "missing")
+	t.Run("returns empty string when target is nil with GetUrlString", func(t *testing.T) {
+		str := navz.GetUrlString(schema, "missing")
 		require.Equal(t, "", str)
 	})
 
-	t.Run("panics when target is UrlValues", func(t *testing.T) {
+	t.Run("panics when target is UrlValues for GetUrlString", func(t *testing.T) {
 		require.PanicsWithError(t, "string is required at nums: schema is UrlValues", func() {
-			navz.UrlString(schema, "nums")
+			navz.GetUrlString(schema, "nums")
 		})
 	})
 
-	t.Run("panics when target is Field", func(t *testing.T) {
+	t.Run("panics when target is Field for GetUrlString", func(t *testing.T) {
 		require.PanicsWithError(t, "string is required at field: schema is Field", func() {
-			navz.UrlString(schema, "field")
+			navz.GetUrlString(schema, "field")
 		})
 	})
 }
