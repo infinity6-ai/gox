@@ -22,4 +22,5 @@ func (s *Schema) Get(path ...any) *Schema {
 			panic(fmt.Errorf("unsupported %T: %s", p, p))
 		}
 	}
+	return ret
 }
