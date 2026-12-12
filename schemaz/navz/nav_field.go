@@ -34,16 +34,5 @@ func SetField(s *schemaz.Schema, val any, path ...any) {
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		panic(fmt.Errorf("cannot set non-pointer field at %s", FormatPath(path...)))
 	}
-	valRv := reflect.ValueOf(val)
-	if !valRv.IsValid() {
-		rv.Elem().Set(reflect.Zero(rv.Elem().Type()))
-		return
-	}
-	if valRv.Type().AssignableTo(rv.Elem().Type()) {
-		rv.Elem().Set(valRv)
-	} else if valRv.Type().ConvertibleTo(rv.Elem().Type()) {
-		rv.Elem().Set(valRv.Convert(rv.Elem().Type()))
-	} else {
-		panic(fmt.Errorf("cannot assign %T to field %T at %s", val, rv.Elem().Interface(), FormatPath(path...)))
-	}
+	rv.Elem().Set(reflect.ValueOf(val))
 }
