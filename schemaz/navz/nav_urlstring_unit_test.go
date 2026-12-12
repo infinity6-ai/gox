@@ -11,7 +11,6 @@ import (
 func TestUnitUrlString(t *testing.T) {
 	num := 10.1
 	nums := []float64{20.1, 20.2}
-	emptyNums := []float64{}
 
 	schema := &schemaz.Schema{
 		Object: func(read bool) map[string]*schemaz.Schema {
@@ -34,15 +33,6 @@ func TestUnitUrlString(t *testing.T) {
 						}
 					},
 				},
-				"empty_nums": {
-					UrlValues: func() *schemaz.Parser[[]string] {
-						return &schemaz.Parser[[]string]{
-							Format: func() ([]string, any) {
-								return []string{}, emptyNums
-							},
-						}
-					},
-				},
 				"field": {
 					Field: func() any { return &num },
 				},
@@ -55,19 +45,15 @@ func TestUnitUrlString(t *testing.T) {
 		require.Equal(t, "10.1", str)
 	})
 
-	t.Run("returns first string from UrlValues", func(t *testing.T) {
-		str := navz.UrlString(schema, "nums")
-		require.Equal(t, "20.1", str)
-	})
-
-	t.Run("returns empty string from empty UrlValues", func(t *testing.T) {
-		str := navz.UrlString(schema, "empty_nums")
-		require.Equal(t, "", str)
-	})
-
 	t.Run("returns empty string when target is nil", func(t *testing.T) {
 		str := navz.UrlString(schema, "missing")
 		require.Equal(t, "", str)
+	})
+
+	t.Run("panics when target is UrlValues", func(t *testing.T) {
+		require.PanicsWithError(t, "string is required at nums: schema is UrlValues", func() {
+			navz.UrlString(schema, "nums")
+		})
 	})
 
 	t.Run("panics when target is Field", func(t *testing.T) {

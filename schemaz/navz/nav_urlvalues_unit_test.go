@@ -46,16 +46,16 @@ func TestUnitUrlValues(t *testing.T) {
 		require.Equal(t, []float64{20.1, 20.2}, val)
 	})
 
-	t.Run("returns wrapped string slice and raw value from UrlValue", func(t *testing.T) {
-		strs, val := navz.UrlValues(schema, "num")
-		require.Equal(t, []string{"10.1"}, strs)
-		require.Equal(t, 10.1, val)
-	})
-
 	t.Run("returns nil, nil when target is nil", func(t *testing.T) {
 		strs, val := navz.UrlValues(schema, "missing")
 		require.Nil(t, strs)
 		require.Nil(t, val)
+	})
+
+	t.Run("panics when target is UrlValue", func(t *testing.T) {
+		require.PanicsWithError(t, "[]string is required at num: schema is UrlValue", func() {
+			navz.UrlValues(schema, "num")
+		})
 	})
 
 	t.Run("panics when target is Field", func(t *testing.T) {

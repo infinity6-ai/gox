@@ -52,13 +52,14 @@ func TestUnitUrlStrings(t *testing.T) {
 		require.Equal(t, []string{"v1", "v2"}, got)
 	})
 
-	t.Run("wraps single string from UrlValue into slice", func(t *testing.T) {
-		got := navz.UrlStrings(schema, "url_val")
-		require.Equal(t, []string{"hello"}, got)
-	})
-
 	t.Run("returns nil when target is nil", func(t *testing.T) {
 		require.Nil(t, navz.UrlStrings(schema, "missing"))
+	})
+
+	t.Run("panics when target is UrlValue", func(t *testing.T) {
+		require.PanicsWithError(t, "[]string is required at url_val: schema is UrlValue", func() {
+			navz.UrlStrings(schema, "url_val")
+		})
 	})
 
 	t.Run("panics when target is Field", func(t *testing.T) {
