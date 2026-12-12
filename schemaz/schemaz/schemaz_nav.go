@@ -75,7 +75,7 @@ func (s *Schema) Type() string {
 	return "Unknown"
 }
 
-func (s *Schema) Get(path ...any) *Schema {
+func (s *Schema) Nav(path ...any) *Schema {
 	ret := s
 	currentPath := navPath{sb: strings.Builder{}}
 
