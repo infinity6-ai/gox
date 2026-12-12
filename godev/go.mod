@@ -3,7 +3,7 @@ module github.com/infinity6-ai/gox/godev
 go 1.26.1
 
 require (
-	github.com/infinity6-ai/execllel v0.0.18
+	github.com/infinity6-ai/execllel v0.0.22
 	github.com/infinity6-ai/gox/commonz v0.0.101
 	github.com/infinity6-ai/gox/versionz v0.0.101
 	github.com/spf13/cobra v1.10.2

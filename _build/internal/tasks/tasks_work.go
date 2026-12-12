@@ -1,10 +1,8 @@
 package tasks
 
 import (
-	"os"
-	"path/filepath"
-
 	"github.com/infinity6-ai/execllel/execllel"
+	"github.com/infinity6-ai/execllel/shs/shsgo"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 )
 
@@ -13,17 +11,16 @@ func WorkInit(r *execllel.Runner, repoDir string, compNames ...string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
+	
+	var modules []string
 	if len(compNames) == 0 {
-		compNames = comps.Names()
+		modules = append([]string{"."}, comps.Names()...)
+	} else {
+		modules = append([]string{"."}, compNames...)
 	}
 
-	_ = os.Remove(filepath.Join(repoDir, "go.work"))
-	_ = os.Remove(filepath.Join(repoDir, "go.work.sum"))
+	args := []string{"--dir", repoDir, "--recreate"}
+	args = append(args, modules...)
 
-	args := []string{"go", "work", "init", "."}
-	for _, name := range compNames {
-		args = append(args, "./"+name)
-	}
-
-	r.Push(r.Command("id:work-init", args...).WithDir(repoDir).WithEnv("GOWORK=off")).MustWait()
+	r.Push(r.Command(shsgo.WorkInit.Name, args...)).MustWait()
 }
