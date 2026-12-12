@@ -134,3 +134,51 @@ func (s *Schema) NavAny(path ...any) any {
 	}
 	panic(fmt.Errorf("value is required at %s: schema is %s", FormatPath(path...), target.Type()))
 }
+
+func (s *Schema) NavStrings(path ...any) []string {
+	target := s.Nav(path...)
+	if target == nil {
+		return nil
+	}
+	if target.UrlValues != nil {
+		p := target.UrlValues()
+		if p != nil && p.Format != nil {
+			strs, _ := p.Format()
+			return strs
+		}
+		return nil
+	}
+	if target.UrlValue != nil {
+		p := target.UrlValue()
+		if p != nil && p.Format != nil {
+			str, _ := p.Format()
+			return []string{str}
+		}
+		return nil
+	}
+	if target.Field != nil {
+		v := target.Field()
+		if v == nil {
+			return nil
+		}
+		switch val := v.(type) {
+		case *[]string:
+			if val == nil {
+				return nil
+			}
+			return *val
+		case []string:
+			return val
+		case *string:
+			if val == nil {
+				return nil
+			}
+			return []string{*val}
+		case string:
+			return []string{val}
+		default:
+			panic(fmt.Errorf("[]string is required at %s: value is %T", FormatPath(path...), v))
+		}
+	}
+	panic(fmt.Errorf("[]string is required at %s: schema is %s", FormatPath(path...), target.Type()))
+}

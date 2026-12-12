@@ -237,3 +237,122 @@ func TestUnitSchemaNavAny(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitSchemaNavStrings(t *testing.T) {
+	name := "Alice"
+	var nilStr *string
+	tags := []string{"red", "blue"}
+	var nilTags *[]string
+	age := 30
+
+	schema := &schemaz.Schema{
+		Object: func(read bool) map[string]*schemaz.Schema {
+			return map[string]*schemaz.Schema{
+				"url_val": {
+					UrlValue: func() *schemaz.Parser[string] {
+						return &schemaz.Parser[string]{
+							Format: func() (string, any) {
+								return "hello", "hello"
+							},
+						}
+					},
+				},
+				"url_vals": {
+					UrlValues: func() *schemaz.Parser[[]string] {
+						return &schemaz.Parser[[]string]{
+							Format: func() ([]string, any) {
+								return []string{"v1", "v2"}, []string{"v1", "v2"}
+							},
+						}
+					},
+				},
+				"name_ptr": {
+					Field: func() any { return &name },
+				},
+				"name_val": {
+					Field: func() any { return name },
+				},
+				"nil_str": {
+					Field: func() any { return nilStr },
+				},
+				"tags_ptr": {
+					Field: func() any { return &tags },
+				},
+				"tags_val": {
+					Field: func() any { return tags },
+				},
+				"nil_tags": {
+					Field: func() any { return nilTags },
+				},
+				"age": {
+					Field: func() any { return &age },
+				},
+				"items": {
+					Array: func() *schemaz.Array {
+						return &schemaz.Array{
+							Len: func() int { return 0 },
+							Get: func(idx int, read bool) *schemaz.Schema { return nil },
+						}
+					},
+				},
+			}
+		},
+	}
+
+	t.Run("returns slice from UrlValues", func(t *testing.T) {
+		got := schema.NavStrings("url_vals")
+		require.Equal(t, []string{"v1", "v2"}, got)
+	})
+
+	t.Run("wraps single string from UrlValue into slice", func(t *testing.T) {
+		got := schema.NavStrings("url_val")
+		require.Equal(t, []string{"hello"}, got)
+	})
+
+	t.Run("returns slice from *[]string Field", func(t *testing.T) {
+		got := schema.NavStrings("tags_ptr")
+		require.Equal(t, []string{"red", "blue"}, got)
+	})
+
+	t.Run("returns slice from []string Field", func(t *testing.T) {
+		got := schema.NavStrings("tags_val")
+		require.Equal(t, []string{"red", "blue"}, got)
+	})
+
+	t.Run("wraps single *string Field into slice", func(t *testing.T) {
+		got := schema.NavStrings("name_ptr")
+		require.Equal(t, []string{"Alice"}, got)
+	})
+
+	t.Run("wraps single string Field into slice", func(t *testing.T) {
+		got := schema.NavStrings("name_val")
+		require.Equal(t, []string{"Alice"}, got)
+	})
+
+	t.Run("returns nil for nil *string and nil *[]string Fields", func(t *testing.T) {
+		require.Nil(t, schema.NavStrings("nil_str"))
+		require.Nil(t, schema.NavStrings("nil_tags"))
+	})
+
+	t.Run("returns nil when target is nil", func(t *testing.T) {
+		require.Nil(t, schema.NavStrings("missing"))
+	})
+
+	t.Run("panics when Field is not string or []string", func(t *testing.T) {
+		require.PanicsWithError(t, "[]string is required at age: value is *int", func() {
+			schema.NavStrings("age")
+		})
+	})
+
+	t.Run("panics when target is Object", func(t *testing.T) {
+		require.PanicsWithError(t, "[]string is required at : schema is Object", func() {
+			schema.NavStrings()
+		})
+	})
+
+	t.Run("panics when target is Array", func(t *testing.T) {
+		require.PanicsWithError(t, "[]string is required at items: schema is Array", func() {
+			schema.NavStrings("items")
+		})
+	})
+}
