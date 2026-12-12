@@ -123,3 +123,14 @@ func (s *Schema) Nav(path ...any) *Schema {
 	}
 	return ret
 }
+
+func (s *Schema) NavAny(path ...any) any {
+	target := s.Nav(path...)
+	if target == nil {
+		return nil
+	}
+	if target.Field != nil {
+		return target.Field()
+	}
+	panic(fmt.Errorf("value is required at %s: schema is %s", FormatPath(path...), target.Type()))
+}
