@@ -156,29 +156,5 @@ func (s *Schema) NavStrings(path ...any) []string {
 		}
 		return nil
 	}
-	if target.Field != nil {
-		v := target.Field()
-		if v == nil {
-			return nil
-		}
-		switch val := v.(type) {
-		case *[]string:
-			if val == nil {
-				return nil
-			}
-			return *val
-		case []string:
-			return val
-		case *string:
-			if val == nil {
-				return nil
-			}
-			return []string{*val}
-		case string:
-			return []string{val}
-		default:
-			panic(fmt.Errorf("[]string is required at %s: value is %T", FormatPath(path...), v))
-		}
-	}
 	panic(fmt.Errorf("[]string is required at %s: schema is %s", FormatPath(path...), target.Type()))
 }
