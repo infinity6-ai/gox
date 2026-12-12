@@ -24,6 +24,13 @@ func (n *navPath) AppendInt(v int) {
 	n.sb.WriteRune(']')
 }
 
+func (n *navPath) AppendAny(v any) {
+	if n.sb.Len() > 0 {
+		n.sb.WriteRune('.')
+	}
+	n.sb.WriteString(fmt.Sprintf("%v", v))
+}
+
 func (n *navPath) AppendAll(path ...any) *navPath {
 	for _, p := range path {
 		switch v := p.(type) {
@@ -32,7 +39,7 @@ func (n *navPath) AppendAll(path ...any) *navPath {
 		case int:
 			n.AppendInt(v)
 		default:
-			panic(fmt.Errorf("unsupported %T at %s: %v", p, n, p))
+			n.AppendAny(v)
 		}
 	}
 	return n
@@ -43,24 +50,7 @@ func (n *navPath) String() string {
 }
 
 func FormatPath(path ...any) string {
-	var sb strings.Builder
-	for _, p := range path {
-		switch v := p.(type) {
-		case string:
-			if sb.Len() > 0 {
-				sb.WriteByte('.')
-			}
-			sb.WriteString(v)
-		case int:
-			sb.WriteString(fmt.Sprintf("[%d]", v))
-		default:
-			if sb.Len() > 0 {
-				sb.WriteByte('.')
-			}
-			sb.WriteString(fmt.Sprintf("%v", v))
-		}
-	}
-	return sb.String()
+	return (&navPath{}).AppendAll(path...).String()
 }
 
 func (s *Schema) Type() string {
@@ -87,9 +77,15 @@ func (s *Schema) Type() string {
 
 func (s *Schema) Get(path ...any) *Schema {
 	ret := s
-	fullPath := FormatPath(path...)
-	rem := navPath{sb: strings.Builder{}}
 	currentPath := navPath{sb: strings.Builder{}}
+
+	remStr := func(idx int) string {
+		if idx+1 >= len(path) {
+			return ""
+		}
+		return " (" + (&navPath{}).AppendAll(path[idx+1:]...).String() + ")"
+	}
+
 	for idx, p := range path {
 		if ret == nil {
 			return ret
@@ -98,17 +94,18 @@ func (s *Schema) Get(path ...any) *Schema {
 		case string:
 			currentPath.AppendString(v)
 			if ret.Object == nil {
-				panic(fmt.Errorf("object is required to access %s (%s): schema is %s", fullPath, rem.AppendAll(path[idx:]), ret.Type()))
+				panic(fmt.Errorf("object is required to access %s%s: schema is %s", currentPath.String(), remStr(idx), ret.Type()))
 			}
 			obj := ret.Object(true)
 			if obj == nil {
 				return nil
 			}
 			ret = obj[v]
+
 		case int:
 			currentPath.AppendInt(v)
 			if ret.Array == nil {
-				panic(fmt.Errorf("array is required to access %s (%s): schema is %s", fullPath, rem.AppendAll(path[idx:]), ret.Type()))
+				panic(fmt.Errorf("array is required to access %s%s: schema is %s", currentPath.String(), remStr(idx), ret.Type()))
 			}
 			array := ret.Array()
 			if array == nil || array.Get == nil {
@@ -118,8 +115,10 @@ func (s *Schema) Get(path ...any) *Schema {
 				return nil
 			}
 			ret = array.Get(v, true)
+
 		default:
-			panic(fmt.Errorf("unsupported %T at %s: %v", p, fullPath, p))
+			currentPath.AppendAny(v)
+			panic(fmt.Errorf("unsupported %T at %s%s: %v", p, currentPath.String(), remStr(idx), p))
 		}
 	}
 	return ret

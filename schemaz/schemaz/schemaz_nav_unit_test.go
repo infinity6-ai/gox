@@ -131,21 +131,39 @@ func TestUnitSchemaNavGet(t *testing.T) {
 		require.Nil(t, target)
 	})
 
-	t.Run("panics when accessing property on non-object", func(t *testing.T) {
+	t.Run("panics when accessing property on non-object at tail", func(t *testing.T) {
 		require.PanicsWithError(t, "object is required to access name.first: schema is Field", func() {
 			schema.Get("name", "first")
 		})
 	})
 
-	t.Run("panics when accessing index on non-array", func(t *testing.T) {
+	t.Run("panics when accessing property on non-object in middle", func(t *testing.T) {
+		require.PanicsWithError(t, "object is required to access name.first (sub): schema is Field", func() {
+			schema.Get("name", "first", "sub")
+		})
+	})
+
+	t.Run("panics when accessing index on non-array at tail", func(t *testing.T) {
 		require.PanicsWithError(t, "array is required to access name[0]: schema is Field", func() {
 			schema.Get("name", 0)
 		})
 	})
 
-	t.Run("panics on unsupported path type", func(t *testing.T) {
+	t.Run("panics when accessing index on non-array in middle", func(t *testing.T) {
+		require.PanicsWithError(t, "array is required to access name[0] (sub): schema is Field", func() {
+			schema.Get("name", 0, "sub")
+		})
+	})
+
+	t.Run("panics on unsupported path type at tail", func(t *testing.T) {
 		require.PanicsWithError(t, "unsupported float64 at 1.5: 1.5", func() {
 			schema.Get(1.5)
+		})
+	})
+
+	t.Run("panics on nested unsupported path type in middle", func(t *testing.T) {
+		require.PanicsWithError(t, "unsupported float64 at addresses[0].street.1.5 (extra): 1.5", func() {
+			schema.Get("addresses", 0, "street", 1.5, "extra")
 		})
 	})
 }
