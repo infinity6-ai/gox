@@ -558,6 +558,7 @@ func TestUnitHttpexeczTimeoutAndCancel(t *testing.T) {
 		var cancel context.CancelFunc
 		if s.cancelDirectly {
 			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
 		}
 
 		req, err := http.NewRequestWithContext(ctx, "GET", ts.URL, nil)
