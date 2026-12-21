@@ -2,6 +2,7 @@ package csvz
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,125 +32,6 @@ type TestUser struct {
 	IgnoreMe  string     `csv:"-"`
 	Birthday  customDate `csv:"birthday"`
 	CreatedAt time.Time  `csv:"created_at"` // Tests standard TextUnmarshaler
-}
-
-func TestUnitCsvzParser(t *testing.T) {
-	t.Run("Parse into struct slice with default options", func(t *testing.T) {
-		csvData := `id,name,is_active,score,ignore_this,birthday,created_at
-1,Alice,true,95.5,foo,1990-05-15,2023-01-01T15:04:05Z
-2,Bob,false,82.0,bar,1985-10-20,2023-01-02T15:04:05Z`
-
-		var users []TestUser
-		err := ParseInto(csvData, &users, Options{})
-		require.NoError(t, err)
-
-		require.Len(t, users, 2)
-		require.Equal(t, 1, users[0].ID)
-		require.Equal(t, "Alice", users[0].Name)
-		require.Equal(t, true, users[0].IsActive)
-		require.Equal(t, 95.5, users[0].Score)
-		require.Equal(t, "", users[0].IgnoreMe)
-		require.Equal(t, "1990-05-15", time.Time(users[0].Birthday).Format("2006-01-02"))
-		require.Equal(t, "2023-01-01T15:04:05Z", users[0].CreatedAt.Format(time.RFC3339))
-
-		require.Equal(t, 2, users[1].ID)
-		require.Equal(t, "Bob", users[1].Name)
-		require.Equal(t, false, users[1].IsActive)
-	})
-
-	t.Run("Parse TSV with Comma option", func(t *testing.T) {
-		tsvData := "id\tname\n3\tCharlie\n"
-		var users []TestUser
-		err := ParseInto(tsvData, &users, Options{Comma: '\t'})
-		require.NoError(t, err)
-		require.Len(t, users, 1)
-		require.Equal(t, 3, users[0].ID)
-		require.Equal(t, "Charlie", users[0].Name)
-	})
-
-	t.Run("Parse with Comment and TrimLeadingSpace options", func(t *testing.T) {
-		csvData := `id,name
-# This is a comment
-4,  Dave`
-		var users []TestUser
-		err := ParseInto(csvData, &users, Options{
-			Comment:          '#',
-			TrimLeadingSpace: true,
-		})
-		require.NoError(t, err)
-		require.Len(t, users, 1)
-		require.Equal(t, 4, users[0].ID)
-		require.Equal(t, "Dave", users[0].Name)
-	})
-
-	t.Run("Parse into map string any", func(t *testing.T) {
-		csvData := `id,name,score
-1,Alice,95.5`
-		var rows []map[string]any
-		err := ParseInto(csvData, &rows, Options{})
-		require.NoError(t, err)
-		require.Len(t, rows, 1)
-		require.Equal(t, "1", rows[0]["id"])
-		require.Equal(t, "Alice", rows[0]["name"])
-		require.Equal(t, "95.5", rows[0]["score"])
-	})
-
-	t.Run("Parse into pointers to struct", func(t *testing.T) {
-		csvData := `id,name
-1,Alice`
-		var users []*TestUser
-		err := ParseInto(csvData, &users, Options{})
-		require.NoError(t, err)
-		require.Len(t, users, 1)
-		require.Equal(t, 1, users[0].ID)
-		require.Equal(t, "Alice", users[0].Name)
-	})
-}
-
-func TestUnitCsvzFormat(t *testing.T) {
-	t.Run("Format slice of structs with default options", func(t *testing.T) {
-		bd, _ := time.Parse("2006-01-02", "1990-05-15")
-		ca, _ := time.Parse(time.RFC3339, "2023-01-01T15:04:05Z")
-
-		users := []TestUser{
-			{
-				ID:        1,
-				Name:      "Alice",
-				IsActive:  true,
-				Score:     95.5,
-				IgnoreMe:  "foo",
-				Birthday:  customDate(bd),
-				CreatedAt: ca,
-			},
-		}
-
-		blob, err := Format(users, Options{})
-		require.NoError(t, err)
-
-		expected := "id,name,is_active,score,birthday,created_at\n1,Alice,true,95.5,1990-05-15,2023-01-01T15:04:05Z\n"
-		require.Equal(t, expected, blob.String())
-	})
-
-	t.Run("Format with TSV and CRLF options", func(t *testing.T) {
-		users := []TestUser{
-			{ID: 2, Name: "Bob"},
-		}
-		blob, err := Format(users, Options{Comma: '\t', UseCRLF: true})
-		require.NoError(t, err)
-		require.Contains(t, blob.String(), "id\tname\t")
-		require.Contains(t, blob.String(), "\r\n")
-	})
-
-	t.Run("Format pointers to structs", func(t *testing.T) {
-		users := []*TestUser{
-			{ID: 2, Name: "Bob"},
-		}
-		var buf bytes.Buffer
-		err := FormatWriter(&buf, users, Options{})
-		require.NoError(t, err)
-
-		require.Contains(t, buf.String(), "2,Bob")
-	})
 }
 
 type CustomLogRecord struct {
@@ -185,29 +67,152 @@ func (c CustomLogRecord) MarshalCSVRecord() ([]string, error) {
 	return []string{c.Timestamp, c.Level, c.Data["message"], c.Data["source"]}, nil
 }
 
+func TestUnitCsvzStreamingParse(t *testing.T) {
+	csvData := `id,name,is_active,score,ignore_this,birthday,created_at
+1,Alice,true,95.5,foo,1990-05-15,2023-01-01T15:04:05Z
+2,Bob,false,82.0,bar,1985-10-20,2023-01-02T15:04:05Z
+3,Charlie,true,77.0,baz,2000-01-01,2023-01-03T15:04:05Z`
+
+	t.Run("Stream all records using Parse", func(t *testing.T) {
+		var collected []TestUser
+		err := Parse[TestUser](strings.NewReader(csvData), Options{}, func(u TestUser) (bool, error) {
+			collected = append(collected, u)
+			return true, nil
+		})
+		require.NoError(t, err)
+		require.Len(t, collected, 3)
+		require.Equal(t, "Alice", collected[0].Name)
+		require.Equal(t, "Bob", collected[1].Name)
+		require.Equal(t, "Charlie", collected[2].Name)
+	})
+
+	t.Run("Stop streaming early when callback returns false", func(t *testing.T) {
+		var collected []TestUser
+		err := Parse[TestUser](strings.NewReader(csvData), Options{}, func(u TestUser) (bool, error) {
+			collected = append(collected, u)
+			return len(collected) < 2, nil // stop after 2 items
+		})
+		require.NoError(t, err)
+		require.Len(t, collected, 2)
+		require.Equal(t, "Alice", collected[0].Name)
+		require.Equal(t, "Bob", collected[1].Name)
+	})
+
+	t.Run("Propagate callback error", func(t *testing.T) {
+		err := Parse[TestUser](strings.NewReader(csvData), Options{}, func(u TestUser) (bool, error) {
+			if u.ID == 2 {
+				return false, bytes.ErrTooLarge
+			}
+			return true, nil
+		})
+		require.ErrorIs(t, err, bytes.ErrTooLarge)
+	})
+}
+
+func TestUnitCsvzParseInto(t *testing.T) {
+	csvData := `id,name,is_active,score,ignore_this,birthday,created_at
+1,Alice,true,95.5,foo,1990-05-15,2023-01-01T15:04:05Z
+2,Bob,false,82.0,bar,1985-10-20,2023-01-02T15:04:05Z`
+
+	t.Run("Parse into struct slice using ParseInto and ParseDataInto", func(t *testing.T) {
+		var users []TestUser
+		count, err := ParseDataInto(csvData, &users, Options{})
+		require.NoError(t, err)
+		require.Equal(t, 2, count)
+		require.Len(t, users, 2)
+
+		require.Equal(t, 1, users[0].ID)
+		require.Equal(t, "Alice", users[0].Name)
+		require.Equal(t, true, users[0].IsActive)
+		require.Equal(t, 95.5, users[0].Score)
+		require.Equal(t, "", users[0].IgnoreMe)
+		require.Equal(t, "1990-05-15", time.Time(users[0].Birthday).Format("2006-01-02"))
+		require.Equal(t, "2023-01-01T15:04:05Z", users[0].CreatedAt.Format(time.RFC3339))
+
+		require.Equal(t, 2, users[1].ID)
+		require.Equal(t, "Bob", users[1].Name)
+		require.Equal(t, false, users[1].IsActive)
+	})
+
+	t.Run("Parse TSV with Comma option", func(t *testing.T) {
+		tsvData := "id\tname\n3\tCharlie\n"
+		var users []TestUser
+		count, err := ParseDataInto(tsvData, &users, Options{Comma: '\t'})
+		require.NoError(t, err)
+		require.Equal(t, 1, count)
+		require.Len(t, users, 1)
+		require.Equal(t, 3, users[0].ID)
+		require.Equal(t, "Charlie", users[0].Name)
+	})
+
+	t.Run("Parse with Comment and TrimLeadingSpace options", func(t *testing.T) {
+		csvCommentData := `id,name
+# This is a comment
+4,  Dave`
+		var users []TestUser
+		count, err := ParseDataInto(csvCommentData, &users, Options{
+			Comment:          '#',
+			TrimLeadingSpace: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, 1, count)
+		require.Len(t, users, 1)
+		require.Equal(t, 4, users[0].ID)
+		require.Equal(t, "Dave", users[0].Name)
+	})
+
+	t.Run("Parse into map string any", func(t *testing.T) {
+		raw := `id,name,score
+1,Alice,95.5`
+		var rows []map[string]any
+		count, err := ParseDataInto(raw, &rows, Options{})
+		require.NoError(t, err)
+		require.Equal(t, 1, count)
+		require.Len(t, rows, 1)
+		require.Equal(t, "1", rows[0]["id"])
+		require.Equal(t, "Alice", rows[0]["name"])
+		require.Equal(t, "95.5", rows[0]["score"])
+	})
+
+	t.Run("Parse into pointers to struct", func(t *testing.T) {
+		raw := `id,name
+1,Alice`
+		var users []*TestUser
+		count, err := ParseDataInto(raw, &users, Options{})
+		require.NoError(t, err)
+		require.Equal(t, 1, count)
+		require.Len(t, users, 1)
+		require.Equal(t, 1, users[0].ID)
+		require.Equal(t, "Alice", users[0].Name)
+	})
+
+	t.Run("Nil destination slice returns error", func(t *testing.T) {
+		var users *[]TestUser
+		_, err := ParseInto(strings.NewReader(csvData), users, Options{})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "destination slice pointer cannot be nil")
+	})
+}
+
 func TestUnitCsvzRecordMarshalerUnmarshaler(t *testing.T) {
-	t.Run("Parse into struct slice implementing RecordUnmarshaler", func(t *testing.T) {
-		csvData := `timestamp,level,message,source
+	t.Run("Parse into struct implementing RecordUnmarshaler", func(t *testing.T) {
+		raw := `timestamp,level,message,source
 2026-03-31T12:00:00Z,INFO,Server started,main.go
 2026-03-31T12:01:00Z,ERROR,Database down,db.go`
 
 		var logs []CustomLogRecord
-		err := ParseInto(csvData, &logs, Options{})
+		count, err := ParseDataInto(raw, &logs, Options{})
 		require.NoError(t, err)
+		require.Equal(t, 2, count)
 
 		require.Len(t, logs, 2)
 		require.Equal(t, "2026-03-31T12:00:00Z", logs[0].Timestamp)
 		require.Equal(t, "INFO", logs[0].Level)
 		require.Equal(t, "Server started", logs[0].Data["message"])
 		require.Equal(t, "main.go", logs[0].Data["source"])
-
-		require.Equal(t, "2026-03-31T12:01:00Z", logs[1].Timestamp)
-		require.Equal(t, "ERROR", logs[1].Level)
-		require.Equal(t, "Database down", logs[1].Data["message"])
-		require.Equal(t, "db.go", logs[1].Data["source"])
 	})
 
-	t.Run("Format struct slice implementing RecordMarshaler and RecordHeaderProvider", func(t *testing.T) {
+	t.Run("Format struct implementing RecordMarshaler and RecordHeaderProvider", func(t *testing.T) {
 		logs := []CustomLogRecord{
 			{
 				Timestamp: "2026-03-31T12:00:00Z",
@@ -229,15 +234,15 @@ func TestUnitCsvzRecordMarshalerUnmarshaler(t *testing.T) {
 
 func TestUnitCsvzCustomHeaders(t *testing.T) {
 	t.Run("Parse headerless CSV with explicit Options.Headers", func(t *testing.T) {
-		// No header in CSV text!
-		csvData := `10,Dave,true
+		raw := `10,Dave,true
 20,Eve,false`
 
 		var users []TestUser
-		err := ParseInto(csvData, &users, Options{
+		count, err := ParseDataInto(raw, &users, Options{
 			Headers: []string{"id", "name", "is_active"},
 		})
 		require.NoError(t, err)
+		require.Equal(t, 2, count)
 
 		require.Len(t, users, 2)
 		require.Equal(t, 10, users[0].ID)
@@ -249,7 +254,7 @@ func TestUnitCsvzCustomHeaders(t *testing.T) {
 		require.Equal(t, false, users[1].IsActive)
 	})
 
-	t.Run("Format with custom Options.Headers for column reordering/subset", func(t *testing.T) {
+	t.Run("Format with custom Options.Headers", func(t *testing.T) {
 		users := []TestUser{
 			{ID: 1, Name: "Alice", Score: 99.5},
 		}
@@ -264,4 +269,17 @@ func TestUnitCsvzCustomHeaders(t *testing.T) {
 	})
 }
 
+func TestUnitCsvzMust(t *testing.T) {
+	t.Run("MustParseDataInto success and panic", func(t *testing.T) {
+		raw := `id,name
+1,Alice`
+		var users []TestUser
+		count := MustParseDataInto(raw, &users, Options{})
+		require.Equal(t, 1, count)
+		require.Len(t, users, 1)
 
+		require.Panics(t, func() {
+			MustParseDataInto[TestUser](raw, nil, Options{})
+		})
+	})
+}

@@ -7,23 +7,37 @@ import (
 	"github.com/infinity6-ai/gox/commonz/errorz"
 )
 
-// MustParseReader is like ParseReader but panics if an error occurs.
-func MustParseReader[S ~[]E, E any](r io.Reader, v *S, opts Options) {
-	errorz.Check(ParseReader(r, v, opts))
+// MustParse is like Parse but panics if an error occurs.
+func MustParse[T any](r io.Reader, opts Options, fn func(v T) (bool, error)) {
+	errorz.Check(Parse[T](r, opts, fn))
 }
 
 // MustParseInto is like ParseInto but panics if an error occurs.
-func MustParseInto[S ~[]E, E any, I blobz.Data](data I, v *S, opts Options) {
-	errorz.Check(ParseInto(data, v, opts))
+func MustParseInto[T any](r io.Reader, v *[]T, opts Options) int {
+	count, err := ParseInto[T](r, v, opts)
+	errorz.Check(err)
+	return count
+}
+
+// MustParseData is like ParseData but panics if an error occurs.
+func MustParseData[T any, I blobz.Data](data I, opts Options, fn func(v T) (bool, error)) {
+	errorz.Check(ParseData[T](data, opts, fn))
+}
+
+// MustParseDataInto is like ParseDataInto but panics if an error occurs.
+func MustParseDataInto[T any, I blobz.Data](data I, v *[]T, opts Options) int {
+	count, err := ParseDataInto[T](data, v, opts)
+	errorz.Check(err)
+	return count
 }
 
 // MustFormatWriter is like FormatWriter but panics if an error occurs.
-func MustFormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) {
+func MustFormatWriter[T any](w io.Writer, v []T, opts Options) {
 	errorz.Check(FormatWriter(w, v, opts))
 }
 
 // MustFormat is like Format but panics if an error occurs.
-func MustFormat[S ~[]E, E any](v S, opts Options) blobz.Blob {
+func MustFormat[T any](v []T, opts Options) blobz.Blob {
 	res, err := Format(v, opts)
 	errorz.Check(err)
 	return res

@@ -12,11 +12,9 @@ import (
 	"github.com/infinity6-ai/gox/commonz/constraintz/blobz"
 )
 
-// ParseReader reads the entire CSV from the given io.Reader and unmarshals it into the slice pointed to by v.
-func ParseReader[S ~[]E, E any](r io.Reader, v *S, opts Options) error {
-	if v == nil {
-		return fmt.Errorf("destination slice pointer cannot be nil")
-	}
+// Parse streams rows from r one-by-one, unmarshaling each record into type T
+// and passing it to the callback fn. If fn returns false or an error, streaming stops.
+func Parse[T any](r io.Reader, opts Options, fn func(v T) (bool, error)) error {
 	opts.fix()
 
 	csvR := csv.NewReader(r)
@@ -26,87 +24,171 @@ func ParseReader[S ~[]E, E any](r io.Reader, v *S, opts Options) error {
 	csvR.TrimLeadingSpace = opts.TrimLeadingSpace
 	csvR.FieldsPerRecord = opts.FieldsPerRecord
 
-	records, err := csvR.ReadAll()
-	if err != nil {
-		return fmt.Errorf("failed to read csv records: %w", err)
-	}
-	if len(records) == 0 {
-		return nil
-	}
-
 	var headers []string
-	var dataRows [][]string
 
 	if len(opts.Headers) > 0 {
 		headers = opts.Headers
-		dataRows = records
 	} else {
-		headers = records[0]
-		dataRows = records[1:]
+		firstRecord, err := csvR.Read()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("failed to read csv headers: %w", err)
+		}
+		headers = firstRecord
 	}
 
-	return unmarshalRecords(headers, dataRows, v)
-}
-
-// ParseInto unmarshals the CSV data from blobz.Data into the slice pointer v.
-func ParseInto[S ~[]E, E any, I blobz.Data](data I, v *S, opts Options) error {
-	return ParseReader(blobz.New(data).NewReader(), v, opts)
-}
-
-func unmarshalRecords[S ~[]E, E any](headers []string, rows [][]string, v *S) error {
-	var zero E
+	var zero T
 	typ := reflect.TypeOf(zero)
 	isPtr := typ.Kind() == reflect.Ptr
+	elemTyp := typ
 	if isPtr {
-		typ = typ.Elem()
+		elemTyp = typ.Elem()
 	}
 
-	isMap := typ.Kind() == reflect.Map
+	isMap := elemTyp.Kind() == reflect.Map
 
-	for i, row := range rows {
-		item := reflect.New(typ).Elem()
+	// Check if type implements RecordUnmarshaler
+	sample := reflect.New(elemTyp)
+	_, isRecordUnmarshaler := sample.Interface().(RecordUnmarshaler)
+	if !isRecordUnmarshaler {
+		_, isRecordUnmarshaler = sample.Elem().Interface().(RecordUnmarshaler)
+	}
 
-		var unmarshaled bool
-		if u, ok := item.Addr().Interface().(RecordUnmarshaler); ok {
-			if err := u.UnmarshalCSVRecord(headers, row); err != nil {
-				return fmt.Errorf("failed to parse row %d: %w", i+1, err)
+	// Precompile header-to-struct-field mapping once for the entire stream
+	var headerToField []int
+	if !isRecordUnmarshaler && !isMap && elemTyp.Kind() == reflect.Struct {
+		fieldMap := make(map[string]int)
+		for j := 0; j < elemTyp.NumField(); j++ {
+			field := elemTyp.Field(j)
+			if !field.IsExported() {
+				continue
 			}
-			unmarshaled = true
-		} else if u, ok := item.Interface().(RecordUnmarshaler); ok {
-			if err := u.UnmarshalCSVRecord(headers, row); err != nil {
-				return fmt.Errorf("failed to parse row %d: %w", i+1, err)
+
+			name := field.Tag.Get("csv")
+			if name == "" {
+				name = field.Tag.Get("json")
 			}
-			unmarshaled = true
+			if name == "" {
+				name = field.Name
+			}
+
+			if name == "-" {
+				continue
+			}
+			if idx := strings.Index(name, ","); idx != -1 {
+				name = name[:idx]
+			}
+
+			fieldMap[strings.ToLower(name)] = j
 		}
 
-		if !unmarshaled {
-			if isMap {
-				if item.IsNil() {
-					item.Set(reflect.MakeMap(typ))
-				}
-				err := unmarshalMap(headers, row, item)
-				if err != nil {
-					return fmt.Errorf("failed to parse row %d: %w", i+1, err)
-				}
-			} else if typ.Kind() == reflect.Struct {
-				err := unmarshalStruct(headers, row, item)
-				if err != nil {
-					return fmt.Errorf("failed to parse row %d: %w", i+1, err)
-				}
+		headerToField = make([]int, len(headers))
+		for colIdx, h := range headers {
+			if fIdx, ok := fieldMap[strings.ToLower(h)]; ok {
+				headerToField[colIdx] = fIdx
 			} else {
-				return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordUnmarshaler", typ)
+				headerToField[colIdx] = -1
 			}
 		}
+	}
 
-		if isPtr {
-			ptr := reflect.New(typ)
-			ptr.Elem().Set(item)
-			*v = append(*v, ptr.Interface().(E))
+	lineNum := 0
+	for {
+		record, err := csvR.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("failed to read csv line %d: %w", lineNum+1, err)
+		}
+		lineNum++
+
+		item := reflect.New(elemTyp).Elem()
+
+		if isRecordUnmarshaler {
+			if u, ok := item.Addr().Interface().(RecordUnmarshaler); ok {
+				if err := u.UnmarshalCSVRecord(headers, record); err != nil {
+					return fmt.Errorf("failed to parse row %d: %w", lineNum, err)
+				}
+			} else if u, ok := item.Interface().(RecordUnmarshaler); ok {
+				if err := u.UnmarshalCSVRecord(headers, record); err != nil {
+					return fmt.Errorf("failed to parse row %d: %w", lineNum, err)
+				}
+			}
+		} else if isMap {
+			if item.IsNil() {
+				item.Set(reflect.MakeMap(elemTyp))
+			}
+			if err := unmarshalMap(headers, record, item); err != nil {
+				return fmt.Errorf("failed to parse row %d: %w", lineNum, err)
+			}
+		} else if elemTyp.Kind() == reflect.Struct {
+			for colIdx, valStr := range record {
+				if colIdx >= len(headerToField) {
+					break
+				}
+				fIdx := headerToField[colIdx]
+				if fIdx < 0 {
+					continue
+				}
+				fieldVal := item.Field(fIdx)
+				if err := setStringValue(fieldVal, valStr); err != nil {
+					return fmt.Errorf("failed to parse row %d column %q: %w", lineNum, headers[colIdx], err)
+				}
+			}
 		} else {
-			*v = append(*v, item.Interface().(E))
+			return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordUnmarshaler", elemTyp)
+		}
+
+		var out T
+		if isPtr {
+			ptr := reflect.New(elemTyp)
+			ptr.Elem().Set(item)
+			out = ptr.Interface().(T)
+		} else {
+			out = item.Interface().(T)
+		}
+
+		keepGoing, cbErr := fn(out)
+		if cbErr != nil {
+			return cbErr
+		}
+		if !keepGoing {
+			break
 		}
 	}
+
 	return nil
+}
+
+// ParseInto reads the CSV from r, appends all decoded elements into the slice pointed to by v,
+// and returns the count of loaded records.
+func ParseInto[T any](r io.Reader, v *[]T, opts Options) (int, error) {
+	if v == nil {
+		return 0, fmt.Errorf("destination slice pointer cannot be nil")
+	}
+	count := 0
+	err := Parse[T](r, opts, func(item T) (bool, error) {
+		*v = append(*v, item)
+		count++
+		return true, nil
+	})
+	if err != nil {
+		return count, fmt.Errorf("failed to parse csv into slice: %w", err)
+	}
+	return count, nil
+}
+
+// ParseData streams rows from in-memory blobz.Data (string or []byte).
+func ParseData[T any, I blobz.Data](data I, opts Options, fn func(v T) (bool, error)) error {
+	return Parse[T](blobz.New(data).NewReader(), opts, fn)
+}
+
+// ParseDataInto parses rows from in-memory blobz.Data into a slice.
+func ParseDataInto[T any, I blobz.Data](data I, v *[]T, opts Options) (int, error) {
+	return ParseInto[T](blobz.New(data).NewReader(), v, opts)
 }
 
 func unmarshalMap(headers []string, row []string, mapVal reflect.Value) error {
@@ -124,54 +206,6 @@ func unmarshalMap(headers []string, row []string, mapVal reflect.Value) error {
 			return fmt.Errorf("column %q: %w", header, err)
 		}
 		mapVal.SetMapIndex(keyVal, valVal)
-	}
-	return nil
-}
-
-func unmarshalStruct(headers []string, row []string, structVal reflect.Value) error {
-	typ := structVal.Type()
-
-	fields := make(map[string]int)
-	for i := 0; i < typ.NumField(); i++ {
-		field := typ.Field(i)
-		if !field.IsExported() {
-			continue
-		}
-
-		name := field.Tag.Get("csv")
-		if name == "" {
-			name = field.Tag.Get("json")
-		}
-		if name == "" {
-			name = field.Name
-		}
-
-		// Handle options like ignore (-)
-		if name == "-" {
-			continue
-		}
-		if idx := strings.Index(name, ","); idx != -1 {
-			name = name[:idx]
-		}
-
-		fields[strings.ToLower(name)] = i
-	}
-
-	for i, valStr := range row {
-		if i >= len(headers) {
-			continue
-		}
-		header := headers[i]
-
-		fieldIdx, ok := fields[strings.ToLower(header)]
-		if !ok {
-			continue // ignore unmapped columns
-		}
-
-		fieldVal := structVal.Field(fieldIdx)
-		if err := setStringValue(fieldVal, valStr); err != nil {
-			return fmt.Errorf("column %q: %w", header, err)
-		}
 	}
 	return nil
 }

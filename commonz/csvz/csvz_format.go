@@ -12,7 +12,7 @@ import (
 )
 
 // Format marshals the slice v into CSV and returns it as a blobz.Blob.
-func Format[S ~[]E, E any](v S, opts Options) (blobz.Blob, error) {
+func Format[T any](v []T, opts Options) (blobz.Blob, error) {
 	var buf strings.Builder
 	if err := FormatWriter(&buf, v, opts); err != nil {
 		return nil, err
@@ -21,7 +21,7 @@ func Format[S ~[]E, E any](v S, opts Options) (blobz.Blob, error) {
 }
 
 // FormatWriter marshals the slice v into CSV and writes it to w.
-func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
+func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 	opts.fix()
 
 	csvW := csv.NewWriter(w)
@@ -33,20 +33,21 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 		return nil
 	}
 
-	var zero E
+	var zero T
 	typ := reflect.TypeOf(zero)
 	isPtr := typ.Kind() == reflect.Ptr
+	elemTyp := typ
 	if isPtr {
-		typ = typ.Elem()
+		elemTyp = typ.Elem()
 	}
 
-	isMap := typ.Kind() == reflect.Map
+	isMap := elemTyp.Kind() == reflect.Map
 
 	var structFields map[string]int
-	if typ.Kind() == reflect.Struct {
+	if elemTyp.Kind() == reflect.Struct {
 		structFields = make(map[string]int)
-		for j := 0; j < typ.NumField(); j++ {
-			field := typ.Field(j)
+		for j := 0; j < elemTyp.NumField(); j++ {
+			field := elemTyp.Field(j)
 			if !field.IsExported() {
 				continue
 			}
@@ -76,8 +77,8 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 	if len(opts.Headers) > 0 {
 		headers = opts.Headers
 	} else {
-		// 1. Check if type implements RecordHeaderProvider
-		sample := reflect.New(typ)
+		// Check if type implements RecordHeaderProvider
+		sample := reflect.New(elemTyp)
 		if hp, ok := sample.Interface().(RecordHeaderProvider); ok {
 			headers = hp.CSVHeaders()
 		} else if hp, ok := sample.Elem().Interface().(RecordHeaderProvider); ok {
@@ -90,9 +91,9 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 			for _, key := range first.MapKeys() {
 				headers = append(headers, key.String())
 			}
-		} else if typ.Kind() == reflect.Struct {
-			for i := 0; i < typ.NumField(); i++ {
-				field := typ.Field(i)
+		} else if elemTyp.Kind() == reflect.Struct {
+			for i := 0; i < elemTyp.NumField(); i++ {
+				field := elemTyp.Field(i)
 				if !field.IsExported() {
 					continue
 				}
@@ -115,7 +116,7 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 				headers = append(headers, name)
 			}
 		} else {
-			return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordHeaderProvider", typ)
+			return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordHeaderProvider", elemTyp)
 		}
 	}
 
