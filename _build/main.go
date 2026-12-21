@@ -56,4 +56,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, formatError(err))
 		os.Exit(1)
 	}
+
+	fmt.Fprintln(os.Stderr, "SUCCESS")
 }
