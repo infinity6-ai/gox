@@ -34,8 +34,16 @@ func ParseReader[S ~[]E, E any](r io.Reader, v *S, opts Options) error {
 		return nil
 	}
 
-	headers := records[0]
-	dataRows := records[1:]
+	var headers []string
+	var dataRows [][]string
+
+	if len(opts.Headers) > 0 {
+		headers = opts.Headers
+		dataRows = records
+	} else {
+		headers = records[0]
+		dataRows = records[1:]
+	}
 
 	return unmarshalRecords(headers, dataRows, v)
 }
@@ -57,21 +65,37 @@ func unmarshalRecords[S ~[]E, E any](headers []string, rows [][]string, v *S) er
 
 	for i, row := range rows {
 		item := reflect.New(typ).Elem()
-		if isMap {
-			if item.IsNil() {
-				item.Set(reflect.MakeMap(typ))
-			}
-			err := unmarshalMap(headers, row, item)
-			if err != nil {
+
+		var unmarshaled bool
+		if u, ok := item.Addr().Interface().(RecordUnmarshaler); ok {
+			if err := u.UnmarshalCSVRecord(headers, row); err != nil {
 				return fmt.Errorf("failed to parse row %d: %w", i+1, err)
 			}
-		} else if typ.Kind() == reflect.Struct {
-			err := unmarshalStruct(headers, row, item)
-			if err != nil {
+			unmarshaled = true
+		} else if u, ok := item.Interface().(RecordUnmarshaler); ok {
+			if err := u.UnmarshalCSVRecord(headers, row); err != nil {
 				return fmt.Errorf("failed to parse row %d: %w", i+1, err)
 			}
-		} else {
-			return fmt.Errorf("unsupported type %v: must be a struct or map", typ)
+			unmarshaled = true
+		}
+
+		if !unmarshaled {
+			if isMap {
+				if item.IsNil() {
+					item.Set(reflect.MakeMap(typ))
+				}
+				err := unmarshalMap(headers, row, item)
+				if err != nil {
+					return fmt.Errorf("failed to parse row %d: %w", i+1, err)
+				}
+			} else if typ.Kind() == reflect.Struct {
+				err := unmarshalStruct(headers, row, item)
+				if err != nil {
+					return fmt.Errorf("failed to parse row %d: %w", i+1, err)
+				}
+			} else {
+				return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordUnmarshaler", typ)
+			}
 		}
 
 		if isPtr {

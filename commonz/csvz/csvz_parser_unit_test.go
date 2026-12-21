@@ -151,3 +151,117 @@ func TestUnitCsvzFormat(t *testing.T) {
 		require.Contains(t, buf.String(), "2,Bob")
 	})
 }
+
+type CustomLogRecord struct {
+	Timestamp string
+	Level     string
+	Data      map[string]string
+}
+
+func (c *CustomLogRecord) UnmarshalCSVRecord(headers []string, record []string) error {
+	c.Data = make(map[string]string)
+	for i, header := range headers {
+		if i >= len(record) {
+			break
+		}
+		val := record[i]
+		switch header {
+		case "timestamp":
+			c.Timestamp = val
+		case "level":
+			c.Level = val
+		default:
+			c.Data[header] = val
+		}
+	}
+	return nil
+}
+
+func (c CustomLogRecord) CSVHeaders() []string {
+	return []string{"timestamp", "level", "message", "source"}
+}
+
+func (c CustomLogRecord) MarshalCSVRecord() ([]string, error) {
+	return []string{c.Timestamp, c.Level, c.Data["message"], c.Data["source"]}, nil
+}
+
+func TestUnitCsvzRecordMarshalerUnmarshaler(t *testing.T) {
+	t.Run("Parse into struct slice implementing RecordUnmarshaler", func(t *testing.T) {
+		csvData := `timestamp,level,message,source
+2026-03-31T12:00:00Z,INFO,Server started,main.go
+2026-03-31T12:01:00Z,ERROR,Database down,db.go`
+
+		var logs []CustomLogRecord
+		err := ParseInto(csvData, &logs, Options{})
+		require.NoError(t, err)
+
+		require.Len(t, logs, 2)
+		require.Equal(t, "2026-03-31T12:00:00Z", logs[0].Timestamp)
+		require.Equal(t, "INFO", logs[0].Level)
+		require.Equal(t, "Server started", logs[0].Data["message"])
+		require.Equal(t, "main.go", logs[0].Data["source"])
+
+		require.Equal(t, "2026-03-31T12:01:00Z", logs[1].Timestamp)
+		require.Equal(t, "ERROR", logs[1].Level)
+		require.Equal(t, "Database down", logs[1].Data["message"])
+		require.Equal(t, "db.go", logs[1].Data["source"])
+	})
+
+	t.Run("Format struct slice implementing RecordMarshaler and RecordHeaderProvider", func(t *testing.T) {
+		logs := []CustomLogRecord{
+			{
+				Timestamp: "2026-03-31T12:00:00Z",
+				Level:     "INFO",
+				Data: map[string]string{
+					"message": "Connected",
+					"source":  "app.go",
+				},
+			},
+		}
+
+		blob, err := Format(logs, Options{})
+		require.NoError(t, err)
+
+		expected := "timestamp,level,message,source\n2026-03-31T12:00:00Z,INFO,Connected,app.go\n"
+		require.Equal(t, expected, blob.String())
+	})
+}
+
+func TestUnitCsvzCustomHeaders(t *testing.T) {
+	t.Run("Parse headerless CSV with explicit Options.Headers", func(t *testing.T) {
+		// No header in CSV text!
+		csvData := `10,Dave,true
+20,Eve,false`
+
+		var users []TestUser
+		err := ParseInto(csvData, &users, Options{
+			Headers: []string{"id", "name", "is_active"},
+		})
+		require.NoError(t, err)
+
+		require.Len(t, users, 2)
+		require.Equal(t, 10, users[0].ID)
+		require.Equal(t, "Dave", users[0].Name)
+		require.Equal(t, true, users[0].IsActive)
+
+		require.Equal(t, 20, users[1].ID)
+		require.Equal(t, "Eve", users[1].Name)
+		require.Equal(t, false, users[1].IsActive)
+	})
+
+	t.Run("Format with custom Options.Headers for column reordering/subset", func(t *testing.T) {
+		users := []TestUser{
+			{ID: 1, Name: "Alice", Score: 99.5},
+		}
+
+		blob, err := Format(users, Options{
+			Headers: []string{"name", "score"},
+		})
+		require.NoError(t, err)
+
+		expected := "name,score\nAlice,99.5\n"
+		require.Equal(t, expected, blob.String())
+	})
+}
+
+

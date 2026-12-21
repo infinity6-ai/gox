@@ -2,6 +2,16 @@ package csvz
 
 // Options configures the CSV parsing and formatting behavior.
 type Options struct {
+	// Headers optionally specifies the CSV column headers.
+	// When parsing:
+	//   - If Headers is provided, the CSV input is assumed to NOT have a header row,
+	//     so all rows in the file are treated as data records using these headers.
+	//   - If Headers is empty, the first row of the CSV is read as the header row.
+	// When formatting:
+	//   - If Headers is provided, it defines the columns and column order to output.
+	//   - If Headers is empty, headers are derived from RecordHeaderProvider, struct tags, or map keys.
+	Headers []string
+
 	// Comma is the field delimiter. Defaults to ',' if 0.
 	// For TSV, set Comma to '\t'.
 	Comma rune

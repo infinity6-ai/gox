@@ -42,20 +42,11 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 
 	isMap := typ.Kind() == reflect.Map
 
-	var headers []string
-
-	// Determine headers
-	if isMap {
-		first := reflect.ValueOf(v[0])
-		if isPtr {
-			first = first.Elem()
-		}
-		for _, key := range first.MapKeys() {
-			headers = append(headers, key.String())
-		}
-	} else if typ.Kind() == reflect.Struct {
-		for i := 0; i < typ.NumField(); i++ {
-			field := typ.Field(i)
+	var structFields map[string]int
+	if typ.Kind() == reflect.Struct {
+		structFields = make(map[string]int)
+		for j := 0; j < typ.NumField(); j++ {
+			field := typ.Field(j)
 			if !field.IsExported() {
 				continue
 			}
@@ -75,10 +66,57 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 				name = name[:idx]
 			}
 
-			headers = append(headers, name)
+			structFields[strings.ToLower(name)] = j
 		}
+	}
+
+	var headers []string
+
+	// Determine headers
+	if len(opts.Headers) > 0 {
+		headers = opts.Headers
 	} else {
-		return fmt.Errorf("unsupported type %v: must be a struct or map slice", typ)
+		// 1. Check if type implements RecordHeaderProvider
+		sample := reflect.New(typ)
+		if hp, ok := sample.Interface().(RecordHeaderProvider); ok {
+			headers = hp.CSVHeaders()
+		} else if hp, ok := sample.Elem().Interface().(RecordHeaderProvider); ok {
+			headers = hp.CSVHeaders()
+		} else if isMap {
+			first := reflect.ValueOf(v[0])
+			if isPtr {
+				first = first.Elem()
+			}
+			for _, key := range first.MapKeys() {
+				headers = append(headers, key.String())
+			}
+		} else if typ.Kind() == reflect.Struct {
+			for i := 0; i < typ.NumField(); i++ {
+				field := typ.Field(i)
+				if !field.IsExported() {
+					continue
+				}
+
+				name := field.Tag.Get("csv")
+				if name == "" {
+					name = field.Tag.Get("json")
+				}
+				if name == "" {
+					name = field.Name
+				}
+
+				if name == "-" {
+					continue
+				}
+				if idx := strings.Index(name, ","); idx != -1 {
+					name = name[:idx]
+				}
+
+				headers = append(headers, name)
+			}
+		} else {
+			return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordHeaderProvider", typ)
+		}
 	}
 
 	if err := csvW.Write(headers); err != nil {
@@ -95,43 +133,67 @@ func FormatWriter[S ~[]E, E any](w io.Writer, v S, opts Options) error {
 			val = val.Elem()
 		}
 
-		row := make([]string, len(headers))
-		if isMap {
-			for j, header := range headers {
-				mapVal := val.MapIndex(reflect.ValueOf(header))
-				if mapVal.IsValid() {
-					str, err := getStringValue(mapVal)
+		var row []string
+		var marshaled bool
+
+		if val.CanAddr() {
+			if m, ok := val.Addr().Interface().(RecordMarshaler); ok {
+				r, err := m.MarshalCSVRecord()
+				if err != nil {
+					return fmt.Errorf("failed to marshal record at row %d: %w", i+1, err)
+				}
+				row = r
+				marshaled = true
+			}
+		} else {
+			ptr := reflect.New(val.Type())
+			ptr.Elem().Set(val)
+			if m, ok := ptr.Interface().(RecordMarshaler); ok {
+				r, err := m.MarshalCSVRecord()
+				if err != nil {
+					return fmt.Errorf("failed to marshal record at row %d: %w", i+1, err)
+				}
+				row = r
+				marshaled = true
+			}
+		}
+
+		if !marshaled {
+			if m, ok := val.Interface().(RecordMarshaler); ok {
+				r, err := m.MarshalCSVRecord()
+				if err != nil {
+					return fmt.Errorf("failed to marshal record at row %d: %w", i+1, err)
+				}
+				row = r
+				marshaled = true
+			}
+		}
+
+		if !marshaled {
+			row = make([]string, len(headers))
+			if isMap {
+				for j, header := range headers {
+					mapVal := val.MapIndex(reflect.ValueOf(header))
+					if mapVal.IsValid() {
+						str, err := getStringValue(mapVal)
+						if err != nil {
+							return fmt.Errorf("row %d column %q: %w", i+1, header, err)
+						}
+						row[j] = str
+					}
+				}
+			} else {
+				for hIdx, header := range headers {
+					fieldIdx, ok := structFields[strings.ToLower(header)]
+					if !ok {
+						continue
+					}
+					str, err := getStringValue(val.Field(fieldIdx))
 					if err != nil {
 						return fmt.Errorf("row %d column %q: %w", i+1, header, err)
 					}
-					row[j] = str
+					row[hIdx] = str
 				}
-			}
-		} else {
-			headerIdx := 0
-			for j := 0; j < typ.NumField(); j++ {
-				field := typ.Field(j)
-				if !field.IsExported() {
-					continue
-				}
-
-				name := field.Tag.Get("csv")
-				if name == "" {
-					name = field.Tag.Get("json")
-				}
-				if name == "" {
-					name = field.Name
-				}
-				if name == "-" {
-					continue
-				}
-
-				str, err := getStringValue(val.Field(j))
-				if err != nil {
-					return fmt.Errorf("row %d column %q: %w", i+1, headers[headerIdx], err)
-				}
-				row[headerIdx] = str
-				headerIdx++
 			}
 		}
 
