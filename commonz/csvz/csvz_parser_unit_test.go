@@ -2,6 +2,7 @@ package csvz
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -266,6 +267,75 @@ func TestUnitCsvzCustomHeaders(t *testing.T) {
 
 		expected := "name,score\nAlice,99.5\n"
 		require.Equal(t, expected, blob.String())
+	})
+}
+
+func TestUnitCsvzStreamingFormat(t *testing.T) {
+	users := []TestUser{
+		{ID: 1, Name: "Alice", Score: 95.0},
+		{ID: 2, Name: "Bob", Score: 85.0},
+	}
+
+	t.Run("FormatStream writes rows one by one", func(t *testing.T) {
+		var buf bytes.Buffer
+		i := 0
+		err := FormatStream(&buf, Options{Headers: []string{"id", "name"}}, func() (TestUser, bool, error) {
+			if i >= len(users) {
+				return TestUser{}, false, nil
+			}
+			u := users[i]
+			i++
+			return u, true, nil
+		})
+		require.NoError(t, err)
+		expected := "id,name\n1,Alice\n2,Bob\n"
+		require.Equal(t, expected, buf.String())
+	})
+
+	t.Run("FormatReadCloser streams via io.Pipe", func(t *testing.T) {
+		i := 0
+		rc := FormatReadCloser(Options{Headers: []string{"id", "name"}}, func() (TestUser, bool, error) {
+			if i >= len(users) {
+				return TestUser{}, false, nil
+			}
+			u := users[i]
+			i++
+			return u, true, nil
+		})
+		defer rc.Close()
+
+		var buf bytes.Buffer
+		_, err := buf.ReadFrom(rc)
+		require.NoError(t, err)
+		expected := "id,name\n1,Alice\n2,Bob\n"
+		require.Equal(t, expected, buf.String())
+	})
+
+	t.Run("FormatReader streams to consumer callback", func(t *testing.T) {
+		i := 0
+		var buf bytes.Buffer
+		err := FormatReader(Options{Headers: []string{"id", "name"}}, func() (TestUser, bool, error) {
+			if i >= len(users) {
+				return TestUser{}, false, nil
+			}
+			u := users[i]
+			i++
+			return u, true, nil
+		}, func(r io.Reader) error {
+			_, e := buf.ReadFrom(r)
+			return e
+		})
+		require.NoError(t, err)
+		expected := "id,name\n1,Alice\n2,Bob\n"
+		require.Equal(t, expected, buf.String())
+	})
+
+	t.Run("FormatStream propagates generator error", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := FormatStream(&buf, Options{Headers: []string{"id"}}, func() (TestUser, bool, error) {
+			return TestUser{}, false, bytes.ErrTooLarge
+		})
+		require.ErrorIs(t, err, bytes.ErrTooLarge)
 	})
 }
 

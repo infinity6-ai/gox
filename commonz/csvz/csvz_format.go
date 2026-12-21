@@ -11,27 +11,15 @@ import (
 	"github.com/infinity6-ai/gox/commonz/constraintz/blobz"
 )
 
-// Format marshals the slice v into CSV and returns it as a blobz.Blob.
-func Format[T any](v []T, opts Options) (blobz.Blob, error) {
-	var buf strings.Builder
-	if err := FormatWriter(&buf, v, opts); err != nil {
-		return nil, err
-	}
-	return blobz.New(buf.String()), nil
-}
-
-// FormatWriter marshals the slice v into CSV and writes it to w.
-func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
+// FormatStream writes CSV rows to w one by one as they are produced by fn.
+// It maintains O(1) memory usage regardless of dataset size by streaming directly.
+func FormatStream[T any](w io.Writer, opts Options, fn func() (T, bool, error)) error {
 	opts.fix()
 
 	csvW := csv.NewWriter(w)
 	csvW.Comma = opts.Comma
 	csvW.UseCRLF = opts.UseCRLF
 	defer csvW.Flush()
-
-	if len(v) == 0 {
-		return nil
-	}
 
 	var zero T
 	typ := reflect.TypeOf(zero)
@@ -40,7 +28,6 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 	if isPtr {
 		elemTyp = typ.Elem()
 	}
-
 	isMap := elemTyp.Kind() == reflect.Map
 
 	var structFields map[string]int
@@ -72,25 +59,18 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 	}
 
 	var headers []string
+	var firstItem T
+	var hasFirstItem bool
 
-	// Determine headers
 	if len(opts.Headers) > 0 {
 		headers = opts.Headers
 	} else {
-		// Check if type implements RecordHeaderProvider
+		// Check RecordHeaderProvider
 		sample := reflect.New(elemTyp)
 		if hp, ok := sample.Interface().(RecordHeaderProvider); ok {
 			headers = hp.CSVHeaders()
 		} else if hp, ok := sample.Elem().Interface().(RecordHeaderProvider); ok {
 			headers = hp.CSVHeaders()
-		} else if isMap {
-			first := reflect.ValueOf(v[0])
-			if isPtr {
-				first = first.Elem()
-			}
-			for _, key := range first.MapKeys() {
-				headers = append(headers, key.String())
-			}
 		} else if elemTyp.Kind() == reflect.Struct {
 			for i := 0; i < elemTyp.NumField(); i++ {
 				field := elemTyp.Field(i)
@@ -115,8 +95,40 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 
 				headers = append(headers, name)
 			}
+		} else if isMap {
+			// Read the first item from the generator to discover map keys as headers
+			item, keepGoing, err := fn()
+			if err != nil {
+				return err
+			}
+			if !keepGoing {
+				return nil // empty map stream
+			}
+			firstItem = item
+			hasFirstItem = true
+
+			val := reflect.ValueOf(firstItem)
+			if isPtr {
+				val = val.Elem()
+			}
+			for _, key := range val.MapKeys() {
+				headers = append(headers, key.String())
+			}
 		} else {
 			return fmt.Errorf("unsupported type %v: must be a struct, map, or implement RecordHeaderProvider", elemTyp)
+		}
+	}
+
+	// Precompile field mapping from header index to struct field index
+	var headerToField []int
+	if structFields != nil {
+		headerToField = make([]int, len(headers))
+		for hIdx, h := range headers {
+			if fIdx, ok := structFields[strings.ToLower(h)]; ok {
+				headerToField[hIdx] = fIdx
+			} else {
+				headerToField[hIdx] = -1
+			}
 		}
 	}
 
@@ -124,12 +136,11 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 		return fmt.Errorf("failed to write headers: %w", err)
 	}
 
-	// Write rows
-	for i, item := range v {
+	writeItem := func(rowIdx int, item T) error {
 		val := reflect.ValueOf(item)
 		if isPtr {
 			if val.IsNil() {
-				continue
+				return nil
 			}
 			val = val.Elem()
 		}
@@ -141,7 +152,7 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 			if m, ok := val.Addr().Interface().(RecordMarshaler); ok {
 				r, err := m.MarshalCSVRecord()
 				if err != nil {
-					return fmt.Errorf("failed to marshal record at row %d: %w", i+1, err)
+					return fmt.Errorf("failed to marshal record at row %d: %w", rowIdx, err)
 				}
 				row = r
 				marshaled = true
@@ -152,7 +163,7 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 			if m, ok := ptr.Interface().(RecordMarshaler); ok {
 				r, err := m.MarshalCSVRecord()
 				if err != nil {
-					return fmt.Errorf("failed to marshal record at row %d: %w", i+1, err)
+					return fmt.Errorf("failed to marshal record at row %d: %w", rowIdx, err)
 				}
 				row = r
 				marshaled = true
@@ -163,7 +174,7 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 			if m, ok := val.Interface().(RecordMarshaler); ok {
 				r, err := m.MarshalCSVRecord()
 				if err != nil {
-					return fmt.Errorf("failed to marshal record at row %d: %w", i+1, err)
+					return fmt.Errorf("failed to marshal record at row %d: %w", rowIdx, err)
 				}
 				row = r
 				marshaled = true
@@ -178,20 +189,19 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 					if mapVal.IsValid() {
 						str, err := getStringValue(mapVal)
 						if err != nil {
-							return fmt.Errorf("row %d column %q: %w", i+1, header, err)
+							return fmt.Errorf("row %d column %q: %w", rowIdx, header, err)
 						}
 						row[j] = str
 					}
 				}
 			} else {
-				for hIdx, header := range headers {
-					fieldIdx, ok := structFields[strings.ToLower(header)]
-					if !ok {
+				for hIdx, fIdx := range headerToField {
+					if fIdx < 0 {
 						continue
 					}
-					str, err := getStringValue(val.Field(fieldIdx))
+					str, err := getStringValue(val.Field(fIdx))
 					if err != nil {
-						return fmt.Errorf("row %d column %q: %w", i+1, header, err)
+						return fmt.Errorf("row %d column %q: %w", rowIdx, headers[hIdx], err)
 					}
 					row[hIdx] = str
 				}
@@ -199,11 +209,86 @@ func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
 		}
 
 		if err := csvW.Write(row); err != nil {
-			return fmt.Errorf("failed to write row %d: %w", i+1, err)
+			return fmt.Errorf("failed to write row %d: %w", rowIdx, err)
 		}
+		return nil
+	}
+
+	lineIdx := 1
+	if hasFirstItem {
+		if err := writeItem(lineIdx, firstItem); err != nil {
+			return err
+		}
+		lineIdx++
+	}
+
+	for {
+		item, keepGoing, err := fn()
+		if err != nil {
+			return err
+		}
+		if !keepGoing {
+			break
+		}
+
+		if err := writeItem(lineIdx, item); err != nil {
+			return err
+		}
+		lineIdx++
 	}
 
 	return nil
+}
+
+// FormatReadCloser returns an io.ReadCloser that provides the CSV-encoded representation
+// of elements retrieved by calling fn. It streams the output via an io.Pipe and does
+// not buffer the entire CSV in memory. The caller must close the reader when finished.
+func FormatReadCloser[T any](opts Options, fn func() (T, bool, error)) io.ReadCloser {
+	r, w := io.Pipe()
+
+	go func() {
+		var err error
+		defer func() {
+			w.CloseWithError(err)
+		}()
+		err = FormatStream(w, opts, fn)
+	}()
+
+	return r
+}
+
+// FormatReader streams the CSV-encoded representation of elements produced by fn to consumer.
+// It automatically closes the underlying stream once consumer completes.
+func FormatReader[T any](opts Options, fn func() (T, bool, error), consumer func(r io.Reader) error) error {
+	r := FormatReadCloser(opts, fn)
+	defer r.Close()
+	return consumer(r)
+}
+
+// FormatWriter marshals the slice v into CSV and writes it to w.
+func FormatWriter[T any](w io.Writer, v []T, opts Options) error {
+	if len(v) == 0 {
+		return nil
+	}
+	i := 0
+	return FormatStream(w, opts, func() (T, bool, error) {
+		if i >= len(v) {
+			var zero T
+			return zero, false, nil
+		}
+		item := v[i]
+		i++
+		return item, true, nil
+	})
+}
+
+// Format marshals the slice v into CSV and returns it as a blobz.Blob.
+func Format[T any](v []T, opts Options) (blobz.Blob, error) {
+	var buf strings.Builder
+	if err := FormatWriter(&buf, v, opts); err != nil {
+		return nil, err
+	}
+	return blobz.New(buf.String()), nil
 }
 
 func getStringValue(v reflect.Value) (string, error) {
