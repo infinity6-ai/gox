@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 
 	"github.com/infinity6-ai/gox/commonz/deferz"
@@ -71,6 +72,9 @@ func writeResponse[T apiz.Api](nResp *httpzclient.Resp, api T) error {
 		if err != nil {
 			return fmt.Errorf("%w: error parsing resp headers", err)
 		}
+	}
+	if nResp.StatusCode == http.StatusNotModified || nResp.StatusCode == http.StatusNoContent || nResp.StatusCode == http.StatusResetContent {
+		return nil
 	}
 	if refs.RespBody != nil {
 		_, err := jsonz.ParseReader(nResp.Body, refs.RespBody)
