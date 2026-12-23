@@ -1,5 +1,5 @@
-// Package cloudrun provides Google Cloud Run integration aliases for flowz cluster tasks.
-package cloudrun
+// Package flowztkcloudrun provides Google Cloud Run integration aliases for flowz cluster tasks.
+package flowztkcloudrun
 
 import (
 	"github.com/infinity6-ai/gox/flowz/flowz"

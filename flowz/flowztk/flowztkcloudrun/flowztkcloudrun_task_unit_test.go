@@ -1,4 +1,4 @@
-package cloudrun
+package flowztkcloudrun
 
 import (
 	"context"
@@ -36,7 +36,7 @@ func TestUnitCloudRunAlias(t *testing.T) {
 
 		inPipe := sliceflowz.NewPipe([]string{"img1", "img2"}, 1)
 
-		// Instantiate via cloudrun.NewTask
+		// Instantiate via flowztkcloudrun.NewTask
 		crTask := NewTask[string, string]("cloudrun_task", inPipe, Options{
 			WorkerURL:  ts.URL,
 			HTTPClient: ts.Client(),

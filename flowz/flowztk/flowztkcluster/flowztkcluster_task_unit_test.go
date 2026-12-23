@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/infinity6-ai/gox/flowz/cluster/clusterframe"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/internal/clusterframe"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )

@@ -2,7 +2,7 @@
 package cluster
 
 import (
-	"github.com/infinity6-ai/gox/flowz/cluster/clusterframe"
+	"github.com/infinity6-ai/gox/flowz/internal/clusterframe"
 )
 
 // WriteFrame writes a 4-byte big-endian length prefix followed by data to w.
