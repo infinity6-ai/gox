@@ -8,6 +8,17 @@ type Options[T any, S any, R any] struct {
 	// MaxConcurrency specifies the maximum number of worker routines draining splits in parallel. Defaults to 4 if <= 0.
 	MaxConcurrency int
 
+	// IgnoreSplitsOrdering specifies that splits can be reduced immediately as they complete,
+	// ignoring inPipe.IsSplitsOrdered() to eliminate head-of-line blocking and memory buffering.
+	IgnoreSplitsOrdering bool
+
+	// IgnoreElementsOrdering specifies that element ordering within each split is not required by this consumer.
+	IgnoreElementsOrdering bool
+
+	// MaxPendingSplits limits the number of completed splits buffered in memory when split ordering is enforced.
+	// When pending splits reach this ceiling, backpressure pauses pulling new splits. Defaults to MaxConcurrency * 2 if <= 0.
+	MaxPendingSplits int
+
 	// BeginResult initializes the master result object at DAG start.
 	BeginResult func(ctx context.Context) (R, error)
 

@@ -16,15 +16,16 @@ import (
 // It implements task.Task for execution within the central capacity scheduler.
 type Consumer[T any, S any, R any] struct {
 	task.Base
-	mu             sync.Mutex
-	inPipe         flowz.Pipe[T]
-	opts           Options[T, S, R]
-	maxConcurrency int
-	initialized    bool
-	result         R
-	seq            int
-	nextSeq        int
-	pending        map[int]S
+	mu               sync.Mutex
+	inPipe           flowz.Pipe[T]
+	opts             Options[T, S, R]
+	maxConcurrency   int
+	maxPendingSplits int
+	initialized      bool
+	result           R
+	seq              int
+	nextSeq          int
+	pending          map[int]S
 }
 
 // New creates a new Consumer task attached to the provided input Pipe.
@@ -33,11 +34,16 @@ func New[T any, S any, R any](in flowz.Pipe[T], opts Options[T, S, R]) *Consumer
 	if concurrency <= 0 {
 		concurrency = 4
 	}
+	maxPending := opts.MaxPendingSplits
+	if maxPending <= 0 {
+		maxPending = concurrency * 2
+	}
 	c := &Consumer[T, S, R]{
-		inPipe:         in,
-		opts:           opts,
-		maxConcurrency: concurrency,
-		pending:        make(map[int]S),
+		inPipe:           in,
+		opts:             opts,
+		maxConcurrency:   concurrency,
+		maxPendingSplits: maxPending,
+		pending:          make(map[int]S),
 	}
 	if in != nil {
 		c.SetName(fmt.Sprintf("consume(%s)", in.Name()))
@@ -72,6 +78,32 @@ func (c *Consumer[T, S, R]) Result() R {
 	return c.result
 }
 
+// ShouldOrderSplits reports whether this consumer will enforce split sequence ordering during reduction.
+func (c *Consumer[T, S, R]) ShouldOrderSplits() bool {
+	return c.shouldOrderSplits()
+}
+
+// ShouldOrderElements reports whether element ordering within splits is enforced.
+func (c *Consumer[T, S, R]) ShouldOrderElements() bool {
+	if c.opts.IgnoreElementsOrdering {
+		return false
+	}
+	if c.inPipe != nil && !c.inPipe.IsElementsOrdered() {
+		return false
+	}
+	return true
+}
+
+func (c *Consumer[T, S, R]) shouldOrderSplits() bool {
+	if c.opts.IgnoreSplitsOrdering {
+		return false
+	}
+	if c.inPipe != nil && !c.inPipe.IsSplitsOrdered() {
+		return false
+	}
+	return true
+}
+
 // RunBegin initializes the master result object before any worker is dispatched.
 func (c *Consumer[T, S, R]) RunBegin(ctx context.Context) error {
 	c.mu.Lock()
@@ -99,6 +131,15 @@ func (c *Consumer[T, S, R]) initResult(ctx context.Context) error {
 func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 	if ctx.Err() != nil || c.Status() >= task.StatusFinalizing || c.inPipe == nil {
 		return 0
+	}
+
+	if c.shouldOrderSplits() {
+		c.mu.Lock()
+		pendingCount := len(c.pending)
+		c.mu.Unlock()
+		if pendingCount >= c.maxPendingSplits {
+			return 0
+		}
 	}
 
 	active := c.ActiveRoutines()
@@ -146,11 +187,21 @@ func (c *Consumer[T, S, R]) claimNextSplit(ctx context.Context) (flowz.Split[T],
 	return split, mySeq, nil
 }
 
-// storeAndReduce places the completed split accumulator into pending, drains contiguous splits,
-// and delegates to the user's Reduce function in sequence order.
+// storeAndReduce handles split accumulation completion. If split ordering is relaxed, it reduces
+// immediately. If ordering is enforced, it resequences splits by sequence ID and reduces contiguous runs.
 func (c *Consumer[T, S, R]) storeAndReduce(ctx context.Context, mySeq int, acc S) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if !c.shouldOrderSplits() {
+		if c.opts.Reduce == nil {
+			return fmt.Errorf("consumer reduce: Reduce is required")
+		}
+		if err := c.opts.Reduce(ctx, c.result, []S{acc}); err != nil {
+			return fmt.Errorf("consumer reduce: %w", err)
+		}
+		return nil
+	}
 
 	c.pending[mySeq] = acc
 
@@ -209,11 +260,11 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		return fmt.Errorf("consumer begin slice: %w", err)
 	}
 
-	readFn := func(elements []T) (int, error) {
+	consumeFn := func(elements []T) (int, error) {
 		return split.Read(ctx, elements)
 	}
 
-	if err := c.opts.Consume(ctx, acc, readFn); err != nil {
+	if err := c.opts.Consume(ctx, acc, consumeFn); err != nil {
 		return fmt.Errorf("consumer consume: %w", err)
 	}
 
@@ -235,7 +286,7 @@ func (c *Consumer[T, S, R]) RunFinalize(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if len(c.pending) > 0 {
+	if c.shouldOrderSplits() && len(c.pending) > 0 {
 		return fmt.Errorf("consumer finalize: %d unreduced pending splits remaining", len(c.pending))
 	}
 

@@ -17,11 +17,12 @@ import (
 
 func TestUnitConsumer(t *testing.T) {
 	type testScenario struct {
-		name          string
-		inputSplits   [][]int
-		expectedSum   int
-		expectedCount int
-		expectedCalls int
+		name                 string
+		inputSplits          [][]int
+		ignoreSplitsOrdering bool
+		expectedSum          int
+		expectedCount        int
+		expectedCalls        int
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -42,7 +43,7 @@ func TestUnitConsumer(t *testing.T) {
 		}
 		require.NoError(t, pw.Close())
 
-		// We will test an inline MapReduce that computes Sum, Count, and tracks hook calls.
+		// Inline MapReduce computing Sum, Count, and tracking hook calls.
 		type Result struct {
 			Sum          int
 			Count        int
@@ -60,7 +61,8 @@ func TestUnitConsumer(t *testing.T) {
 		var globalReduceCalls atomic.Int32
 
 		opts := Options[int, *Acc, *Result]{
-			MaxConcurrency: 4,
+			MaxConcurrency:       4,
+			IgnoreSplitsOrdering: s.ignoreSplitsOrdering,
 			BeginResult: func(ctx context.Context) (*Result, error) {
 				return &Result{BeginResCall: 1}, nil
 			},
@@ -130,19 +132,88 @@ func TestUnitConsumer(t *testing.T) {
 			inputSplits:   [][]int{{1, 2, 3, 4, 5}},
 			expectedSum:   15,
 			expectedCount: 5,
-			expectedCalls: 1, // One split = one reduce call
+			expectedCalls: 1,
 		})
 	})
 
-	t.Run("Scenario_MultiSplit", func(t *testing.T) {
+	t.Run("Scenario_MultiSplit_Ordered", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "multiple splits concurrently reduced",
+			name:          "multiple splits concurrently reduced in order",
 			inputSplits:   [][]int{{1, 2}, {3, 4}, {5, 6}, {7, 8}},
 			expectedSum:   36,
 			expectedCount: 8,
-			expectedCalls: 4, // In a perfectly isolated test without blocking, they might arrive separately, so up to 4 calls.
+			expectedCalls: 4,
 		})
 	})
+
+	t.Run("Scenario_MultiSplit_Unordered", func(t *testing.T) {
+		check(t, testScenario{
+			name:                 "multiple splits reduced immediately out-of-order",
+			inputSplits:          [][]int{{1, 2}, {3, 4}, {5, 6}, {7, 8}},
+			ignoreSplitsOrdering: true,
+			expectedSum:          36,
+			expectedCount:        8,
+			expectedCalls:        4,
+		})
+	})
+}
+
+func TestUnitConsumer_OrderingFlags(t *testing.T) {
+	pw := flowz.NewPipe[int](flowz.BufferOptions{})
+
+	optsDefault := Options[int, *int, *int]{}
+	cDefault := New(pw.Pipe(), optsDefault)
+	require.True(t, cDefault.ShouldOrderSplits())
+	require.True(t, cDefault.ShouldOrderElements())
+
+	optsRelaxed := Options[int, *int, *int]{
+		IgnoreSplitsOrdering:   true,
+		IgnoreElementsOrdering: true,
+	}
+	cRelaxed := New(pw.Pipe(), optsRelaxed)
+	require.False(t, cRelaxed.ShouldOrderSplits())
+	require.False(t, cRelaxed.ShouldOrderElements())
+}
+
+func TestUnitConsumer_Backpressure(t *testing.T) {
+	ctx := context.Background()
+	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
+
+	opts := Options[int, *int, *int]{
+		MaxConcurrency:   2,
+		MaxPendingSplits: 2,
+		BeginResult:      func(ctx context.Context) (*int, error) { return new(int), nil },
+		BeginSlice:       func(ctx context.Context) (*int, error) { return new(int), nil },
+		Consume:          func(ctx context.Context, acc *int, read func([]int) (int, error)) error { return nil },
+		Reduce:           func(ctx context.Context, result *int, splits []*int) error { return nil },
+	}
+
+	c := New(pw.Pipe(), opts)
+	st := mockstate.New(mockstate.Options{Status: task.StatusRunning})
+	c.SetState(st)
+
+	// Artificially populate pending splits to hit MaxPendingSplits ceiling
+	c.mu.Lock()
+	c.pending[1] = new(int)
+	c.pending[2] = new(int)
+	c.mu.Unlock()
+
+	// RoutineDemand should backpressure to 0
+	require.Equal(t, 0, c.RoutineDemand(ctx), "expected backpressure to halt RoutineDemand when pending limit reached")
+
+	// Clear pending splits
+	c.mu.Lock()
+	delete(c.pending, 1)
+	delete(c.pending, 2)
+	c.mu.Unlock()
+
+	// With an empty pipe and SplitCount not at EOF, RoutineDemand returns 0 splits available
+	// But let's add a split and verify demand is positive
+	sp := flowz.NewSliceSplit([]int{1, 2}, true)
+	_, err := pw.SendSplits(ctx, []flowz.Split[int]{sp})
+	require.NoError(t, err)
+
+	require.True(t, c.RoutineDemand(ctx) > 0, "demand should become positive once pending is cleared and split is available")
 }
 
 func TestUnitConsumer_Errors(t *testing.T) {
@@ -179,7 +250,6 @@ func TestUnitConsumer_Errors(t *testing.T) {
 				if s.hookToFail == "Consume" {
 					return fmt.Errorf("injected Consume err")
 				}
-				// Drain the split so it completes
 				buf := make([]int, 256)
 				for {
 					if _, err := read(buf); err == io.EOF {
