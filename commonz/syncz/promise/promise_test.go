@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,18 +149,21 @@ func TestUnitPromiseWait(t *testing.T) {
 
 func TestUnitPromiseAsyncV(t *testing.T) {
 	ctx := context.Background()
-	x := "a1"
+	var x atomic.Pointer[string]
+	initVal := "a1"
+	nextVal := "a2"
+	x.Store(&initVal)
 	p1 := promise.AsyncV(ctx, func() {
 		time.Sleep(50 * time.Millisecond)
-		x = "a2"
+		x.Store(&nextVal)
 	})
 	defer p1.WaitDeferrable()
 
 	assert.False(t, p1.IsResolved())
-	assert.Equal(t, "a1", x)
+	assert.Equal(t, "a1", *x.Load())
 
 	assert.Nil(t, p1.GetV())
 	assert.True(t, p1.IsResolved())
-	assert.Equal(t, "a2", x)
+	assert.Equal(t, "a2", *x.Load())
 
 }

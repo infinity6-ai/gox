@@ -110,5 +110,5 @@ errorz.Check(err)
 To run Unit, Web, and Remote tests, use the following command:
 
 ```bash
-go test -run '^(TestUnit.*|TestWeb.*|TestRemote.*)$' ./...
+go test -race -run '^(TestUnit.*|TestWeb.*|TestRemote.*)$' ./...
 ```
