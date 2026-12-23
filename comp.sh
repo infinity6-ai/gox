@@ -27,7 +27,7 @@ function cmd_codegen() {
 }
 
 function cmd_test_unit() {
-  go test -run '^TestUnit.*$' ./... "$@" 
+  go test -race -run '^TestUnit.*$' ./... "$@" 
   [ ! -f cmd_unit_test.sh ] || ./cmd_unit_test.sh all
 }
 
