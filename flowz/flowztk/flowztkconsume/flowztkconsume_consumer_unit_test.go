@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,7 +24,7 @@ func TestUnitConsumer(t *testing.T) {
 		ignoreSplitsOrdering bool
 		expectedSum          int
 		expectedCount        int
-		expectedCalls        int
+		expectedSplitSums    []int
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -58,7 +60,9 @@ func TestUnitConsumer(t *testing.T) {
 			FinSlcCall   int
 		}
 
-		var globalReduceCalls atomic.Int32
+		var globalSplitsReduced atomic.Int32
+		var mu sync.Mutex
+		var reducedSplitSums []int
 
 		opts := Options[int, *Acc, *Result]{
 			MaxConcurrency:       4,
@@ -91,12 +95,15 @@ func TestUnitConsumer(t *testing.T) {
 				return nil
 			},
 			Reduce: func(ctx context.Context, result *Result, accs []*Acc) error {
-				globalReduceCalls.Add(1)
+				mu.Lock()
+				defer mu.Unlock()
+				globalSplitsReduced.Add(int32(len(accs)))
 				for _, a := range accs {
 					require.Equal(t, 1, a.BeginSlcCall)
 					require.Equal(t, 1, a.FinSlcCall)
 					result.Sum += a.Sum
 					result.Count += a.Count
+					reducedSplitSums = append(reducedSplitSums, a.Sum)
 				}
 				return nil
 			},
@@ -113,36 +120,54 @@ func TestUnitConsumer(t *testing.T) {
 		require.Equal(t, 1, res.FinResCall, "FinalizeResult should be called exactly once")
 		require.Equal(t, s.expectedSum, res.Sum)
 		require.Equal(t, s.expectedCount, res.Count)
-		require.Equal(t, int32(s.expectedCalls), globalReduceCalls.Load(), "Reduce calls did not match expected")
+		require.Equal(t, len(s.inputSplits), int(globalSplitsReduced.Load()), "Total reduced splits did not match expected")
+
+		if s.expectedSplitSums != nil {
+			mu.Lock()
+			defer mu.Unlock()
+			if s.ignoreSplitsOrdering {
+				// In unordered mode, elements may arrive in any order, but all must be present
+				gotSorted := make([]int, len(reducedSplitSums))
+				copy(gotSorted, reducedSplitSums)
+				sort.Ints(gotSorted)
+				expSorted := make([]int, len(s.expectedSplitSums))
+				copy(expSorted, s.expectedSplitSums)
+				sort.Ints(expSorted)
+				require.Equal(t, expSorted, gotSorted)
+			} else {
+				// In ordered mode, sequence order must be strictly preserved
+				require.Equal(t, s.expectedSplitSums, reducedSplitSums)
+			}
+		}
 	}
 
 	t.Run("Scenario_Empty", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "empty stream triggers lifecycle but no reduction",
-			inputSplits:   nil,
-			expectedSum:   0,
-			expectedCount: 0,
-			expectedCalls: 0,
+			name:              "empty stream triggers lifecycle but no reduction",
+			inputSplits:       nil,
+			expectedSum:       0,
+			expectedCount:     0,
+			expectedSplitSums: nil,
 		})
 	})
 
 	t.Run("Scenario_SingleSplit", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "single split maps and reduces properly",
-			inputSplits:   [][]int{{1, 2, 3, 4, 5}},
-			expectedSum:   15,
-			expectedCount: 5,
-			expectedCalls: 1,
+			name:              "single split maps and reduces properly",
+			inputSplits:       [][]int{{1, 2, 3, 4, 5}},
+			expectedSum:       15,
+			expectedCount:     5,
+			expectedSplitSums: []int{15},
 		})
 	})
 
 	t.Run("Scenario_MultiSplit_Ordered", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "multiple splits concurrently reduced in order",
-			inputSplits:   [][]int{{1, 2}, {3, 4}, {5, 6}, {7, 8}},
-			expectedSum:   36,
-			expectedCount: 8,
-			expectedCalls: 4,
+			name:              "multiple splits concurrently reduced in strict sequence order",
+			inputSplits:       [][]int{{1, 2}, {3, 4}, {5, 6}, {7, 8}},
+			expectedSum:       36,
+			expectedCount:     8,
+			expectedSplitSums: []int{3, 7, 11, 15}, // 1+2=3, 3+4=7, 5+6=11, 7+8=15 in exact order
 		})
 	})
 
@@ -153,7 +178,7 @@ func TestUnitConsumer(t *testing.T) {
 			ignoreSplitsOrdering: true,
 			expectedSum:          36,
 			expectedCount:        8,
-			expectedCalls:        4,
+			expectedSplitSums:    []int{3, 7, 11, 15},
 		})
 	})
 }
