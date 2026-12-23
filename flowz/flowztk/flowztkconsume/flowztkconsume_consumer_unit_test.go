@@ -241,6 +241,33 @@ func TestUnitConsumer_Backpressure(t *testing.T) {
 	require.True(t, c.RoutineDemand(ctx) > 0, "demand should become positive once pending is cleared and split is available")
 }
 
+func TestUnitConsumer_ConcurrencyScaling(t *testing.T) {
+	ctx := context.Background()
+	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
+
+	// Send 10 splits into the pipe
+	var splits []flowz.Split[int]
+	for i := 0; i < 10; i++ {
+		splits = append(splits, flowz.NewSliceSplit([]int{i}, true))
+	}
+	_, err := pw.SendSplits(ctx, splits)
+	require.NoError(t, err)
+
+	// A. Unconstrained: MaxConcurrency = 0 (or unspecified)
+	cUnconstrained := New(pw.Pipe(), Options[int, *int, *int]{})
+	st1 := mockstate.New(mockstate.Options{Status: task.StatusRunning})
+	cUnconstrained.SetState(st1)
+	require.Equal(t, 10, cUnconstrained.RoutineDemand(ctx), "unconstrained consumer should demand all 10 ready splits")
+
+	// B. Constrained: MaxConcurrency = 3
+	cConstrained := New(pw.Pipe(), Options[int, *int, *int]{
+		MaxConcurrency: 3,
+	})
+	st2 := mockstate.New(mockstate.Options{Status: task.StatusRunning})
+	cConstrained.SetState(st2)
+	require.Equal(t, 3, cConstrained.RoutineDemand(ctx), "constrained consumer should cap demand at MaxConcurrency")
+}
+
 func TestUnitConsumer_Errors(t *testing.T) {
 	type testScenario struct {
 		name          string

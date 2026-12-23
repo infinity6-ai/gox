@@ -1,12 +1,17 @@
 // Package flowztkconsume provides a parallel terminal consumer task that accumulates per-split state and incrementally reduces splits into a final result.
 package flowztkconsume
 
-import "context"
+import (
+	"context"
+
+	"github.com/infinity6-ai/gox/flowz/flowz"
+)
 
 // Options configures the Consumer terminal stage.
 type Options[T any, S any, R any] struct {
-	// MaxConcurrency specifies the maximum number of worker routines draining splits in parallel. Defaults to 4 if <= 0.
-	MaxConcurrency int
+	// MaxConcurrency specifies the maximum number of worker routines draining splits in parallel.
+	// A value <= 0 represents unconstrained concurrency (scaling up to available scheduler routines).
+	MaxConcurrency flowz.Concurrency
 
 	// IgnoreSplitsOrdering specifies that splits can be reduced immediately as they complete,
 	// ignoring inPipe.IsSplitsOrdered() to eliminate head-of-line blocking and memory buffering.
@@ -16,7 +21,7 @@ type Options[T any, S any, R any] struct {
 	IgnoreElementsOrdering bool
 
 	// MaxPendingSplits limits the number of completed splits buffered in memory when split ordering is enforced.
-	// When pending splits reach this ceiling, backpressure pauses pulling new splits. Defaults to MaxConcurrency * 2 if <= 0.
+	// When pending splits reach this ceiling, backpressure pauses pulling new splits. Defaults to 64 if <= 0.
 	MaxPendingSplits int
 
 	// BeginResult initializes the master result object at DAG start.

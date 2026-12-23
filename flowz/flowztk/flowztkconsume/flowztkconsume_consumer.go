@@ -19,7 +19,7 @@ type Consumer[T any, S any, R any] struct {
 	mu               sync.Mutex
 	inPipe           flowz.Pipe[T]
 	opts             Options[T, S, R]
-	maxConcurrency   int
+	maxConcurrency   flowz.Concurrency
 	maxPendingSplits int
 	initialized      bool
 	result           R
@@ -30,18 +30,18 @@ type Consumer[T any, S any, R any] struct {
 
 // New creates a new Consumer task attached to the provided input Pipe.
 func New[T any, S any, R any](in flowz.Pipe[T], opts Options[T, S, R]) *Consumer[T, S, R] {
-	concurrency := opts.MaxConcurrency
-	if concurrency <= 0 {
-		concurrency = 4
-	}
 	maxPending := opts.MaxPendingSplits
 	if maxPending <= 0 {
-		maxPending = concurrency * 2
+		if !opts.MaxConcurrency.IsNull() {
+			maxPending = int(opts.MaxConcurrency) * 2
+		} else {
+			maxPending = 64
+		}
 	}
 	c := &Consumer[T, S, R]{
 		inPipe:           in,
 		opts:             opts,
-		maxConcurrency:   concurrency,
+		maxConcurrency:   opts.MaxConcurrency,
 		maxPendingSplits: maxPending,
 		pending:          make(map[int]S),
 	}
@@ -151,14 +151,16 @@ func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 			}
 			return 0
 		}
-		demand := min(ready, c.maxConcurrency) - active
+		target := c.maxConcurrency.Get(1, ready)
+		demand := target - active
 		if demand < 0 {
 			return 0
 		}
 		return demand
 	}
 
-	demand := c.maxConcurrency - active
+	target := c.maxConcurrency.Get(1, 1)
+	demand := target - active
 	if demand < 0 {
 		return 0
 	}
