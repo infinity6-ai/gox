@@ -16,8 +16,9 @@ type ReduceOptions struct {
 	// BatchSize specifies the maximum elements packed into a single emitted split. Defaults to 100 if <= 0.
 	BatchSize int
 
-	// MaxConcurrency specifies maximum worker routines for parallel split processing. Defaults to 4 if <= 0.
-	MaxConcurrency int
+	// MaxConcurrency specifies maximum worker routines for parallel split processing.
+	// A value <= 0 represents unconstrained concurrency (scaling up to available scheduler routines).
+	MaxConcurrency flowz.Concurrency
 
 	// BufferMinBytes sets the minimum memory ceiling for the output buffer. Defaults to 64KB if <= 0.
 	BufferMinBytes int64
@@ -31,7 +32,7 @@ type reduceByKeyTask[K comparable, V any] struct {
 	in             flowz.Pipe[KV[K, V]]
 	reduceFn       func(V, V) V
 	batchSize      int
-	maxConcurrency int
+	maxConcurrency flowz.Concurrency
 	outWriter      flowz.PipeWriter[KV[K, V]]
 	outPipe        flowz.Pipe[KV[K, V]]
 	mu             sync.Mutex
@@ -43,10 +44,6 @@ func ReduceByKey[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceOption
 	batchSize := opts.BatchSize
 	if batchSize <= 0 {
 		batchSize = 100
-	}
-	maxConcurrency := opts.MaxConcurrency
-	if maxConcurrency <= 0 {
-		maxConcurrency = 4
 	}
 	minBytes := opts.BufferMinBytes
 	if minBytes <= 0 {
@@ -66,7 +63,7 @@ func ReduceByKey[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceOption
 		in:             in,
 		reduceFn:       reduceFn,
 		batchSize:      batchSize,
-		maxConcurrency: maxConcurrency,
+		maxConcurrency: opts.MaxConcurrency,
 		outWriter:      pw,
 		outPipe:        pw.Pipe(),
 		global:         make(map[K]V),
@@ -89,14 +86,16 @@ func (t *reduceByKeyTask[K, V]) RoutineDemand(ctx context.Context) int {
 			}
 			return 0
 		}
-		demand := min(ready, t.maxConcurrency) - active
+		target := t.maxConcurrency.Get(1, ready)
+		demand := target - active
 		if demand < 0 {
 			return 0
 		}
 		return demand
 	}
 
-	demand := t.maxConcurrency - active
+	target := t.maxConcurrency.Get(1, 1)
+	demand := target - active
 	if demand < 0 {
 		return 0
 	}

@@ -133,7 +133,7 @@ func TestUnitToChanSchedulerIntegration(t *testing.T) {
 	type testScenario struct {
 		name       string
 		itemCount  int
-		concurGrid int
+		concurGrid flowz.Concurrency
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -157,7 +157,7 @@ func TestUnitToChanSchedulerIntegration(t *testing.T) {
 		})
 
 		sched := scheduler.New(scheduler.Options{
-			MaxRoutines: s.concurGrid,
+			MaxRoutines: int(s.concurGrid),
 		})
 		sched.Register(toTask)
 

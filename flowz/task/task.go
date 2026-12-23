@@ -123,7 +123,5 @@ func (b *Base) RunFinalize(ctx context.Context) error {
 
 // NewTask creates a new Task that consumes splits from in and executes runFn for each split.
 func NewTask[T any](in flowz.Pipe[T], runFn func(ctx context.Context, split flowz.Split[T]) error) Task {
-	return NewLocalTask(in, runFn, LocalTaskOptions{
-		MaxConcurrency: 4,
-	})
+	return NewLocalTask(in, runFn, LocalTaskOptions{})
 }

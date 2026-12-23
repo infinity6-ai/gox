@@ -19,8 +19,9 @@ type TaskOptions struct {
 	// WorkerURL is the endpoint of the remote worker service (e.g. "https://worker.run.app" or test server URL).
 	WorkerURL string
 
-	// MaxConcurrency limits how many concurrent remote HTTP/2 split streams can be active. Defaults to 4 if <= 0.
-	MaxConcurrency int
+	// MaxConcurrency limits how many concurrent remote HTTP/2 split streams can be active.
+	// A value <= 0 represents unconstrained concurrency (scaling up to available scheduler routines).
+	MaxConcurrency flowz.Concurrency
 
 	// HTTPClient is an optional custom HTTP client (e.g. configured with HTTP/2 transport).
 	HTTPClient *http.Client
@@ -36,7 +37,7 @@ type ClusterTask[In, Out any] struct {
 	taskName       string
 	inPipe         flowz.Pipe[In]
 	workerURL      string
-	maxConcurrency int
+	maxConcurrency flowz.Concurrency
 	httpClient     *http.Client
 	outWriter      flowz.PipeWriter[Out]
 	outPipe        flowz.Pipe[Out]
@@ -47,11 +48,6 @@ type ClusterTask[In, Out any] struct {
 
 // NewTask creates a new ClusterTask that streams splits from inPipe to remote workerURL.
 func NewTask[In, Out any](taskName string, inPipe flowz.Pipe[In], opts TaskOptions) *ClusterTask[In, Out] {
-	maxConcurrency := opts.MaxConcurrency
-	if maxConcurrency <= 0 {
-		maxConcurrency = 4
-	}
-
 	client := opts.HTTPClient
 	if client == nil {
 		client = http.DefaultClient
@@ -71,7 +67,7 @@ func NewTask[In, Out any](taskName string, inPipe flowz.Pipe[In], opts TaskOptio
 		taskName:       taskName,
 		inPipe:         inPipe,
 		workerURL:      opts.WorkerURL,
-		maxConcurrency: maxConcurrency,
+		maxConcurrency: opts.MaxConcurrency,
 		httpClient:     client,
 		outWriter:      pw,
 		outPipe:        pw.Pipe(),
@@ -100,14 +96,16 @@ func (c *ClusterTask[In, Out]) RoutineDemand(ctx context.Context) int {
 			}
 			return 0
 		}
-		demand := min(ready, c.maxConcurrency) - active
+		target := c.maxConcurrency.Get(1, ready)
+		demand := target - active
 		if demand < 0 {
 			return 0
 		}
 		return demand
 	}
 
-	demand := c.maxConcurrency - active
+	target := c.maxConcurrency.Get(1, 1)
+	demand := target - active
 	if demand < 0 {
 		return 0
 	}

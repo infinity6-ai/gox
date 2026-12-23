@@ -30,7 +30,7 @@ func TestUnitLocalTaskRoutineDemand(t *testing.T) {
 	type testScenario struct {
 		name           string
 		splitsToSend   int
-		maxConcurrency int
+		maxConcurrency flowz.Concurrency
 		expectedDemand int
 	}
 
@@ -58,6 +58,12 @@ func TestUnitLocalTaskRoutineDemand(t *testing.T) {
 	}
 
 	t.Run("demand_capped_by_ready_splits_and_max_concurrency", func(t *testing.T) {
+		check(t, testScenario{
+			name:           "10 splits ready, maxConcurrency unconstrained (0) -> demand 10",
+			splitsToSend:   10,
+			maxConcurrency: 0,
+			expectedDemand: 10,
+		})
 		check(t, testScenario{
 			name:           "10 splits ready, maxConcurrency 4 -> demand 4",
 			splitsToSend:   10,

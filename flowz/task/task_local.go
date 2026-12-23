@@ -14,7 +14,7 @@ import (
 // LocalTaskOptions configures a local task execution stage.
 type LocalTaskOptions struct {
 	Name           string
-	MaxConcurrency int
+	MaxConcurrency flowz.Concurrency
 	Observer       observer.Observer
 	Stage          observer.StageInfo
 }
@@ -22,19 +22,15 @@ type LocalTaskOptions struct {
 // LocalTask wraps an arbitrary user-defined split processing closure into a Task.
 type LocalTask[T any] struct {
 	Base
-	inPipe   flowz.Pipe[T]
-	runFn    func(ctx context.Context, split flowz.Split[T]) error
-	maxJobs  int
-	observer observer.Observer
-	stage    observer.StageInfo
+	inPipe         flowz.Pipe[T]
+	runFn          func(ctx context.Context, split flowz.Split[T]) error
+	maxConcurrency flowz.Concurrency
+	observer       observer.Observer
+	stage          observer.StageInfo
 }
 
 // NewLocalTask creates a new LocalTask with configured concurrency and observability options.
 func NewLocalTask[T any](in flowz.Pipe[T], runFn func(ctx context.Context, split flowz.Split[T]) error, opts LocalTaskOptions) *LocalTask[T] {
-	maxJobs := opts.MaxConcurrency
-	if maxJobs <= 0 {
-		maxJobs = 4
-	}
 	name := opts.Name
 	if name == "" {
 		name = opts.Stage.ID
@@ -43,11 +39,11 @@ func NewLocalTask[T any](in flowz.Pipe[T], runFn func(ctx context.Context, split
 		name = "local_task"
 	}
 	t := &LocalTask[T]{
-		inPipe:   in,
-		runFn:    runFn,
-		maxJobs:  maxJobs,
-		observer: opts.Observer,
-		stage:    opts.Stage,
+		inPipe:         in,
+		runFn:          runFn,
+		maxConcurrency: opts.MaxConcurrency,
+		observer:       opts.Observer,
+		stage:          opts.Stage,
 	}
 	t.SetName(name)
 	return t
@@ -68,7 +64,7 @@ func (t *LocalTask[T]) RoutineDemand(ctx context.Context) int {
 			}
 			return 0
 		}
-		target := min(ready, t.maxJobs)
+		target := t.maxConcurrency.Get(1, ready)
 		demand := target - active
 		if demand < 0 {
 			return 0
@@ -76,7 +72,8 @@ func (t *LocalTask[T]) RoutineDemand(ctx context.Context) int {
 		return demand
 	}
 
-	demand := t.maxJobs - active
+	target := t.maxConcurrency.Get(1, 1)
+	demand := target - active
 	if demand < 0 {
 		return 0
 	}

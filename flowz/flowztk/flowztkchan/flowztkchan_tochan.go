@@ -17,8 +17,9 @@ type ToOptions struct {
 	// By default (false), ch is closed after all elements have been delivered.
 	KeepOpen bool
 
-	// MaxConcurrency limits how many worker routines can drain splits in parallel. Defaults to 1 if <= 0.
-	MaxConcurrency int
+	// MaxConcurrency limits how many worker routines can drain splits in parallel into outCh.
+	// Defaults to 1 if <= 0 to preserve strict FIFO element ordering into the Go channel.
+	MaxConcurrency flowz.Concurrency
 
 	// BatchSize specifies the buffer size used when reading elements from each split. Defaults to 256 if <= 0.
 	BatchSize int
@@ -33,7 +34,7 @@ type ToChanTask[T any] struct {
 	inPipe         flowz.Pipe[T]
 	outCh          chan<- T
 	keepOpen       bool
-	maxConcurrency int
+	maxConcurrency flowz.Concurrency
 	batchSize      int
 	closeOnce      sync.Once
 }
@@ -41,7 +42,7 @@ type ToChanTask[T any] struct {
 // NewToChanTask constructs a ToChanTask draining inPipe into outCh.
 func NewToChanTask[T any](in flowz.Pipe[T], outCh chan<- T, opts ToOptions) *ToChanTask[T] {
 	concurrency := opts.MaxConcurrency
-	if concurrency <= 0 {
+	if concurrency.IsNull() {
 		concurrency = 1
 	}
 	batchSize := opts.BatchSize
@@ -77,14 +78,16 @@ func (t *ToChanTask[T]) RoutineDemand(ctx context.Context) int {
 			}
 			return 0
 		}
-		demand := min(ready, t.maxConcurrency) - active
+		target := t.maxConcurrency.Get(1, ready)
+		demand := target - active
 		if demand < 0 {
 			return 0
 		}
 		return demand
 	}
 
-	demand := t.maxConcurrency - active
+	target := t.maxConcurrency.Get(1, 1)
+	demand := target - active
 	if demand < 0 {
 		return 0
 	}
@@ -141,6 +144,7 @@ func (t *ToChanTask[T]) closeCh() {
 		})
 	}
 }
+
 // RunFinalize closes the channel if keepOpen is false. Invoked once by the Scheduler when done.
 func (t *ToChanTask[T]) RunFinalize(ctx context.Context) error {
 	t.closeCh()
