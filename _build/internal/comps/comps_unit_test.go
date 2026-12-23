@@ -41,13 +41,14 @@ func TestUnitCompsRegistry(t *testing.T) {
 	}
 
 	all := All()
-	require.Len(t, all, 12, "expected 12 components")
+	require.Len(t, all, 13, "expected 13 components")
 
 	names := Names()
-	require.Len(t, names, 12)
+	require.Len(t, names, 13)
 	require.Equal(t, "versionz", names[0])
 	require.Equal(t, "commonz", names[1])
 	require.Equal(t, "brwjsz", names[11])
+	require.Equal(t, "flowz", names[12])
 
 	t.Run("Finds versionz component", func(t *testing.T) {
 		check(t, testScenario{
@@ -205,9 +206,9 @@ func TestUnitCompsValidateDirs(t *testing.T) {
 		}
 	}
 
-	t.Run("Validates all 12 components exist on disk with go.mod", func(t *testing.T) {
+	t.Run("Validates all 13 components exist on disk with go.mod", func(t *testing.T) {
 		check(t, testScenario{
-			name:    "Validates all 12 components exist on disk with go.mod",
+			name:    "Validates all 13 components exist on disk with go.mod",
 			repoDir: root,
 			comps:   All(),
 		})
