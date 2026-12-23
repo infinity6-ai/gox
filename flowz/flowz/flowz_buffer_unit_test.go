@@ -1,0 +1,211 @@
+package flowz
+
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestUnitPipeBufferAndReadiness(t *testing.T) {
+	type testScenario struct {
+		name string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+
+		writer := NewPipe[int](BufferOptions{
+			MinBytes: 1024,
+			MaxBytes: 1024 * 1024,
+		})
+		reader := writer.Pipe()
+
+		// Verify readiness aware
+		readyAware, ok := reader.(ReadinessAware)
+		require.True(t, ok)
+		require.Equal(t, 0, readyAware.ReadyNewSplits())
+		require.False(t, readyAware.IsFull())
+
+		// Send two splits
+		split1 := NewSliceSplit([]int{1, 2, 3}, true)
+		split2 := NewSliceSplit([]int{4, 5, 6}, true)
+
+		sent, err := writer.SendSplits(ctx, []Split[int]{split1, split2})
+		require.NoError(t, err)
+		require.Equal(t, 2, sent)
+		require.Equal(t, 2, readyAware.ReadyNewSplits())
+
+		// Close writer
+		require.NoError(t, writer.Close())
+
+		// Consumer reads splits
+		splitDst := make([]Split[int], 2)
+		n, err := reader.ReadSplits(ctx, splitDst)
+		require.NoError(t, err)
+		require.Equal(t, 2, n)
+
+		// Drained, next read returns io.EOF
+		n, err = reader.ReadSplits(ctx, splitDst)
+		require.Equal(t, 0, n)
+		require.ErrorIs(t, err, io.EOF)
+
+		// Inspect telemetry metrics
+		metrics := reader.Metrics()
+		require.Equal(t, int64(6), metrics.ElementsIn)
+		require.Equal(t, int64(6), metrics.ElementsOut)
+	}
+
+	t.Run("send_splits_read_splits_and_telemetry", func(t *testing.T) {
+		check(t, testScenario{
+			name: "PipeBuffer vectorized lifecycle",
+		})
+	})
+}
+
+func TestUnitProduce(t *testing.T) {
+	type testScenario struct {
+		name string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+
+		p := Produce(BufferOptions{MaxBytes: 64 * 1024}, func(ctx context.Context, w PipeWriter[int]) error {
+			split := NewSliceSplit([]int{100, 200, 300}, true)
+			_, err := w.SendSplits(ctx, []Split[int]{split})
+			return err
+		})
+
+		dst := make([]Split[int], 1)
+		// Poll with timeout for produce completion
+		var split Split[int]
+		for i := 0; i < 20; i++ {
+			n, _ := p.ReadSplits(ctx, dst)
+			if n > 0 {
+				split = dst[0]
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		require.NotNil(t, split)
+
+		buf := make([]int, 3)
+		n, err := split.Read(ctx, buf)
+		require.NoError(t, err)
+		require.Equal(t, 3, n)
+		require.Equal(t, []int{100, 200, 300}, buf)
+	}
+
+	t.Run("produce_spawns_scoped_background_producer", func(t *testing.T) {
+		check(t, testScenario{
+			name: "flowz.Produce scoped execution",
+		})
+	})
+}
+
+func TestUnitPipeNames(t *testing.T) {
+	type testScenario struct {
+		name         string
+		optsName     string
+		expectCustom bool
+		expectPrefix string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pw := NewPipe[string](BufferOptions{
+			Name: s.optsName,
+		})
+		pipe := pw.Pipe()
+
+		require.Equal(t, pw.Name(), pipe.Name())
+
+		if s.expectCustom {
+			require.Equal(t, s.optsName, pipe.Name())
+		} else {
+			require.Contains(t, pipe.Name(), s.expectPrefix)
+		}
+	}
+
+	t.Run("uses_explicit_name_when_configured", func(t *testing.T) {
+		check(t, testScenario{
+			name:         "Explicit name",
+			optsName:     "custom_events",
+			expectCustom: true,
+		})
+	})
+
+	t.Run("auto_generates_typed_pipe_name_when_empty", func(t *testing.T) {
+		check(t, testScenario{
+			name:         "Auto-generated name",
+			optsName:     "",
+			expectCustom: false,
+			expectPrefix: "pipe[string]-",
+		})
+	})
+}
+
+func TestUnitPipeWriterSetTotalElements(t *testing.T) {
+	type testScenario struct {
+		name  string
+		total int64
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pw := NewPipe[int](BufferOptions{})
+		pipe := pw.Pipe()
+
+		require.Nil(t, pipe.Metrics().TotalElements)
+
+		pw.SetTotalElements(s.total)
+		snap := pipe.Metrics()
+		require.NotNil(t, snap.TotalElements)
+		require.Equal(t, s.total, *snap.TotalElements)
+	}
+
+	t.Run("announces_total_elements_at_runtime", func(t *testing.T) {
+		check(t, testScenario{
+			name:  "Announce 5000 items",
+			total: 5000,
+		})
+	})
+}
+
+func TestUnitPipeWriterSetWork(t *testing.T) {
+	type testScenario struct {
+		name      string
+		totalWork int64
+		workDone  int64
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		pw := NewPipe[int](BufferOptions{})
+		pipe := pw.Pipe()
+
+		require.Nil(t, pipe.Metrics().TotalWork)
+		require.Equal(t, int64(0), pipe.Metrics().WorkDone)
+
+		pw.SetTotalWork(s.totalWork)
+		pw.SetWorkDone(s.workDone)
+
+		snap := pipe.Metrics()
+		require.NotNil(t, snap.TotalWork)
+		require.Equal(t, s.totalWork, *snap.TotalWork)
+		require.Equal(t, s.workDone, snap.WorkDone)
+	}
+
+	t.Run("announces_custom_work_units_and_progress_at_runtime", func(t *testing.T) {
+		check(t, testScenario{
+			name:      "Announce 50 MB total and 25 MB done",
+			totalWork: 50 * 1024 * 1024,
+			workDone:  25 * 1024 * 1024,
+		})
+	})
+}

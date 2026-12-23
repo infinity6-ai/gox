@@ -1,26 +1,27 @@
 package tasks
 
 import (
+	"path/filepath"
+
 	"github.com/infinity6-ai/execllel/execllel"
 	"github.com/infinity6-ai/execllel/shs/shsgo"
 	"github.com/infinity6-ai/gox/_build/internal/comps"
 )
 
-// WorkInit cleanly removes existing go.work files and generates a new go.work containing . and all components.
+// WorkInit initializes or updates go.work containing . and all components, or validates against an active external go.work.
 func WorkInit(r *execllel.Runner, repoDir string, compNames ...string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
-	
-	var modules []string
 	if len(compNames) == 0 {
-		modules = append([]string{"."}, comps.Names()...)
-	} else {
-		modules = append([]string{"."}, compNames...)
+		compNames = comps.Names()
 	}
 
-	args := []string{"--dir", repoDir, "--recreate"}
-	args = append(args, modules...)
+	workPath := filepath.Join(repoDir, "go.work")
+	args := []string{"id:work-init", "--work", workPath, "--dir", repoDir, "."}
+	for _, name := range compNames {
+		args = append(args, "./"+name)
+	}
 
-	r.Push(r.Command(shsgo.WorkInit.Name, args...)).MustWait()
+	shsgo.WorkInit.Cmd(r, args...).MustWait()
 }

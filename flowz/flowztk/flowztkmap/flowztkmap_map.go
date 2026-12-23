@@ -1,0 +1,145 @@
+package flowztkmap
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/infinity6-ai/gox/flowz/element"
+	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
+)
+
+// Split creates a Split that lazily transforms elements of In to Out using fn.
+func Split[In, Out any](sp flowz.Split[In], fn func(In) Out) flowz.Split[Out] {
+	return &MapSplit[In, Out]{
+		sp: sp,
+		fn: fn,
+	}
+}
+
+// Map creates a Pipe that lazily transforms elements of In to Out using fn.
+func Map[In, Out any](in flowz.Pipe[In], fn func(In) Out) flowz.Pipe[Out] {
+	return &MapPipe[In, Out]{
+		in: in,
+		fn: fn,
+	}
+}
+
+// MapPipe wraps an input Pipe and applies fn lazily to every Split read.
+type MapPipe[In, Out any] struct {
+	in      flowz.Pipe[In]
+	fn      func(In) Out
+	metrics metric.AtomicMetrics
+}
+
+func (m *MapPipe[In, Out]) ReadSplits(ctx context.Context, dst []flowz.Split[Out]) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+
+	inSplits := make([]flowz.Split[In], len(dst))
+	n, err := m.in.ReadSplits(ctx, inSplits)
+	if err != nil && err != io.EOF {
+		return 0, fmt.Errorf("map pipe read splits: %w", err)
+	}
+
+	for i := 0; i < n; i++ {
+		dst[i] = Split(inSplits[i], m.fn)
+		m.metrics.ElementsOut.Add(1)
+	}
+
+	return n, err
+}
+
+func (m *MapPipe[In, Out]) Name() string {
+	return fmt.Sprintf("mapped(%s)", m.in.Name())
+}
+
+func (m *MapPipe[In, Out]) SplitCount() (int, bool) {
+	return m.in.SplitCount()
+}
+
+func (m *MapPipe[In, Out]) IsSplitsOrdered() bool {
+	return m.in.IsSplitsOrdered()
+}
+
+func (m *MapPipe[In, Out]) IsElementsOrdered() bool {
+	return m.in.IsElementsOrdered()
+}
+
+func (m *MapPipe[In, Out]) Metrics() metric.TelemetrySnapshot {
+	return m.metrics.Snapshot()
+}
+
+func (m *MapPipe[In, Out]) ReadyNewSplits() int {
+	if ra, ok := m.in.(flowz.ReadinessAware); ok {
+		return ra.ReadyNewSplits()
+	}
+	return 1
+}
+
+func (m *MapPipe[In, Out]) ReadyToRead() int {
+	if ra, ok := m.in.(flowz.ReadinessAware); ok {
+		return ra.ReadyToRead()
+	}
+	return 1
+}
+
+func (m *MapPipe[In, Out]) IsFull() bool {
+	if ra, ok := m.in.(flowz.ReadinessAware); ok {
+		return ra.IsFull()
+	}
+	return false
+}
+
+// MapSplit lazily transforms elements produced by sp using fn.
+type MapSplit[In, Out any] struct {
+	sp flowz.Split[In]
+	fn func(In) Out
+}
+
+func (s *MapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+
+	inBuf := make([]In, len(dst))
+	n, err := s.sp.Read(ctx, inBuf)
+	if err != nil && err != io.EOF {
+		return 0, fmt.Errorf("map split read: %w", err)
+	}
+
+	for i := 0; i < n; i++ {
+		dst[i] = s.fn(inBuf[i])
+	}
+
+	return n, err
+}
+
+func (s *MapSplit[In, Out]) Len() (int, bool) {
+	return s.sp.Len()
+}
+
+func (s *MapSplit[In, Out]) IsOrdered() bool {
+	return s.sp.IsOrdered()
+}
+
+func (s *MapSplit[In, Out]) Close() error {
+	if err := s.sp.Close(); err != nil {
+		return fmt.Errorf("map split close: %w", err)
+	}
+	return nil
+}
+
+func (s *MapSplit[In, Out]) ByteSize() int {
+	if sizer, ok := s.sp.(element.Sizer); ok {
+		return sizer.ByteSize()
+	}
+	rem, _ := s.sp.Len()
+	if rem <= 0 {
+		rem = 1
+	}
+	var zero Out
+	return rem * element.SizeOf(zero)
+}

@@ -14,7 +14,7 @@ type Comp struct {
 	Deps []string
 }
 
-// registry defines all 12 components in topological dependency order.
+// registry defines all 13 components in topological dependency order.
 var registry = []Comp{
 	{Name: "versionz"},
 	{Name: "commonz", Deps: []string{"versionz"}},
@@ -28,6 +28,7 @@ var registry = []Comp{
 	{Name: "storez", Deps: []string{"commonz", "cryptz", "versionz"}},
 	{Name: "bqz", Deps: []string{"commonz", "fsz", "versionz"}},
 	{Name: "brwjsz", Deps: []string{"commonz", "httpz", "versionz"}},
+	{Name: "flowz", Deps: []string{"commonz", "versionz"}},
 }
 
 // All returns a copy of all registered components.

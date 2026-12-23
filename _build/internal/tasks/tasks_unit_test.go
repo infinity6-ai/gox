@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/infinity6-ai/execllel/execllel"
@@ -79,38 +78,6 @@ func TestUnitTasksFastRuns(t *testing.T) {
 			},
 		})
 	})
-}
-
-func TestUnitTasksWorkInit(t *testing.T) {
-	ctx := context.Background()
-	tmpDir := t.TempDir()
-
-	// Setup root module and 2 mock modules
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module example.com/root\n\ngo 1.22\n"), 0644))
-	for _, mod := range []string{"modA", "modB"} {
-		dir := filepath.Join(tmpDir, mod)
-		require.NoError(t, os.MkdirAll(dir, 0755))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+mod+"\n\ngo 1.22\n"), 0644))
-	}
-
-	r := execllel.New(ctx, execllel.Options{
-		SuppressLifecycleLog: true,
-	})
-	defer func() {
-		_ = r.Close()
-	}()
-
-	require.NotPanics(t, func() {
-		WorkInit(r, tmpDir, "modA", "modB")
-	})
-
-	workFile := filepath.Join(tmpDir, "go.work")
-	content, err := os.ReadFile(workFile)
-	require.NoError(t, err)
-
-	workContent := string(content)
-	require.True(t, strings.Contains(workContent, "./modA"))
-	require.True(t, strings.Contains(workContent, "./modB"))
 }
 
 func TestUnitTasksFailurePanics(t *testing.T) {

@@ -12,7 +12,7 @@ func CheckRoot(r *execllel.Runner, repoDir string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
-	r.Push(r.Command("id:test:root", "go", "test", "./_build/internal/...").WithDir(repoDir)).MustWait()
+	r.Push(r.Command("id:test:root", "go", "test", "-race", "./_build/internal/...").WithDir(repoDir)).MustWait()
 }
 
 // CheckSource runs source code validations for a component:
@@ -38,7 +38,7 @@ func CheckSource(r *execllel.Runner, repoDir string, comp string) {
 
 // CheckUnit runs pure unit tests (`^TestUnit.*$`) inside the component directory.
 func CheckUnit(r *execllel.Runner, comp string) {
-	r.Cmd("id:unit:"+comp, "go", "-C", comp, "test", "-run", "^TestUnit.*$", "./...").MustWait()
+	r.Cmd("id:unit:"+comp, "go", "-C", comp, "test", "-race", "-run", "^TestUnit.*$", "./...").MustWait()
 }
 
 // CheckWeb runs web / browser tests (`^TestWeb.*$`) inside the component directory.
