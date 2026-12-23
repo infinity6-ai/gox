@@ -1,0 +1,161 @@
+package flowz
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/infinity6-ai/gox/flowz/metric"
+)
+
+// BufferOptions configures dynamic memory buffer constraints and backpressure thresholds for an asynchronous Pipe.
+//
+// When data is produced faster than downstream consumers can process it, the pipe's internal buffer
+// accumulates splits up to MaxBytes. Once this limit is reached, cooperative backpressure is applied:
+//   - PipeWriter.SendSplits blocks cooperatively until downstream consumers read data via ReadSplits
+//     and drain the buffer below MaxBytes, or until the provided context.Context is cancelled.
+//   - PipeWriter.IsFull() and ReadinessAware.IsFull() return true, signaling to schedulers and producer
+//     tasks that no further worker routines should be dispatched until capacity frees up.
+//   - Memory usage does not grow unbounded, preventing Out-Of-Memory (OOM) crashes on high-velocity streams.
+type BufferOptions struct {
+	// Name specifies an optional human-readable identifier for telemetry, logging, and monitoring.
+	// If omitted or empty, an automatic typed monotonic name (e.g. "pipe[Event]-1") is generated.
+	Name string
+
+	// MinBytes sets the initial pre-allocated byte capacity for the buffer.
+	// If <= 0, a sensible default allocation is used.
+	MinBytes int64
+
+	// MaxBytes defines the maximum byte threshold of in-flight buffered data before backpressure is triggered.
+	// When the total byte size of buffered items exceeds MaxBytes:
+	//   - Calls to PipeWriter.SendSplits block cooperatively waiting for downstream consumers to drain items.
+	//   - If the calling context expires while blocked, SendSplits returns the number of committed splits
+	//     and context.Canceled / context.DeadlineExceeded.
+	//   - PipeWriter.IsFull() reports true.
+	// If <= 0, an unconstrained or default capacity threshold is used.
+	MaxBytes int64
+}
+
+// Split represents an active or bounded cursor of elements.
+// It mirrors Go's io.Reader pattern: callers supply a reusable destination slice dst []T.
+type Split[T any] interface {
+	// Read fills up to len(dst) elements into dst and returns the number of elements read n.
+	Read(ctx context.Context, dst []T) (int, error)
+
+	// Len returns total element count if known, and a boolean indicating if known.
+	Len() (int, bool)
+
+	// IsOrdered indicates whether elements must be consumed in strict sequential order.
+	IsOrdered() bool
+
+	// Close releases underlying resources. Callers must invoke defer split.Close().
+	Close() error
+}
+
+// Pipe represents the read-only consumer interface of a stage.
+type Pipe[T any] interface {
+	// Name returns the identifier of the pipe.
+	Name() string
+
+	// ReadSplits fills up to len(dst) splits into dst and returns the number of splits read n.
+	ReadSplits(ctx context.Context, dst []Split[T]) (int, error)
+
+	// SplitCount returns total splits if known.
+	SplitCount() (int, bool)
+
+	// IsSplitsOrdered indicates whether splits must be processed or merged sequentially.
+	IsSplitsOrdered() bool
+
+	// IsElementsOrdered indicates whether elements within each split must maintain sequential order.
+	IsElementsOrdered() bool
+
+	// Metrics returns a point-in-time snapshot of stage telemetry.
+	Metrics() metric.TelemetrySnapshot
+}
+
+// PipeWriter represents the producer interface used to push data into a pipe buffer.
+type PipeWriter[T any] interface {
+	// Name returns the identifier of the pipe.
+	Name() string
+
+	// Pipe returns the paired read-only Pipe consumer.
+	Pipe() Pipe[T]
+
+	// SendSplits writes a slice of splits into the pipe buffer in a single batch operation.
+	SendSplits(ctx context.Context, splits []Split[T]) (int, error)
+
+	// Close signals that no more splits will be produced.
+	Close() error
+
+	// IsFull indicates whether the internal buffer cannot accept more splits/bytes.
+	IsFull() bool
+
+	// SetTotalElements sets or updates the expected total elements for this stream at runtime.
+	SetTotalElements(total int64)
+
+	// SetTotalWork sets or updates the expected total work units (e.g. bytes, weights) at runtime.
+	SetTotalWork(total int64)
+
+	// SetWorkDone updates the completed work units at runtime.
+	SetWorkDone(done int64)
+}
+
+// ReadinessAware is an optional interface exposed by Pipes and Buffers for non-blocking scheduling.
+type ReadinessAware interface {
+	// ReadyNewSplits returns how many splits are immediately available without blocking.
+	ReadyNewSplits() int
+
+	// ReadyToRead returns estimated element batch size available immediately.
+	ReadyToRead() int
+
+	// IsFull indicates whether the pipe's internal buffer cannot accept more data.
+	IsFull() bool
+}
+
+// PartialHandledError models partial stage failure while preserving sequential stream integrity.
+type PartialHandledError struct {
+	HandledCount int
+	Err          error
+}
+
+func (e *PartialHandledError) Error() string {
+	return fmt.Sprintf("flowz: partially handled %d elements before error: %v", e.HandledCount, e.Err)
+}
+
+func (e *PartialHandledError) Unwrap() error {
+	return e.Err
+}
+
+// PipeSnapshotOf returns a metric.PipeSnapshot for the given pipe.
+func PipeSnapshotOf[T any](p Pipe[T]) metric.PipeSnapshot {
+	if p == nil {
+		return metric.PipeSnapshot{}
+	}
+	m := p.Metrics()
+	return metric.NewPipeSnapshotWithDirection(p.Name(), metric.PipeDirUnspecified, m)
+}
+
+// PipeWriterSnapshotOf returns a metric.PipeSnapshot for the given pipe writer.
+func PipeWriterSnapshotOf[T any](pw PipeWriter[T]) metric.PipeSnapshot {
+	if pw == nil {
+		return metric.PipeSnapshot{}
+	}
+	return PipeSnapshotOf(pw.Pipe())
+}
+
+// InPipeSnapshot returns a metric.PipeSnapshot representing an input pipe read by a task.
+func InPipeSnapshot[T any](p Pipe[T]) metric.PipeSnapshot {
+	if p == nil {
+		return metric.PipeSnapshot{}
+	}
+	m := p.Metrics()
+	return metric.NewPipeSnapshotWithDirection(p.Name(), metric.PipeDirIn, m)
+}
+
+// OutPipeSnapshot returns a metric.PipeSnapshot representing an output pipe written to by a task.
+func OutPipeSnapshot[T any](pw PipeWriter[T]) metric.PipeSnapshot {
+	if pw == nil {
+		return metric.PipeSnapshot{}
+	}
+	m := pw.Pipe().Metrics()
+	return metric.NewPipeSnapshotWithDirection(pw.Name(), metric.PipeDirOut, m)
+}
