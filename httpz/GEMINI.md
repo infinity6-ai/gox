@@ -109,5 +109,5 @@ errorz.Check(err)
 To run Unit and Remote tests, use the following command:
 
 ```bash
-go test -run '^(TestUnit.*|TestRemote.*)$' ./...
+go test -timeout=30s -run '^(TestUnit.*|TestRemote.*)$' ./...
 ```
