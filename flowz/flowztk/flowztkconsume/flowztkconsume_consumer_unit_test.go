@@ -56,8 +56,8 @@ func TestUnitConsumer(t *testing.T) {
 		type Acc struct {
 			Sum          int
 			Count        int
-			BeginSlcCall int
-			FinSlcCall   int
+			BeginSplitCall int
+			FinSplitCall   int
 		}
 
 		var globalSplitsReduced atomic.Int32
@@ -72,8 +72,8 @@ func TestUnitConsumer(t *testing.T) {
 			BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*Result, Control, error) {
 				return &Result{BeginResCall: 1}, Control{}, nil
 			},
-			BeginSlice: func(ctx context.Context, params SplitParams) (*Acc, error) {
-				return &Acc{BeginSlcCall: 1}, nil
+			BeginSplit: func(ctx context.Context, params SplitParams) (*Acc, error) {
+				return &Acc{BeginSplitCall: 1}, nil
 			},
 			Consume: func(ctx context.Context, params SplitParams, acc *Acc, read func([]int) (int, error)) error {
 				buf := make([]int, 256)
@@ -92,8 +92,8 @@ func TestUnitConsumer(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeSlice: func(ctx context.Context, params SplitParams, acc *Acc) error {
-				acc.FinSlcCall = 1
+			FinalizeSplit: func(ctx context.Context, params SplitParams, acc *Acc) error {
+				acc.FinSplitCall = 1
 				return nil
 			},
 			Reduce: func(ctx context.Context, params PipeParams, result *Result, accs []*Acc) error {
@@ -101,8 +101,8 @@ func TestUnitConsumer(t *testing.T) {
 				defer mu.Unlock()
 				globalSplitsReduced.Add(int32(len(accs)))
 				for _, a := range accs {
-					require.Equal(t, 1, a.BeginSlcCall)
-					require.Equal(t, 1, a.FinSlcCall)
+					require.Equal(t, 1, a.BeginSplitCall)
+					require.Equal(t, 1, a.FinSplitCall)
 					result.Sum += a.Sum
 					result.Count += a.Count
 					reducedSplitSums = append(reducedSplitSums, a.Sum)
@@ -214,7 +214,7 @@ func TestUnitConsumer_Backpressure(t *testing.T) {
 			MaxPendingSplits: 2,
 		},
 		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
-		BeginSlice:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
+		BeginSplit:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
 		Consume:     func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error { return nil },
 		Reduce:      func(ctx context.Context, params PipeParams, result *int, splits []*int) error { return nil },
 	}
@@ -300,9 +300,9 @@ func TestUnitConsumer_Errors(t *testing.T) {
 				}
 				return new(int), Control{}, nil
 			},
-			BeginSlice: func(ctx context.Context, params SplitParams) (*int, error) {
-				if s.hookToFail == "BeginSlice" {
-					return nil, fmt.Errorf("injected BeginSlice err")
+			BeginSplit: func(ctx context.Context, params SplitParams) (*int, error) {
+				if s.hookToFail == "BeginSplit" {
+					return nil, fmt.Errorf("injected BeginSplit err")
 				}
 				return new(int), nil
 			},
@@ -320,9 +320,9 @@ func TestUnitConsumer_Errors(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeSlice: func(ctx context.Context, params SplitParams, acc *int) error {
-				if s.hookToFail == "FinalizeSlice" {
-					return fmt.Errorf("injected FinalizeSlice err")
+			FinalizeSplit: func(ctx context.Context, params SplitParams, acc *int) error {
+				if s.hookToFail == "FinalizeSplit" {
+					return fmt.Errorf("injected FinalizeSplit err")
 				}
 				return nil
 			},
@@ -353,11 +353,11 @@ func TestUnitConsumer_Errors(t *testing.T) {
 		})
 	})
 
-	t.Run("Scenario_BeginSliceErr", func(t *testing.T) {
+	t.Run("Scenario_BeginSplitErr", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "fail on BeginSlice",
-			hookToFail:    "BeginSlice",
-			expectedError: "injected BeginSlice err",
+			name:          "fail on BeginSplit",
+			hookToFail:    "BeginSplit",
+			expectedError: "injected BeginSplit err",
 		})
 	})
 
@@ -369,11 +369,11 @@ func TestUnitConsumer_Errors(t *testing.T) {
 		})
 	})
 
-	t.Run("Scenario_FinalizeSliceErr", func(t *testing.T) {
+	t.Run("Scenario_FinalizeSplitErr", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "fail on FinalizeSlice",
-			hookToFail:    "FinalizeSlice",
-			expectedError: "injected FinalizeSlice err",
+			name:          "fail on FinalizeSplit",
+			hookToFail:    "FinalizeSplit",
+			expectedError: "injected FinalizeSplit err",
 		})
 	})
 
@@ -404,7 +404,7 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 
 	opts := Options[int, *int, *int]{
 		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
-		BeginSlice:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
+		BeginSplit:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
 		Consume: func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error {
 			buf := make([]int, 10)
 			for {

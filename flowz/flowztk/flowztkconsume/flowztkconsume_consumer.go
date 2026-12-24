@@ -286,8 +286,8 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	}
 	defer split.Close()
 
-	if c.opts.BeginSlice == nil {
-		return fmt.Errorf("consumer begin slice: BeginSlice is required")
+	if c.opts.BeginSplit == nil {
+		return fmt.Errorf("consumer begin split: BeginSplit is required")
 	}
 	if c.opts.Consume == nil {
 		return fmt.Errorf("consumer consume: Consume is required")
@@ -303,9 +303,9 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		splitParams.Pipe.Pipe = c.inPipe
 	}
 
-	acc, err := c.opts.BeginSlice(ctx, splitParams)
+	acc, err := c.opts.BeginSplit(ctx, splitParams)
 	if err != nil {
-		return fmt.Errorf("consumer begin slice: %w", err)
+		return fmt.Errorf("consumer begin split: %w", err)
 	}
 
 	consumeFn := func(elements []T) (int, error) {
@@ -316,9 +316,9 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		return fmt.Errorf("consumer consume: %w", err)
 	}
 
-	if c.opts.FinalizeSlice != nil {
-		if err := c.opts.FinalizeSlice(ctx, splitParams, acc); err != nil {
-			return fmt.Errorf("consumer finalize slice: %w", err)
+	if c.opts.FinalizeSplit != nil {
+		if err := c.opts.FinalizeSplit(ctx, splitParams, acc); err != nil {
+			return fmt.Errorf("consumer finalize split: %w", err)
 		}
 	}
 

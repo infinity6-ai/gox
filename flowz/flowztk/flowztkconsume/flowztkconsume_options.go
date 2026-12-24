@@ -35,14 +35,14 @@ type Options[T any, S any, R any] struct {
 	// BeginResult initializes the master result object and stage controls at DAG start.
 	BeginResult func(ctx context.Context, pipe flowz.PipeInfo) (R, Control, error)
 
-	// BeginSlice initializes an isolated accumulator for one split.
-	BeginSlice func(ctx context.Context, params SplitParams) (S, error)
+	// BeginSplit initializes an isolated accumulator for one split.
+	BeginSplit func(ctx context.Context, params SplitParams) (S, error)
 
 	// Consume processes elements of one split into acc using the provided consume reader.
 	Consume func(ctx context.Context, params SplitParams, acc S, consume func(elements []T) (int, error)) error
 
-	// FinalizeSlice is an optional hook to finalize or post-process acc within the worker goroutine before reduction.
-	FinalizeSlice func(ctx context.Context, params SplitParams, acc S) error
+	// FinalizeSplit is an optional hook to finalize or post-process acc within the worker goroutine before reduction.
+	FinalizeSplit func(ctx context.Context, params SplitParams, acc S) error
 
 	// Reduce incrementally folds ready split accumulators into result in sequence order under task synchronization.
 	Reduce func(ctx context.Context, params PipeParams, result R, splits []S) error
