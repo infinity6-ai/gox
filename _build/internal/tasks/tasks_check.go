@@ -12,7 +12,7 @@ func CheckRoot(r *execllel.Runner, repoDir string) {
 	if repoDir == "" {
 		repoDir = "."
 	}
-	r.Push(r.Command("id:test:root", "go", "test", "-race", "./_build/internal/...").WithDir(repoDir)).MustWait()
+	r.Push(r.Command("id:test:root", "go", "test", "-timeout=30s", "-race", "./_build/internal/...").WithDir(repoDir)).MustWait()
 }
 
 // CheckSource runs source code validations for a component:
@@ -38,12 +38,12 @@ func CheckSource(r *execllel.Runner, repoDir string, comp string) {
 
 // CheckUnit runs pure unit tests (`^TestUnit.*$`) inside the component directory.
 func CheckUnit(r *execllel.Runner, comp string) {
-	r.Cmd("id:unit:"+comp, "go", "-C", comp, "test", "-race", "-run", "^TestUnit.*$", "./...").MustWait()
+	r.Cmd("id:unit:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-race", "-run", "^TestUnit.*$", "./...").MustWait()
 }
 
 // CheckWeb runs web / browser tests (`^TestWeb.*$`) inside the component directory.
 func CheckWeb(r *execllel.Runner, comp string) {
-	r.Cmd("id:web:"+comp, "go", "-C", comp, "test", "-run", "^TestWeb.*$", "./...").MustWait()
+	r.Cmd("id:web:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-race", "-run", "^TestWeb.*$", "./...").MustWait()
 }
 
 // CheckScript runs `./cmd_unit_test.sh all` inside the component directory.
@@ -53,5 +53,5 @@ func CheckScript(r *execllel.Runner, comp string) {
 
 // CheckRemote runs remote cloud/API tests (`^TestRemote.*$`) inside the component directory.
 func CheckRemote(r *execllel.Runner, comp string) {
-	r.Cmd("id:remote:"+comp, "go", "-C", comp, "test", "-run", "^TestRemote.*$", "./...").MustWait()
+	r.Cmd("id:remote:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-run", "^TestRemote.*$", "./...").MustWait()
 }
