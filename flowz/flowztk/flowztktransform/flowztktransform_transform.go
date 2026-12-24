@@ -45,24 +45,15 @@ func (p *transformPipe[In, Out, S]) IsElementsOrdered() bool {
 }
 
 func (p *transformPipe[In, Out, S]) ReadyNewSplits() int {
-	if ra, ok := p.Pipe.(flowz.ReadinessAware); ok {
-		return ra.ReadyNewSplits()
-	}
-	return 1
+	return p.Pipe.ReadyNewSplits()
 }
 
 func (p *transformPipe[In, Out, S]) ReadyToRead() int {
-	if ra, ok := p.Pipe.(flowz.ReadinessAware); ok {
-		return ra.ReadyToRead()
-	}
-	return 1
+	return p.Pipe.ReadyToRead()
 }
 
 func (p *transformPipe[In, Out, S]) IsFull() bool {
-	if ra, ok := p.Pipe.(flowz.ReadinessAware); ok {
-		return ra.IsFull()
-	}
-	return false
+	return p.Pipe.IsFull()
 }
 
 // New creates a new Transform task attached to inPipe and returns the task and its read-only output Pipe.
@@ -265,23 +256,14 @@ func (t *Transform[In, Out, S]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	if readyAware, ok := t.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Claim EOF worker
-			}
-			return 0
+	ready := t.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Claim EOF worker
 		}
-		target := maxConcurrency.Get(1, ready)
-		demand := target - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
+		return 0
 	}
-
-	target := maxConcurrency.Get(1, 1)
+	target := maxConcurrency.Get(1, ready)
 	demand := target - active
 	if demand < 0 {
 		return 0

@@ -48,24 +48,15 @@ func (p *producerPipe[T, S, D]) IsElementsOrdered() bool {
 }
 
 func (p *producerPipe[T, S, D]) ReadyNewSplits() int {
-	if ra, ok := p.Pipe.(flowz.ReadinessAware); ok {
-		return ra.ReadyNewSplits()
-	}
-	return 1
+	return p.Pipe.ReadyNewSplits()
 }
 
 func (p *producerPipe[T, S, D]) ReadyToRead() int {
-	if ra, ok := p.Pipe.(flowz.ReadinessAware); ok {
-		return ra.ReadyToRead()
-	}
-	return 1
+	return p.Pipe.ReadyToRead()
 }
 
 func (p *producerPipe[T, S, D]) IsFull() bool {
-	if ra, ok := p.Pipe.(flowz.ReadinessAware); ok {
-		return ra.IsFull()
-	}
-	return false
+	return p.Pipe.IsFull()
 }
 
 // New creates a new Producer source task and returns the task and its read-only output Pipe.

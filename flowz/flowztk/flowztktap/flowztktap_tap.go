@@ -73,24 +73,15 @@ func (t *TapPipe[T]) Metrics() metric.TelemetrySnapshot {
 }
 
 func (t *TapPipe[T]) ReadyNewSplits() int {
-	if ra, ok := t.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyNewSplits()
-	}
-	return 1
+	return t.in.ReadyNewSplits()
 }
 
 func (t *TapPipe[T]) ReadyToRead() int {
-	if ra, ok := t.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyToRead()
-	}
-	return 1
+	return t.in.ReadyToRead()
 }
 
 func (t *TapPipe[T]) IsFull() bool {
-	if ra, ok := t.in.(flowz.ReadinessAware); ok {
-		return ra.IsFull()
-	}
-	return false
+	return t.in.IsFull()
 }
 
 // TapSplit lazily applies fn to each element read from sp without modifying it.

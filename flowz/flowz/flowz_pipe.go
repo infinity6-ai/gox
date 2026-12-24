@@ -74,6 +74,7 @@ type PipeInfo interface {
 // Pipe represents the read-only consumer interface of a stage.
 type Pipe[T any] interface {
 	PipeInfo
+	ReadinessAware
 
 	// ReadSplits fills up to len(dst) splits into dst and returns the number of splits read n.
 	ReadSplits(ctx context.Context, dst []Split[T]) (int, error)

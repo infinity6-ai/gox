@@ -113,10 +113,7 @@ func (b *BufferPipe[T]) ReadyNewSplits() int {
 	if b.upstreamEOF {
 		return 0
 	}
-	if ra, ok := b.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyNewSplits()
-	}
-	return 1
+	return b.in.ReadyNewSplits()
 }
 
 func (b *BufferPipe[T]) ReadyToRead() int {
@@ -129,10 +126,7 @@ func (b *BufferPipe[T]) ReadyToRead() int {
 	if b.upstreamEOF {
 		return 0
 	}
-	if ra, ok := b.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyToRead()
-	}
-	return 1
+	return b.in.ReadyToRead()
 }
 
 func (b *BufferPipe[T]) IsFull() bool {

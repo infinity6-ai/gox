@@ -60,25 +60,18 @@ func (c *Collector[T]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := c.ActiveRoutines()
-	if readyAware, ok := c.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Claim EOF worker
-			}
-			return 0
+	ready := c.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Claim EOF worker
 		}
-		demand := min(ready, 4) - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
-	}
-
-	if active > 0 {
 		return 0
 	}
-	return 1
+	demand := min(ready, 4) - active
+	if demand < 0 {
+		return 0
+	}
+	return demand
 }
 
 // claimNextSplit reads the next split from inPipe and allocates its sequence number under lock.

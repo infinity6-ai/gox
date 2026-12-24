@@ -61,8 +61,8 @@ func (m *MergePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 		}
 
 		in := m.inputs[idx]
-		if ra, ok := in.(flowz.ReadinessAware); ok && ra.ReadyNewSplits() > 0 {
-			want := min(len(dst)-totalRead, ra.ReadyNewSplits())
+		if in.ReadyNewSplits() > 0 {
+			want := min(len(dst)-totalRead, in.ReadyNewSplits())
 			n, err := in.ReadSplits(ctx, dst[totalRead:totalRead+want])
 			if n > 0 {
 				totalRead += n
@@ -160,9 +160,7 @@ func (m *MergePipe[T]) ReadyNewSplits() int {
 		if m.isEOF[i] {
 			continue
 		}
-		if ra, ok := in.(flowz.ReadinessAware); ok {
-			total += ra.ReadyNewSplits()
-		}
+		total += in.ReadyNewSplits()
 	}
 	return total
 }
@@ -175,9 +173,7 @@ func (m *MergePipe[T]) ReadyToRead() int {
 		if m.isEOF[i] {
 			continue
 		}
-		if ra, ok := in.(flowz.ReadinessAware); ok {
-			total += ra.ReadyToRead()
-		}
+		total += in.ReadyToRead()
 	}
 	return total
 }
@@ -189,7 +185,7 @@ func (m *MergePipe[T]) IsFull() bool {
 		if m.isEOF[i] {
 			continue
 		}
-		if ra, ok := in.(flowz.ReadinessAware); ok && ra.IsFull() {
+		if in.IsFull() {
 			return true
 		}
 	}

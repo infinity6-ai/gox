@@ -73,24 +73,15 @@ func (m *FlatMapPipe[In, Out]) Metrics() metric.TelemetrySnapshot {
 }
 
 func (m *FlatMapPipe[In, Out]) ReadyNewSplits() int {
-	if ra, ok := m.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyNewSplits()
-	}
-	return 1
+	return m.in.ReadyNewSplits()
 }
 
 func (m *FlatMapPipe[In, Out]) ReadyToRead() int {
-	if ra, ok := m.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyToRead()
-	}
-	return 1
+	return m.in.ReadyToRead()
 }
 
 func (m *FlatMapPipe[In, Out]) IsFull() bool {
-	if ra, ok := m.in.(flowz.ReadinessAware); ok {
-		return ra.IsFull()
-	}
-	return false
+	return m.in.IsFull()
 }
 
 // FlatMapSplit lazily maps elements from sp into zero or more output elements.

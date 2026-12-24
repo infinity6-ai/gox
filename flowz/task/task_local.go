@@ -56,23 +56,14 @@ func (t *LocalTask[T]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	if readyAware, ok := t.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Claim EOF
-			}
-			return 0
+	ready := t.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Claim EOF
 		}
-		target := t.maxConcurrency.Get(1, ready)
-		demand := target - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
+		return 0
 	}
-
-	target := t.maxConcurrency.Get(1, 1)
+	target := t.maxConcurrency.Get(1, ready)
 	demand := target - active
 	if demand < 0 {
 		return 0

@@ -299,22 +299,14 @@ func (t *EnricherTask) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	if readyAware, ok := t.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Claim EOF
-			}
-			return 0
+	ready := t.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Claim EOF
 		}
-		demand := min(ready, t.maxConcurrency) - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
+		return 0
 	}
-
-	demand := t.maxConcurrency - active
+	demand := min(ready, t.maxConcurrency) - active
 	if demand < 0 {
 		return 0
 	}
@@ -480,22 +472,14 @@ func (t *AggregatorTask) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	if readyAware, ok := t.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Claim EOF
-			}
-			return 0
+	ready := t.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Claim EOF
 		}
-		demand := min(ready, t.maxConcurrency) - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
+		return 0
 	}
-
-	demand := t.maxConcurrency - active
+	demand := min(ready, t.maxConcurrency) - active
 	if demand < 0 {
 		return 0
 	}
@@ -663,22 +647,14 @@ func (t *SinkTask) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	if readyAware, ok := t.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Claim EOF
-			}
-			return 0
+	ready := t.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Claim EOF
 		}
-		demand := min(ready, t.maxConcurrency) - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
+		return 0
 	}
-
-	demand := t.maxConcurrency - active
+	demand := min(ready, t.maxConcurrency) - active
 	if demand < 0 {
 		return 0
 	}

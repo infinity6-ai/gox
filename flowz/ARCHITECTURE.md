@@ -144,7 +144,7 @@ In alignment with Go's `io.Pipe()` and the Interface Segregation Principle, `flo
 
 - **[`flowz.Pipe[T]`](flowz/flowz.go):** The read-only consumer interface of a stage. Exposes `ReadSplits(ctx, dst)`, split ordering constraints (`IsSplitsOrdered`, `IsElementsOrdered`), and point-in-time telemetry (`Metrics()`). Pure transforms only implement `Pipe[T]` and never expose dummy write methods.
 - **[`flowz.PipeWriter[T]`](flowz/flowz.go):** The producer interface used to push data into a pipe buffer via `SendSplits(ctx, splits)`. Also exposes runtime progress markers (`SetTotalElements`, `SetTotalWork`, `SetWorkDone`).
-- **[`flowz.ReadinessAware`](flowz/flowz.go):** Optional interface exposed by pipes and buffers for non-blocking scheduling queries (`ReadyNewSplits()`, `ReadyToRead()`, `IsFull()`).
+- **[`flowz.ReadinessAware`](flowz/flowz.go):** Core interface embedded into `Pipe[T]` for non-blocking scheduling queries (`ReadyNewSplits()`, `ReadyToRead()`, `IsFull()`).
 
 ### 4.3 Backpressure & Buffer Drain Semantics
 

@@ -73,24 +73,15 @@ func (f *FilterPipe[T]) Metrics() metric.TelemetrySnapshot {
 }
 
 func (f *FilterPipe[T]) ReadyNewSplits() int {
-	if ra, ok := f.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyNewSplits()
-	}
-	return 1
+	return f.in.ReadyNewSplits()
 }
 
 func (f *FilterPipe[T]) ReadyToRead() int {
-	if ra, ok := f.in.(flowz.ReadinessAware); ok {
-		return ra.ReadyToRead()
-	}
-	return 1
+	return f.in.ReadyToRead()
 }
 
 func (f *FilterPipe[T]) IsFull() bool {
-	if ra, ok := f.in.(flowz.ReadinessAware); ok {
-		return ra.IsFull()
-	}
-	return false
+	return f.in.IsFull()
 }
 
 // FilterSplit lazily filters elements from sp using predicate.

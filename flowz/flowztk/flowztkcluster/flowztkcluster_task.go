@@ -88,23 +88,14 @@ func (c *ClusterTask[In, Out]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := c.ActiveRoutines()
-	if readyAware, ok := c.inPipe.(flowz.ReadinessAware); ok {
-		ready := readyAware.ReadyNewSplits()
-		if ready <= 0 {
-			if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
-				return 1 // Request 1 worker to consume EOF
-			}
-			return 0
+	ready := c.inPipe.ReadyNewSplits()
+	if ready <= 0 {
+		if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
+			return 1 // Request 1 worker to consume EOF
 		}
-		target := c.maxConcurrency.Get(1, ready)
-		demand := target - active
-		if demand < 0 {
-			return 0
-		}
-		return demand
+		return 0
 	}
-
-	target := c.maxConcurrency.Get(1, 1)
+	target := c.maxConcurrency.Get(1, ready)
 	demand := target - active
 	if demand < 0 {
 		return 0
