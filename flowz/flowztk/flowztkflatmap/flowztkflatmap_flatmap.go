@@ -92,35 +92,68 @@ type FlatMapSplit[In, Out any] struct {
 	sp    flowz.Split[In]
 	fn    func(In) []Out
 	inBuf []In
+	buf   []Out
 }
 
-func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, targetCount int) error {
-	if len(s.inBuf) == 0 {
-		s.inBuf = make([]In, 64)
+func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out) (int, error) {
+	if len(out) == 0 {
+		return 0, nil
 	}
 
-	for s.MemoryFetcher.Buffered() < targetCount && !s.MemoryFetcher.IsEOF() {
-		nIn, inErr := s.sp.Read(ctx, s.inBuf)
-		if nIn > 0 {
-			for i := 0; i < nIn; i++ {
+	written := 0
+
+	for written < len(out) {
+		// 1. Drain pending buffer if any
+		if len(s.buf) > 0 {
+			n := copy(out[written:], s.buf)
+			written += n
+			s.buf = s.buf[n:]
+			if len(s.buf) == 0 {
+				s.buf = nil
+			}
+			if written == len(out) {
+				return written, nil
+			}
+		}
+
+		// 2. Read next batch of In items from upstream split
+		if len(s.inBuf) == 0 {
+			s.inBuf = make([]In, 64)
+		}
+		readN, inErr := s.sp.Read(ctx, s.inBuf)
+		if readN > 0 {
+			for i := 0; i < readN; i++ {
 				outs := s.fn(s.inBuf[i])
-				if len(outs) > 0 {
-					s.MemoryFetcher.Append(outs...)
+				if len(outs) == 0 {
+					continue
+				}
+				space := len(out) - written
+				if space > 0 {
+					copied := copy(out[written:], outs)
+					written += copied
+					if copied < len(outs) {
+						s.buf = append(s.buf, outs[copied:]...)
+					}
+				} else {
+					s.buf = append(s.buf, outs...)
 				}
 			}
 		}
 
 		if inErr == io.EOF {
-			s.MemoryFetcher.SetEOF()
-			break
+			if len(s.buf) == 0 {
+				return written, io.EOF
+			}
+			return written, nil
 		} else if inErr != nil {
-			return fmt.Errorf("flatmap split fetch upstream: %w", inErr)
+			return written, fmt.Errorf("flatmap split fetch upstream: %w", inErr)
 		}
-		if nIn == 0 {
+		if readN == 0 {
 			break
 		}
 	}
-	return nil
+
+	return written, nil
 }
 
 func (s *FlatMapSplit[In, Out]) Len() (int, bool) {
@@ -132,7 +165,7 @@ func (s *FlatMapSplit[In, Out]) IsOrdered() bool {
 }
 
 func (s *FlatMapSplit[In, Out]) Close() error {
-	s.MemoryFetcher.Reset()
+	s.buf = nil
 	s.inBuf = nil
 	if err := s.sp.Close(); err != nil {
 		return fmt.Errorf("flatmap split close: %w", err)
@@ -141,14 +174,14 @@ func (s *FlatMapSplit[In, Out]) Close() error {
 }
 
 func (s *FlatMapSplit[In, Out]) ByteSize() int {
-	bufBytes := s.MemoryFetcher.ByteSize()
-	if sizer, ok := s.sp.(element.Sizer); ok {
-		return bufBytes + sizer.ByteSize()
-	}
 	var zero Out
 	sz := element.SizeOf(zero)
 	if sz <= 0 {
 		sz = 8
+	}
+	bufBytes := s.MemoryFetcher.ByteSize() + len(s.buf)*sz
+	if sizer, ok := s.sp.(element.Sizer); ok {
+		return bufBytes + sizer.ByteSize()
 	}
 	return bufBytes + 100*sz
 }

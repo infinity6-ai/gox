@@ -8,7 +8,8 @@ import (
 	"github.com/infinity6-ai/gox/flowz/element"
 )
 
-// MemoryFetcher provides an in-memory buffer supporting two-phase peek/discard and read operations.
+// MemoryFetcher provides an in-memory lookahead buffer supporting two-phase peek/discard and read operations.
+// It mirrors Go's bufio.Reader pattern for typed element slices.
 //
 // Zero-value declaration is fully supported:
 //
@@ -23,31 +24,20 @@ import (
 //	    // ...
 //	}
 type MemoryFetcher[T any] struct {
-	// FetchFn is called to populate the internal buffer up to targetCount elements.
-	FetchFn func(ctx context.Context, targetCount int) error
+	// FetchFn pulls elements from an underlying source into out up to len(out).
+	FetchFn func(ctx context.Context, out []T) (int, error)
 
 	// DiscardFn is an optional callback to discard elements from an underlying source when the buffer is exhausted.
 	DiscardFn func(n int) (int, error)
 
-	buf         []T
-	upstreamEOF bool
+	buf []T
 }
 
 // NewMemoryFetcher creates a new MemoryFetcher populated via fetchFn.
-func NewMemoryFetcher[T any](fetchFn func(ctx context.Context, targetCount int) error) *MemoryFetcher[T] {
+func NewMemoryFetcher[T any](fetchFn func(ctx context.Context, out []T) (int, error)) *MemoryFetcher[T] {
 	return &MemoryFetcher[T]{
 		FetchFn: fetchFn,
 	}
-}
-
-func (m *MemoryFetcher[T]) fill(ctx context.Context, targetCount int) error {
-	if m.FetchFn == nil {
-		return nil
-	}
-	if err := m.FetchFn(ctx, targetCount); err != nil {
-		return fmt.Errorf("memory fetcher fetch: %w", err)
-	}
-	return nil
 }
 
 // Peek copies up to len(dst) elements into dst without advancing the read cursor.
@@ -56,12 +46,25 @@ func (m *MemoryFetcher[T]) Peek(ctx context.Context, dst []T) (int, error) {
 		return 0, nil
 	}
 
-	if err := m.fill(ctx, len(dst)); err != nil {
-		return 0, err
+	for len(m.buf) < len(dst) {
+		needed := make([]T, len(dst)-len(m.buf))
+		n, err := m.FetchFn(ctx, needed)
+		if n > 0 {
+			m.buf = append(m.buf, needed[:n]...)
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return 0, fmt.Errorf("memory fetcher peek: %w", err)
+		}
+		if n == 0 {
+			break
+		}
 	}
 
 	n := copy(dst, m.buf)
-	if n == 0 && m.upstreamEOF {
+	if n == 0 {
 		return 0, io.EOF
 	}
 	return n, nil
@@ -79,15 +82,7 @@ func (m *MemoryFetcher[T]) Discard(n int) (int, error) {
 		m.buf = nil
 	}
 
-	if discarded == n {
-		return discarded, nil
-	}
-
-	if m.upstreamEOF {
-		return discarded, io.EOF
-	}
-
-	if m.DiscardFn != nil {
+	if discarded < n && m.DiscardFn != nil {
 		d, err := m.DiscardFn(n - discarded)
 		return discarded + d, err
 	}
@@ -97,41 +92,39 @@ func (m *MemoryFetcher[T]) Discard(n int) (int, error) {
 
 // Read fills up to len(dst) elements into dst and advances the cursor, returning elements read n.
 func (m *MemoryFetcher[T]) Read(ctx context.Context, dst []T) (int, error) {
-	n, err := m.Peek(ctx, dst)
-	if n > 0 {
-		d, dErr := m.Discard(n)
-		if dErr != nil {
-			return d, dErr
-		}
-		return d, err
+	if len(dst) == 0 {
+		return 0, nil
 	}
-	return 0, err
-}
 
-// Append appends items directly to the internal buffer.
-func (m *MemoryFetcher[T]) Append(items ...T) {
-	m.buf = append(m.buf, items...)
-}
+	written := 0
 
-// SetEOF signals that upstream has reached end-of-file.
-func (m *MemoryFetcher[T]) SetEOF() {
-	m.upstreamEOF = true
-}
+	// 1. Drain pending lookahead buffer if any
+	if len(m.buf) > 0 {
+		n := copy(dst, m.buf)
+		written += n
+		m.buf = m.buf[n:]
+		if len(m.buf) == 0 {
+			m.buf = nil
+		}
+		if written == len(dst) {
+			return written, nil
+		}
+	}
 
-// IsEOF reports whether upstream end-of-file has been reached.
-func (m *MemoryFetcher[T]) IsEOF() bool {
-	return m.upstreamEOF
-}
+	// 2. Fetch remaining directly from FetchFn
+	if m.FetchFn == nil {
+		if written > 0 {
+			return written, nil
+		}
+		return 0, io.EOF
+	}
 
-// Buffered returns the count of items currently buffered in memory.
-func (m *MemoryFetcher[T]) Buffered() int {
-	return len(m.buf)
-}
-
-// Reset clears the internal buffer and upstream EOF state.
-func (m *MemoryFetcher[T]) Reset() {
-	m.buf = nil
-	m.upstreamEOF = false
+	fetchN, err := m.FetchFn(ctx, dst[written:])
+	written += fetchN
+	if written > 0 && err == io.EOF {
+		return written, nil
+	}
+	return written, err
 }
 
 // ByteSize estimates the memory footprint of buffered items for stage byte budgeting.

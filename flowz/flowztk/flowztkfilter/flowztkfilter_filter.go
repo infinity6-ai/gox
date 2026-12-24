@@ -94,30 +94,47 @@ type FilterSplit[T any] struct {
 	inBuf     []T
 }
 
-func (s *FilterSplit[T]) fetch(ctx context.Context, targetCount int) error {
+func (s *FilterSplit[T]) fetch(ctx context.Context, out []T) (int, error) {
+	if len(out) == 0 {
+		return 0, nil
+	}
 	if len(s.inBuf) == 0 {
 		s.inBuf = make([]T, 64)
 	}
 
-	for s.MemoryFetcher.Buffered() < targetCount && !s.MemoryFetcher.IsEOF() {
-		readN, err := s.sp.Read(ctx, s.inBuf)
-		for i := 0; i < readN; i++ {
+	n := 0
+	for n < len(out) {
+		readN, err := s.sp.Peek(ctx, s.inBuf)
+		if readN == 0 {
+			if err == io.EOF {
+				return n, io.EOF
+			}
+			if err != nil {
+				return n, fmt.Errorf("filter split peek upstream: %w", err)
+			}
+			break
+		}
+
+		consumedUpstream := 0
+		for i := 0; i < readN && n < len(out); i++ {
+			consumedUpstream++
 			if s.predicate(s.inBuf[i]) {
-				s.MemoryFetcher.Append(s.inBuf[i])
+				out[n] = s.inBuf[i]
+				n++
 			}
 		}
-		if err == io.EOF {
-			s.MemoryFetcher.SetEOF()
-			break
+
+		if consumedUpstream > 0 {
+			if _, dErr := s.sp.Discard(consumedUpstream); dErr != nil && dErr != io.EOF {
+				return n, fmt.Errorf("filter split discard upstream: %w", dErr)
+			}
 		}
-		if err != nil {
-			return fmt.Errorf("filter split fetch: %w", err)
-		}
-		if readN == 0 {
-			break
+
+		if err == io.EOF && consumedUpstream == readN {
+			return n, io.EOF
 		}
 	}
-	return nil
+	return n, nil
 }
 
 func (s *FilterSplit[T]) Len() (int, bool) {
@@ -129,7 +146,6 @@ func (s *FilterSplit[T]) IsOrdered() bool {
 }
 
 func (s *FilterSplit[T]) Close() error {
-	s.MemoryFetcher.Reset()
 	s.inBuf = nil
 	if err := s.sp.Close(); err != nil {
 		return fmt.Errorf("filter split close: %w", err)

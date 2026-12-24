@@ -2,7 +2,6 @@ package flowz
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"testing"
 
@@ -21,16 +20,16 @@ func TestUnitMemoryFetcher(t *testing.T) {
 		items := []int{10, 20, 30, 40, 50}
 		cursor := 0
 
-		var fetcher *MemoryFetcher[int]
-		fetcher = NewMemoryFetcher[int](func(ctx context.Context, targetCount int) error {
-			for fetcher.Buffered() < targetCount && cursor < len(items) {
-				fetcher.Append(items[cursor])
-				cursor++
-			}
+		fetcher := NewMemoryFetcher(func(ctx context.Context, out []int) (int, error) {
 			if cursor >= len(items) {
-				fetcher.SetEOF()
+				return 0, io.EOF
 			}
-			return nil
+			n := copy(out, items[cursor:])
+			cursor += n
+			if cursor >= len(items) {
+				return n, io.EOF
+			}
+			return n, nil
 		})
 
 		// Read first batch of 2
@@ -74,15 +73,16 @@ func TestUnitMemoryFetcherZeroValue(t *testing.T) {
 
 		// Zero-value struct initialization with direct FetchFn assignment
 		var fetcher MemoryFetcher[string]
-		fetcher.FetchFn = func(ctx context.Context, targetCount int) error {
-			for fetcher.Buffered() < targetCount && cursor < len(items) {
-				fetcher.Append(items[cursor])
-				cursor++
-			}
+		fetcher.FetchFn = func(ctx context.Context, out []string) (int, error) {
 			if cursor >= len(items) {
-				fetcher.SetEOF()
+				return 0, io.EOF
 			}
-			return nil
+			n := copy(out, items[cursor:])
+			cursor += n
+			if cursor >= len(items) {
+				return n, io.EOF
+			}
+			return n, nil
 		}
 
 		dst := make([]string, 2)
@@ -99,10 +99,6 @@ func TestUnitMemoryFetcherZeroValue(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
 		require.Equal(t, []string{"bravo", "charlie"}, dst[:n])
-
-		fetcher.Reset()
-		require.Equal(t, 0, fetcher.Buffered())
-		require.Equal(t, 0, fetcher.ByteSize())
 	}
 
 	t.Run("zero_value_declaration_and_lifecycle", func(t *testing.T) {
@@ -125,15 +121,13 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		cursor := 0
 
 		var fetcher MemoryFetcher[int]
-		fetcher.FetchFn = func(ctx context.Context, targetCount int) error {
-			for fetcher.Buffered() < targetCount && cursor < len(items) {
-				fetcher.Append(items[cursor])
-				cursor++
-			}
+		fetcher.FetchFn = func(ctx context.Context, out []int) (int, error) {
 			if cursor >= len(items) {
-				fetcher.SetEOF()
+				return 0, io.EOF
 			}
-			return nil
+			n := copy(out, items[cursor:])
+			cursor += n
+			return n, nil
 		}
 
 		// Peek 3 items: should not advance cursor
@@ -160,21 +154,28 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{3, 4, 5}, buf[:n])
 
+		// Discard remaining 1 item from buffer
+		discarded, dErr = fetcher.Discard(1)
+		require.NoError(t, dErr)
+		require.Equal(t, 1, discarded)
+
+		// Peek next 2 items: 4, 5
+		n, err = fetcher.Peek(ctx, buf)
+		require.NoError(t, err)
+		require.Equal(t, 3, n)
+		require.Equal(t, []int{4, 5, 6}, buf[:n])
+
 		// Discard remaining 3 items
 		discarded, dErr = fetcher.Discard(3)
 		require.NoError(t, dErr)
 		require.Equal(t, 3, discarded)
 
-		// Peek next 2 items
-		n, err = fetcher.Peek(ctx, buf)
+		// Read final item (7)
+		singleBuf := make([]int, 1)
+		n, err = fetcher.Read(ctx, singleBuf)
 		require.NoError(t, err)
-		require.Equal(t, 2, n)
-		require.Equal(t, []int{6, 7}, buf[:n])
-
-		// Discard remaining 2 items
-		discarded, dErr = fetcher.Discard(2)
-		require.NoError(t, dErr)
-		require.Equal(t, 2, discarded)
+		require.Equal(t, 1, n)
+		require.Equal(t, 7, singleBuf[0])
 
 		// Now stream should be empty
 		n, err = fetcher.Read(ctx, buf)
@@ -189,7 +190,7 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 	})
 }
 
-func TestUnitMemoryFetcherCustomFetchAndByteSize(t *testing.T) {
+func TestUnitMemoryFetcherByteSize(t *testing.T) {
 	type testScenario struct {
 		name string
 	}
@@ -198,44 +199,47 @@ func TestUnitMemoryFetcherCustomFetchAndByteSize(t *testing.T) {
 		t.Helper()
 		ctx := context.Background()
 
-		var fetcher MemoryFetcher[string]
-		produced := 0
+		items := []string{"hello", "world", "stream"}
+		cursor := 0
 
-		fetcher.FetchFn = func(ctx context.Context, targetCount int) error {
-			for fetcher.Buffered() < targetCount && produced < 5 {
-				produced++
-				fetcher.Append(fmt.Sprintf("item-%d", produced))
+		var fetcher MemoryFetcher[string]
+		fetcher.FetchFn = func(ctx context.Context, out []string) (int, error) {
+			if cursor >= len(items) {
+				return 0, io.EOF
 			}
-			if produced >= 5 {
-				fetcher.SetEOF()
-			}
-			return nil
+			n := copy(out, items[cursor:])
+			cursor += n
+			return n, nil
 		}
 
 		require.Equal(t, 0, fetcher.ByteSize())
 
-		dst := make([]string, 3)
+		dst := make([]string, 2)
 		n, err := fetcher.Peek(ctx, dst)
 		require.NoError(t, err)
-		require.Equal(t, 3, n)
-		require.Equal(t, []string{"item-1", "item-2", "item-3"}, dst[:n])
+		require.Equal(t, 2, n)
+		require.Equal(t, []string{"hello", "world"}, dst[:n])
 
 		// ByteSize must be > 0 while items are buffered
 		require.True(t, fetcher.ByteSize() > 0)
-		require.Equal(t, 3, fetcher.Buffered())
 
-		// Discard 2 items: ByteSize should decrease
+		// Discard 1 item: ByteSize should decrease
 		prevSize := fetcher.ByteSize()
-		d, dErr := fetcher.Discard(2)
+		d, dErr := fetcher.Discard(1)
 		require.NoError(t, dErr)
-		require.Equal(t, 2, d)
-		require.Equal(t, 1, fetcher.Buffered())
+		require.Equal(t, 1, d)
 		require.True(t, fetcher.ByteSize() < prevSize)
+
+		// Discard second item: ByteSize drops to 0
+		d, dErr = fetcher.Discard(1)
+		require.NoError(t, dErr)
+		require.Equal(t, 1, d)
+		require.Equal(t, 0, fetcher.ByteSize())
 	}
 
-	t.Run("custom_fetch_and_bytesize_tracking", func(t *testing.T) {
+	t.Run("bytesize_tracking", func(t *testing.T) {
 		check(t, testScenario{
-			name: "Custom fetch and byte size",
+			name: "Byte size tracking",
 		})
 	})
 }
