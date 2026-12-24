@@ -65,15 +65,17 @@ func TestUnitConsumer(t *testing.T) {
 		var reducedSplitSums []int
 
 		opts := Options[int, *Acc, *Result]{
-			MaxConcurrency:       4,
-			IgnoreSplitsOrdering: s.ignoreSplitsOrdering,
-			BeginResult: func(ctx context.Context) (*Result, error) {
-				return &Result{BeginResCall: 1}, nil
+			DefaultControl: Control{
+				MaxConcurrency:       4,
+				IgnoreSplitsOrdering: s.ignoreSplitsOrdering,
 			},
-			BeginSlice: func(ctx context.Context) (*Acc, error) {
+			BeginResult: func(ctx context.Context, pipe PipeInfo) (*Result, Control, error) {
+				return &Result{BeginResCall: 1}, Control{}, nil
+			},
+			BeginSlice: func(ctx context.Context, params SplitParams) (*Acc, error) {
 				return &Acc{BeginSlcCall: 1}, nil
 			},
-			Consume: func(ctx context.Context, acc *Acc, read func([]int) (int, error)) error {
+			Consume: func(ctx context.Context, params SplitParams, acc *Acc, read func([]int) (int, error)) error {
 				buf := make([]int, 256)
 				for {
 					n, err := read(buf)
@@ -90,11 +92,11 @@ func TestUnitConsumer(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeSlice: func(ctx context.Context, acc *Acc) error {
+			FinalizeSlice: func(ctx context.Context, params SplitParams, acc *Acc) error {
 				acc.FinSlcCall = 1
 				return nil
 			},
-			Reduce: func(ctx context.Context, result *Result, accs []*Acc) error {
+			Reduce: func(ctx context.Context, params PipeParams, result *Result, accs []*Acc) error {
 				mu.Lock()
 				defer mu.Unlock()
 				globalSplitsReduced.Add(int32(len(accs)))
@@ -107,7 +109,7 @@ func TestUnitConsumer(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeResult: func(ctx context.Context, result *Result) error {
+			FinalizeResult: func(ctx context.Context, params PipeParams, result *Result) error {
 				result.FinResCall = 1
 				return nil
 			},
@@ -192,8 +194,10 @@ func TestUnitConsumer_OrderingFlags(t *testing.T) {
 	require.True(t, cDefault.ShouldOrderElements())
 
 	optsRelaxed := Options[int, *int, *int]{
-		IgnoreSplitsOrdering:   true,
-		IgnoreElementsOrdering: true,
+		DefaultControl: Control{
+			IgnoreSplitsOrdering:   true,
+			IgnoreElementsOrdering: true,
+		},
 	}
 	cRelaxed := New(pw.Pipe(), optsRelaxed)
 	require.False(t, cRelaxed.ShouldOrderSplits())
@@ -205,12 +209,14 @@ func TestUnitConsumer_Backpressure(t *testing.T) {
 	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
 
 	opts := Options[int, *int, *int]{
-		MaxConcurrency:   2,
-		MaxPendingSplits: 2,
-		BeginResult:      func(ctx context.Context) (*int, error) { return new(int), nil },
-		BeginSlice:       func(ctx context.Context) (*int, error) { return new(int), nil },
-		Consume:          func(ctx context.Context, acc *int, read func([]int) (int, error)) error { return nil },
-		Reduce:           func(ctx context.Context, result *int, splits []*int) error { return nil },
+		DefaultControl: Control{
+			MaxConcurrency:   2,
+			MaxPendingSplits: 2,
+		},
+		BeginResult: func(ctx context.Context, pipe PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
+		BeginSlice:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
+		Consume:     func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error { return nil },
+		Reduce:      func(ctx context.Context, params PipeParams, result *int, splits []*int) error { return nil },
 	}
 
 	c := New(pw.Pipe(), opts)
@@ -261,7 +267,9 @@ func TestUnitConsumer_ConcurrencyScaling(t *testing.T) {
 
 	// B. Constrained: MaxConcurrency = 3
 	cConstrained := New(pw.Pipe(), Options[int, *int, *int]{
-		MaxConcurrency: 3,
+		DefaultControl: Control{
+			MaxConcurrency: 3,
+		},
 	})
 	st2 := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 	cConstrained.SetState(st2)
@@ -286,19 +294,19 @@ func TestUnitConsumer_Errors(t *testing.T) {
 		require.NoError(t, pw.Close())
 
 		opts := Options[int, *int, *int]{
-			BeginResult: func(ctx context.Context) (*int, error) {
+			BeginResult: func(ctx context.Context, pipe PipeInfo) (*int, Control, error) {
 				if s.hookToFail == "BeginResult" {
-					return nil, fmt.Errorf("injected BeginResult err")
+					return nil, Control{}, fmt.Errorf("injected BeginResult err")
 				}
-				return new(int), nil
+				return new(int), Control{}, nil
 			},
-			BeginSlice: func(ctx context.Context) (*int, error) {
+			BeginSlice: func(ctx context.Context, params SplitParams) (*int, error) {
 				if s.hookToFail == "BeginSlice" {
 					return nil, fmt.Errorf("injected BeginSlice err")
 				}
 				return new(int), nil
 			},
-			Consume: func(ctx context.Context, acc *int, read func([]int) (int, error)) error {
+			Consume: func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error {
 				if s.hookToFail == "Consume" {
 					return fmt.Errorf("injected Consume err")
 				}
@@ -312,19 +320,19 @@ func TestUnitConsumer_Errors(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeSlice: func(ctx context.Context, acc *int) error {
+			FinalizeSlice: func(ctx context.Context, params SplitParams, acc *int) error {
 				if s.hookToFail == "FinalizeSlice" {
 					return fmt.Errorf("injected FinalizeSlice err")
 				}
 				return nil
 			},
-			Reduce: func(ctx context.Context, result *int, accs []*int) error {
+			Reduce: func(ctx context.Context, params PipeParams, result *int, accs []*int) error {
 				if s.hookToFail == "Reduce" {
 					return fmt.Errorf("injected Reduce err")
 				}
 				return nil
 			},
-			FinalizeResult: func(ctx context.Context, result *int) error {
+			FinalizeResult: func(ctx context.Context, params PipeParams, result *int) error {
 				if s.hookToFail == "FinalizeResult" {
 					return fmt.Errorf("injected FinalizeResult err")
 				}
@@ -395,9 +403,9 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 	require.NoError(t, pw.Close())
 
 	opts := Options[int, *int, *int]{
-		BeginResult: func(ctx context.Context) (*int, error) { return new(int), nil },
-		BeginSlice:  func(ctx context.Context) (*int, error) { return new(int), nil },
-		Consume: func(ctx context.Context, acc *int, read func([]int) (int, error)) error {
+		BeginResult: func(ctx context.Context, pipe PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
+		BeginSlice:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
+		Consume: func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error {
 			buf := make([]int, 10)
 			for {
 				n, err := read(buf)
@@ -413,7 +421,7 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 			}
 			return nil
 		},
-		Reduce: func(ctx context.Context, result *int, accs []*int) error {
+		Reduce: func(ctx context.Context, params PipeParams, result *int, accs []*int) error {
 			for _, a := range accs {
 				*result += *a
 			}

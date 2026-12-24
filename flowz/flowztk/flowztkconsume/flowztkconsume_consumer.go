@@ -16,34 +16,32 @@ import (
 // It implements task.Task for execution within the central capacity scheduler.
 type Consumer[T any, S any, R any] struct {
 	task.Base
-	mu               sync.Mutex
-	inPipe           flowz.Pipe[T]
-	opts             Options[T, S, R]
-	maxConcurrency   flowz.Concurrency
-	maxPendingSplits int
-	initialized      bool
-	result           R
-	seq              int
-	nextSeq          int
-	pending          map[int]S
+	mu          sync.Mutex
+	inPipe      flowz.Pipe[T]
+	opts        Options[T, S, R]
+	control     Control
+	initialized bool
+	result      R
+	seq         int
+	nextSeq     int
+	pending     map[int]S
 }
 
 // New creates a new Consumer task attached to the provided input Pipe.
 func New[T any, S any, R any](in flowz.Pipe[T], opts Options[T, S, R]) *Consumer[T, S, R] {
-	maxPending := opts.MaxPendingSplits
-	if maxPending <= 0 {
-		if !opts.MaxConcurrency.IsNull() {
-			maxPending = int(opts.MaxConcurrency) * 2
+	ctrl := opts.DefaultControl
+	if ctrl.MaxPendingSplits <= 0 {
+		if !ctrl.MaxConcurrency.IsNull() {
+			ctrl.MaxPendingSplits = int(ctrl.MaxConcurrency) * 2
 		} else {
-			maxPending = 64
+			ctrl.MaxPendingSplits = 64
 		}
 	}
 	c := &Consumer[T, S, R]{
-		inPipe:           in,
-		opts:             opts,
-		maxConcurrency:   opts.MaxConcurrency,
-		maxPendingSplits: maxPending,
-		pending:          make(map[int]S),
+		inPipe:  in,
+		opts:    opts,
+		control: ctrl,
+		pending: make(map[int]S),
 	}
 	if in != nil {
 		c.SetName(fmt.Sprintf("consume(%s)", in.Name()))
@@ -78,14 +76,25 @@ func (c *Consumer[T, S, R]) Result() R {
 	return c.result
 }
 
+// Control returns a snapshot of the active stage control configuration.
+func (c *Consumer[T, S, R]) Control() Control {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.control
+}
+
 // ShouldOrderSplits reports whether this consumer will enforce split sequence ordering during reduction.
 func (c *Consumer[T, S, R]) ShouldOrderSplits() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.shouldOrderSplits()
 }
 
 // ShouldOrderElements reports whether element ordering within splits is enforced.
 func (c *Consumer[T, S, R]) ShouldOrderElements() bool {
-	if c.opts.IgnoreElementsOrdering {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.control.IgnoreElementsOrdering {
 		return false
 	}
 	if c.inPipe != nil && !c.inPipe.IsElementsOrdered() {
@@ -95,7 +104,7 @@ func (c *Consumer[T, S, R]) ShouldOrderElements() bool {
 }
 
 func (c *Consumer[T, S, R]) shouldOrderSplits() bool {
-	if c.opts.IgnoreSplitsOrdering {
+	if c.control.IgnoreSplitsOrdering {
 		return false
 	}
 	if c.inPipe != nil && !c.inPipe.IsSplitsOrdered() {
@@ -118,11 +127,28 @@ func (c *Consumer[T, S, R]) initResult(ctx context.Context) error {
 	if c.opts.BeginResult == nil {
 		return fmt.Errorf("consumer begin result: BeginResult is required")
 	}
-	res, err := c.opts.BeginResult(ctx)
+
+	var pipeInfo PipeInfo
+	if c.inPipe != nil {
+		pipeInfo = c.inPipe
+	}
+	res, ctrl, err := c.opts.BeginResult(ctx, pipeInfo)
 	if err != nil {
 		return fmt.Errorf("consumer begin result: %w", err)
 	}
 	c.result = res
+
+	if ctrl == (Control{}) && c.opts.DefaultControl != (Control{}) {
+		ctrl = c.opts.DefaultControl
+	}
+	if ctrl.MaxPendingSplits <= 0 {
+		if !ctrl.MaxConcurrency.IsNull() {
+			ctrl.MaxPendingSplits = int(ctrl.MaxConcurrency) * 2
+		} else {
+			ctrl.MaxPendingSplits = 64
+		}
+	}
+	c.control = ctrl
 	c.initialized = true
 	return nil
 }
@@ -133,13 +159,15 @@ func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 		return 0
 	}
 
-	if c.shouldOrderSplits() {
-		c.mu.Lock()
-		pendingCount := len(c.pending)
-		c.mu.Unlock()
-		if pendingCount >= c.maxPendingSplits {
-			return 0
-		}
+	c.mu.Lock()
+	shouldOrder := c.shouldOrderSplits()
+	pendingCount := len(c.pending)
+	maxPending := c.control.MaxPendingSplits
+	maxConcurrency := c.control.MaxConcurrency
+	c.mu.Unlock()
+
+	if shouldOrder && pendingCount >= maxPending {
+		return 0
 	}
 
 	active := c.ActiveRoutines()
@@ -151,7 +179,7 @@ func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 			}
 			return 0
 		}
-		target := c.maxConcurrency.Get(1, ready)
+		target := maxConcurrency.Get(1, ready)
 		demand := target - active
 		if demand < 0 {
 			return 0
@@ -159,7 +187,7 @@ func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 		return demand
 	}
 
-	target := c.maxConcurrency.Get(1, 1)
+	target := maxConcurrency.Get(1, 1)
 	demand := target - active
 	if demand < 0 {
 		return 0
@@ -195,11 +223,18 @@ func (c *Consumer[T, S, R]) storeAndReduce(ctx context.Context, mySeq int, acc S
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	pipeParams := PipeParams{
+		Control: c.control,
+	}
+	if c.inPipe != nil {
+		pipeParams.Pipe = c.inPipe
+	}
+
 	if !c.shouldOrderSplits() {
 		if c.opts.Reduce == nil {
 			return fmt.Errorf("consumer reduce: Reduce is required")
 		}
-		if err := c.opts.Reduce(ctx, c.result, []S{acc}); err != nil {
+		if err := c.opts.Reduce(ctx, pipeParams, c.result, []S{acc}); err != nil {
 			return fmt.Errorf("consumer reduce: %w", err)
 		}
 		return nil
@@ -222,7 +257,7 @@ func (c *Consumer[T, S, R]) storeAndReduce(ctx context.Context, mySeq int, acc S
 		if c.opts.Reduce == nil {
 			return fmt.Errorf("consumer reduce: Reduce is required")
 		}
-		if err := c.opts.Reduce(ctx, c.result, batch); err != nil {
+		if err := c.opts.Reduce(ctx, pipeParams, c.result, batch); err != nil {
 			return fmt.Errorf("consumer reduce: %w", err)
 		}
 	}
@@ -242,6 +277,7 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 			return err
 		}
 	}
+	ctrl := c.control
 	c.mu.Unlock()
 
 	split, mySeq, err := c.claimNextSplit(ctx)
@@ -257,7 +293,17 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		return fmt.Errorf("consumer consume: Consume is required")
 	}
 
-	acc, err := c.opts.BeginSlice(ctx)
+	splitParams := SplitParams{
+		Pipe: PipeParams{
+			Control: ctrl,
+		},
+		Split: split,
+	}
+	if c.inPipe != nil {
+		splitParams.Pipe.Pipe = c.inPipe
+	}
+
+	acc, err := c.opts.BeginSlice(ctx, splitParams)
 	if err != nil {
 		return fmt.Errorf("consumer begin slice: %w", err)
 	}
@@ -266,12 +312,12 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		return split.Read(ctx, elements)
 	}
 
-	if err := c.opts.Consume(ctx, acc, consumeFn); err != nil {
+	if err := c.opts.Consume(ctx, splitParams, acc, consumeFn); err != nil {
 		return fmt.Errorf("consumer consume: %w", err)
 	}
 
 	if c.opts.FinalizeSlice != nil {
-		if err := c.opts.FinalizeSlice(ctx, acc); err != nil {
+		if err := c.opts.FinalizeSlice(ctx, splitParams, acc); err != nil {
 			return fmt.Errorf("consumer finalize slice: %w", err)
 		}
 	}
@@ -293,7 +339,13 @@ func (c *Consumer[T, S, R]) RunFinalize(ctx context.Context) error {
 	}
 
 	if c.opts.FinalizeResult != nil {
-		if err := c.opts.FinalizeResult(ctx, c.result); err != nil {
+		pipeParams := PipeParams{
+			Control: c.control,
+		}
+		if c.inPipe != nil {
+			pipeParams.Pipe = c.inPipe
+		}
+		if err := c.opts.FinalizeResult(ctx, pipeParams, c.result); err != nil {
 			return fmt.Errorf("consumer finalize result: %w", err)
 		}
 	}
