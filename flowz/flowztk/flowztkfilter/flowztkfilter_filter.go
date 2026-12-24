@@ -94,8 +94,11 @@ type FilterSplit[T any] struct {
 	inBuf     []T
 }
 
-func (s *FilterSplit[T]) fetch(ctx context.Context, out []T) (int, error) {
-	if len(out) == 0 {
+func (s *FilterSplit[T]) fetch(ctx context.Context, out []T, max int) (int, error) {
+	if out != nil && max > len(out) {
+		panic("flowz: max cannot be greater than len(out)")
+	}
+	if max <= 0 {
 		return 0, nil
 	}
 	if len(s.inBuf) == 0 {
@@ -103,7 +106,7 @@ func (s *FilterSplit[T]) fetch(ctx context.Context, out []T) (int, error) {
 	}
 
 	n := 0
-	for n < len(out) {
+	for n < max {
 		readN, err := s.sp.Peek(ctx, s.inBuf)
 		if readN == 0 {
 			if err == io.EOF {
@@ -116,10 +119,12 @@ func (s *FilterSplit[T]) fetch(ctx context.Context, out []T) (int, error) {
 		}
 
 		consumedUpstream := 0
-		for i := 0; i < readN && n < len(out); i++ {
+		for i := 0; i < readN && n < max; i++ {
 			consumedUpstream++
 			if s.predicate(s.inBuf[i]) {
-				out[n] = s.inBuf[i]
+				if out != nil {
+					out[n] = s.inBuf[i]
+				}
 				n++
 			}
 		}

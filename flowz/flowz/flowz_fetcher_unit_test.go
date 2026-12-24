@@ -20,16 +20,25 @@ func TestUnitMemoryFetcher(t *testing.T) {
 		items := []int{10, 20, 30, 40, 50}
 		cursor := 0
 
-		fetcher := NewMemoryFetcher(func(ctx context.Context, out []int) (int, error) {
+		fetcher := NewMemoryFetcher(func(ctx context.Context, out []int, max int) (int, error) {
+			if out != nil && max > len(out) {
+				panic("flowz: max cannot be greater than len(out)")
+			}
+			if max <= 0 {
+				return 0, nil
+			}
 			if cursor >= len(items) {
 				return 0, io.EOF
 			}
-			n := copy(out, items[cursor:])
-			cursor += n
-			if cursor >= len(items) {
-				return n, io.EOF
+			count := min(max, len(items)-cursor)
+			if out != nil {
+				copy(out[:count], items[cursor:cursor+count])
 			}
-			return n, nil
+			cursor += count
+			if cursor >= len(items) {
+				return count, io.EOF
+			}
+			return count, nil
 		})
 
 		// Read first batch of 2
@@ -73,16 +82,25 @@ func TestUnitMemoryFetcherZeroValue(t *testing.T) {
 
 		// Zero-value struct initialization with direct FetchFn assignment
 		var fetcher MemoryFetcher[string]
-		fetcher.FetchFn = func(ctx context.Context, out []string) (int, error) {
+		fetcher.FetchFn = func(ctx context.Context, out []string, max int) (int, error) {
+			if out != nil && max > len(out) {
+				panic("flowz: max cannot be greater than len(out)")
+			}
+			if max <= 0 {
+				return 0, nil
+			}
 			if cursor >= len(items) {
 				return 0, io.EOF
 			}
-			n := copy(out, items[cursor:])
-			cursor += n
-			if cursor >= len(items) {
-				return n, io.EOF
+			count := min(max, len(items)-cursor)
+			if out != nil {
+				copy(out[:count], items[cursor:cursor+count])
 			}
-			return n, nil
+			cursor += count
+			if cursor >= len(items) {
+				return count, io.EOF
+			}
+			return count, nil
 		}
 
 		dst := make([]string, 2)
@@ -121,13 +139,22 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		cursor := 0
 
 		var fetcher MemoryFetcher[int]
-		fetcher.FetchFn = func(ctx context.Context, out []int) (int, error) {
+		fetcher.FetchFn = func(ctx context.Context, out []int, max int) (int, error) {
+			if out != nil && max > len(out) {
+				panic("flowz: max cannot be greater than len(out)")
+			}
+			if max <= 0 {
+				return 0, nil
+			}
 			if cursor >= len(items) {
 				return 0, io.EOF
 			}
-			n := copy(out, items[cursor:])
-			cursor += n
-			return n, nil
+			count := min(max, len(items)-cursor)
+			if out != nil {
+				copy(out[:count], items[cursor:cursor+count])
+			}
+			cursor += count
+			return count, nil
 		}
 
 		// Peek 3 items: should not advance cursor
@@ -159,23 +186,16 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		require.NoError(t, dErr)
 		require.Equal(t, 1, discarded)
 
-		// Peek next 2 items: 4, 5
+		// Peek next 3 items: 4, 5, 6
 		n, err = fetcher.Peek(ctx, buf)
 		require.NoError(t, err)
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{4, 5, 6}, buf[:n])
 
-		// Discard remaining 3 items
-		discarded, dErr = fetcher.Discard(3)
+		// Discard 4 items (3 from buffer + 1 via out == nil upstream discard!)
+		discarded, dErr = fetcher.Discard(4)
 		require.NoError(t, dErr)
-		require.Equal(t, 3, discarded)
-
-		// Read final item (7)
-		singleBuf := make([]int, 1)
-		n, err = fetcher.Read(ctx, singleBuf)
-		require.NoError(t, err)
-		require.Equal(t, 1, n)
-		require.Equal(t, 7, singleBuf[0])
+		require.Equal(t, 4, discarded)
 
 		// Now stream should be empty
 		n, err = fetcher.Read(ctx, buf)
@@ -203,13 +223,22 @@ func TestUnitMemoryFetcherByteSize(t *testing.T) {
 		cursor := 0
 
 		var fetcher MemoryFetcher[string]
-		fetcher.FetchFn = func(ctx context.Context, out []string) (int, error) {
+		fetcher.FetchFn = func(ctx context.Context, out []string, max int) (int, error) {
+			if out != nil && max > len(out) {
+				panic("flowz: max cannot be greater than len(out)")
+			}
+			if max <= 0 {
+				return 0, nil
+			}
 			if cursor >= len(items) {
 				return 0, io.EOF
 			}
-			n := copy(out, items[cursor:])
-			cursor += n
-			return n, nil
+			count := min(max, len(items)-cursor)
+			if out != nil {
+				copy(out[:count], items[cursor:cursor+count])
+			}
+			cursor += count
+			return count, nil
 		}
 
 		require.Equal(t, 0, fetcher.ByteSize())
@@ -255,5 +284,9 @@ func TestUnitMemoryFetcherNilFetchFnPanic(t *testing.T) {
 
 	require.PanicsWithValue(t, "flowz: MemoryFetcher FetchFn cannot be nil", func() {
 		_, _ = fetcher.Read(ctx, buf)
+	})
+
+	require.PanicsWithValue(t, "flowz: MemoryFetcher FetchFn cannot be nil", func() {
+		_, _ = fetcher.Discard(1)
 	})
 }

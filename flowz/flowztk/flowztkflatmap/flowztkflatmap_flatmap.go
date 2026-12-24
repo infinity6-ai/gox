@@ -95,23 +95,29 @@ type FlatMapSplit[In, Out any] struct {
 	buf   []Out
 }
 
-func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out) (int, error) {
-	if len(out) == 0 {
+func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out, max int) (int, error) {
+	if out != nil && max > len(out) {
+		panic("flowz: max cannot be greater than len(out)")
+	}
+	if max <= 0 {
 		return 0, nil
 	}
 
 	written := 0
 
-	for written < len(out) {
+	for written < max {
 		// 1. Drain pending buffer if any
 		if len(s.buf) > 0 {
-			n := copy(out[written:], s.buf)
-			written += n
-			s.buf = s.buf[n:]
+			count := min(len(s.buf), max-written)
+			if out != nil {
+				copy(out[written:written+count], s.buf[:count])
+			}
+			written += count
+			s.buf = s.buf[count:]
 			if len(s.buf) == 0 {
 				s.buf = nil
 			}
-			if written == len(out) {
+			if written == max {
 				return written, nil
 			}
 		}
@@ -127,12 +133,15 @@ func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out) (int, erro
 				if len(outs) == 0 {
 					continue
 				}
-				space := len(out) - written
+				space := max - written
 				if space > 0 {
-					copied := copy(out[written:], outs)
-					written += copied
-					if copied < len(outs) {
-						s.buf = append(s.buf, outs[copied:]...)
+					count := min(len(outs), space)
+					if out != nil {
+						copy(out[written:written+count], outs[:count])
+					}
+					written += count
+					if count < len(outs) {
+						s.buf = append(s.buf, outs[count:]...)
 					}
 				} else {
 					s.buf = append(s.buf, outs...)

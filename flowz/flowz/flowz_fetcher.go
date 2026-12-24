@@ -24,17 +24,16 @@ import (
 //	    // ...
 //	}
 type MemoryFetcher[T any] struct {
-	// FetchFn pulls elements from an underlying source into out up to len(out).
-	FetchFn func(ctx context.Context, out []T) (int, error)
-
-	// DiscardFn is an optional callback to discard elements from an underlying source when the buffer is exhausted.
-	DiscardFn func(n int) (int, error)
+	// FetchFn pulls up to max elements from an underlying source into out.
+	// If out is nil, FetchFn discards up to max elements.
+	// If out is non-nil and max > len(out), FetchFn must panic.
+	FetchFn func(ctx context.Context, out []T, max int) (int, error)
 
 	buf []T
 }
 
 // NewMemoryFetcher creates a new MemoryFetcher populated via fetchFn.
-func NewMemoryFetcher[T any](fetchFn func(ctx context.Context, out []T) (int, error)) *MemoryFetcher[T] {
+func NewMemoryFetcher[T any](fetchFn func(ctx context.Context, out []T, max int) (int, error)) *MemoryFetcher[T] {
 	return &MemoryFetcher[T]{
 		FetchFn: fetchFn,
 	}
@@ -50,10 +49,11 @@ func (m *MemoryFetcher[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	}
 
 	for len(m.buf) < len(dst) {
-		needed := make([]T, len(dst)-len(m.buf))
-		n, err := m.FetchFn(ctx, needed)
+		needed := len(dst) - len(m.buf)
+		chunk := make([]T, needed)
+		n, err := m.FetchFn(ctx, chunk, needed)
 		if n > 0 {
-			m.buf = append(m.buf, needed[:n]...)
+			m.buf = append(m.buf, chunk[:n]...)
 		}
 		if err == io.EOF {
 			break
@@ -85,12 +85,17 @@ func (m *MemoryFetcher[T]) Discard(n int) (int, error) {
 		m.buf = nil
 	}
 
-	if discarded < n && m.DiscardFn != nil {
-		d, err := m.DiscardFn(n - discarded)
-		return discarded + d, err
+	if discarded == n {
+		return discarded, nil
 	}
 
-	return discarded, nil
+	if m.FetchFn == nil {
+		panic("flowz: MemoryFetcher FetchFn cannot be nil")
+	}
+
+	rem := n - discarded
+	d, err := m.FetchFn(context.Background(), nil, rem)
+	return discarded + d, err
 }
 
 // Read fills up to len(dst) elements into dst and advances the cursor, returning elements read n.
@@ -119,7 +124,8 @@ func (m *MemoryFetcher[T]) Read(ctx context.Context, dst []T) (int, error) {
 		panic("flowz: MemoryFetcher FetchFn cannot be nil")
 	}
 
-	fetchN, err := m.FetchFn(ctx, dst[written:])
+	rem := len(dst) - written
+	fetchN, err := m.FetchFn(ctx, dst[written:], rem)
 	written += fetchN
 	if written > 0 && err == io.EOF {
 		return written, nil
