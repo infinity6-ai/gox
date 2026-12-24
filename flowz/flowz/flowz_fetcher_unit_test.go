@@ -243,3 +243,17 @@ func TestUnitMemoryFetcherByteSize(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitMemoryFetcherNilFetchFnPanic(t *testing.T) {
+	ctx := context.Background()
+	var fetcher MemoryFetcher[int]
+	buf := make([]int, 2)
+
+	require.PanicsWithValue(t, "flowz: MemoryFetcher FetchFn cannot be nil", func() {
+		_, _ = fetcher.Peek(ctx, buf)
+	})
+
+	require.PanicsWithValue(t, "flowz: MemoryFetcher FetchFn cannot be nil", func() {
+		_, _ = fetcher.Read(ctx, buf)
+	})
+}

@@ -45,6 +45,9 @@ func (m *MemoryFetcher[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
 	}
+	if m.FetchFn == nil {
+		panic("flowz: MemoryFetcher FetchFn cannot be nil")
+	}
 
 	for len(m.buf) < len(dst) {
 		needed := make([]T, len(dst)-len(m.buf))
@@ -113,10 +116,7 @@ func (m *MemoryFetcher[T]) Read(ctx context.Context, dst []T) (int, error) {
 
 	// 2. Fetch remaining directly from FetchFn
 	if m.FetchFn == nil {
-		if written > 0 {
-			return written, nil
-		}
-		return 0, io.EOF
+		panic("flowz: MemoryFetcher FetchFn cannot be nil")
 	}
 
 	fetchN, err := m.FetchFn(ctx, dst[written:])
