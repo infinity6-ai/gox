@@ -153,18 +153,19 @@ func (c *Consumer[T, S, R]) initResult(ctx context.Context) error {
 	return nil
 }
 
+func (c *Consumer[T, S, R]) routineDemandParams() (shouldOrder bool, pendingCount int, maxPending int, maxConcurrency flowz.Concurrency) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.shouldOrderSplits(), len(c.pending), c.control.MaxPendingSplits, c.control.MaxConcurrency
+}
+
 // RoutineDemand advertises worker demand to the scheduler based on upstream readiness.
 func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 	if ctx.Err() != nil || c.Status() >= task.StatusFinalizing || c.inPipe == nil {
 		return 0
 	}
 
-	c.mu.Lock()
-	shouldOrder := c.shouldOrderSplits()
-	pendingCount := len(c.pending)
-	maxPending := c.control.MaxPendingSplits
-	maxConcurrency := c.control.MaxConcurrency
-	c.mu.Unlock()
+	shouldOrder, pendingCount, maxPending, maxConcurrency := c.routineDemandParams()
 
 	if shouldOrder && pendingCount >= maxPending {
 		return 0
@@ -264,21 +265,27 @@ func (c *Consumer[T, S, R]) storeAndReduce(ctx context.Context, mySeq int, acc S
 	return nil
 }
 
+func (c *Consumer[T, S, R]) ensureInitAndGetControl(ctx context.Context) (Control, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.initialized {
+		if err := c.initResult(ctx); err != nil {
+			return Control{}, err
+		}
+	}
+	return c.control, nil
+}
+
 // RunOne executes one step of consuming a single Split from the upstream pipe.
 func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	if c.Status() >= task.StatusFinalizing || c.inPipe == nil {
 		return io.EOF
 	}
 
-	c.mu.Lock()
-	if !c.initialized {
-		if err := c.initResult(ctx); err != nil {
-			c.mu.Unlock()
-			return err
-		}
+	ctrl, err := c.ensureInitAndGetControl(ctx)
+	if err != nil {
+		return err
 	}
-	ctrl := c.control
-	c.mu.Unlock()
 
 	split, mySeq, err := c.claimNextSplit(ctx)
 	if err != nil || split == nil {
@@ -286,8 +293,8 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	}
 	defer split.Close()
 
-	if c.opts.BeginSlice == nil {
-		return fmt.Errorf("consumer begin slice: BeginSlice is required")
+	if c.opts.BeginSplit == nil {
+		return fmt.Errorf("consumer begin split: BeginSplit is required")
 	}
 	if c.opts.Consume == nil {
 		return fmt.Errorf("consumer consume: Consume is required")
@@ -303,9 +310,12 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		splitParams.Pipe.Pipe = c.inPipe
 	}
 
-	acc, err := c.opts.BeginSlice(ctx, splitParams)
+	acc, err := c.opts.BeginSplit(ctx, splitParams)
 	if err != nil {
-		return fmt.Errorf("consumer begin slice: %w", err)
+		return fmt.Errorf("consumer begin split: %w", err)
+	}
+	if c.opts.DeferSplit != nil {
+		defer c.opts.DeferSplit(ctx, splitParams, acc)
 	}
 
 	consumeFn := func(elements []T) (int, error) {
@@ -316,9 +326,9 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		return fmt.Errorf("consumer consume: %w", err)
 	}
 
-	if c.opts.FinalizeSlice != nil {
-		if err := c.opts.FinalizeSlice(ctx, splitParams, acc); err != nil {
-			return fmt.Errorf("consumer finalize slice: %w", err)
+	if c.opts.EndSplit != nil {
+		if err := c.opts.EndSplit(ctx, splitParams, acc); err != nil {
+			return fmt.Errorf("consumer end split: %w", err)
 		}
 	}
 
@@ -329,24 +339,29 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	return nil
 }
 
-// RunFinalize is called after all RunOne workers have completed, triggering FinalizeResult.
+// RunFinalize is called after all RunOne workers have completed, triggering EndResult and DeferResult.
 func (c *Consumer[T, S, R]) RunFinalize(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	pipeParams := PipeParams{
+		Control: c.control,
+	}
+	if c.inPipe != nil {
+		pipeParams.Pipe = c.inPipe
+	}
+
+	if c.opts.DeferResult != nil {
+		defer c.opts.DeferResult(ctx, pipeParams, c.result)
+	}
 
 	if c.shouldOrderSplits() && len(c.pending) > 0 {
 		return fmt.Errorf("consumer finalize: %d unreduced pending splits remaining", len(c.pending))
 	}
 
-	if c.opts.FinalizeResult != nil {
-		pipeParams := PipeParams{
-			Control: c.control,
-		}
-		if c.inPipe != nil {
-			pipeParams.Pipe = c.inPipe
-		}
-		if err := c.opts.FinalizeResult(ctx, pipeParams, c.result); err != nil {
-			return fmt.Errorf("consumer finalize result: %w", err)
+	if c.opts.EndResult != nil {
+		if err := c.opts.EndResult(ctx, pipeParams, c.result); err != nil {
+			return fmt.Errorf("consumer end result: %w", err)
 		}
 	}
 	return nil
