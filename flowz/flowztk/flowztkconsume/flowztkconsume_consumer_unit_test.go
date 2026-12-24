@@ -50,17 +50,20 @@ func TestUnitConsumer(t *testing.T) {
 			Sum          int
 			Count        int
 			BeginResCall int
-			FinResCall   int
+			EndResCall   int
+			DeferResCall int
 		}
 
 		type Acc struct {
-			Sum          int
-			Count        int
+			Sum            int
+			Count          int
 			BeginSplitCall int
-			FinSplitCall   int
+			EndSplitCall   int
+			DeferSplitCall int
 		}
 
 		var globalSplitsReduced atomic.Int32
+		var globalSplitsDeferred atomic.Int32
 		var mu sync.Mutex
 		var reducedSplitSums []int
 
@@ -71,6 +74,13 @@ func TestUnitConsumer(t *testing.T) {
 			},
 			BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*Result, Control, error) {
 				return &Result{BeginResCall: 1}, Control{}, nil
+			},
+			EndResult: func(ctx context.Context, params PipeParams, result *Result) error {
+				result.EndResCall = 1
+				return nil
+			},
+			DeferResult: func(ctx context.Context, params PipeParams, result *Result) {
+				result.DeferResCall = 1
 			},
 			BeginSplit: func(ctx context.Context, params SplitParams) (*Acc, error) {
 				return &Acc{BeginSplitCall: 1}, nil
@@ -92,9 +102,13 @@ func TestUnitConsumer(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeSplit: func(ctx context.Context, params SplitParams, acc *Acc) error {
-				acc.FinSplitCall = 1
+			EndSplit: func(ctx context.Context, params SplitParams, acc *Acc) error {
+				acc.EndSplitCall = 1
 				return nil
+			},
+			DeferSplit: func(ctx context.Context, params SplitParams, acc *Acc) {
+				acc.DeferSplitCall = 1
+				globalSplitsDeferred.Add(1)
 			},
 			Reduce: func(ctx context.Context, params PipeParams, result *Result, accs []*Acc) error {
 				mu.Lock()
@@ -102,15 +116,11 @@ func TestUnitConsumer(t *testing.T) {
 				globalSplitsReduced.Add(int32(len(accs)))
 				for _, a := range accs {
 					require.Equal(t, 1, a.BeginSplitCall)
-					require.Equal(t, 1, a.FinSplitCall)
+					require.Equal(t, 1, a.EndSplitCall)
 					result.Sum += a.Sum
 					result.Count += a.Count
 					reducedSplitSums = append(reducedSplitSums, a.Sum)
 				}
-				return nil
-			},
-			FinalizeResult: func(ctx context.Context, params PipeParams, result *Result) error {
-				result.FinResCall = 1
 				return nil
 			},
 		}
@@ -119,10 +129,12 @@ func TestUnitConsumer(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Equal(t, 1, res.BeginResCall, "BeginResult should be called exactly once")
-		require.Equal(t, 1, res.FinResCall, "FinalizeResult should be called exactly once")
+		require.Equal(t, 1, res.EndResCall, "EndResult should be called exactly once")
+		require.Equal(t, 1, res.DeferResCall, "DeferResult should be called exactly once")
 		require.Equal(t, s.expectedSum, res.Sum)
 		require.Equal(t, s.expectedCount, res.Count)
 		require.Equal(t, len(s.inputSplits), int(globalSplitsReduced.Load()), "Total reduced splits did not match expected")
+		require.Equal(t, len(s.inputSplits), int(globalSplitsDeferred.Load()), "Total deferred splits did not match expected")
 
 		if s.expectedSplitSums != nil {
 			mu.Lock()
@@ -320,11 +332,13 @@ func TestUnitConsumer_Errors(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeSplit: func(ctx context.Context, params SplitParams, acc *int) error {
-				if s.hookToFail == "FinalizeSplit" {
-					return fmt.Errorf("injected FinalizeSplit err")
+			EndSplit: func(ctx context.Context, params SplitParams, acc *int) error {
+				if s.hookToFail == "EndSplit" {
+					return fmt.Errorf("injected EndSplit err")
 				}
 				return nil
+			},
+			DeferSplit: func(ctx context.Context, params SplitParams, acc *int) {
 			},
 			Reduce: func(ctx context.Context, params PipeParams, result *int, accs []*int) error {
 				if s.hookToFail == "Reduce" {
@@ -332,11 +346,13 @@ func TestUnitConsumer_Errors(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeResult: func(ctx context.Context, params PipeParams, result *int) error {
-				if s.hookToFail == "FinalizeResult" {
-					return fmt.Errorf("injected FinalizeResult err")
+			EndResult: func(ctx context.Context, params PipeParams, result *int) error {
+				if s.hookToFail == "EndResult" {
+					return fmt.Errorf("injected EndResult err")
 				}
 				return nil
+			},
+			DeferResult: func(ctx context.Context, params PipeParams, result *int) {
 			},
 		}
 
@@ -369,11 +385,11 @@ func TestUnitConsumer_Errors(t *testing.T) {
 		})
 	})
 
-	t.Run("Scenario_FinalizeSplitErr", func(t *testing.T) {
+	t.Run("Scenario_EndSplitErr", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "fail on FinalizeSplit",
-			hookToFail:    "FinalizeSplit",
-			expectedError: "injected FinalizeSplit err",
+			name:          "fail on EndSplit",
+			hookToFail:    "EndSplit",
+			expectedError: "injected EndSplit err",
 		})
 	})
 
@@ -385,11 +401,11 @@ func TestUnitConsumer_Errors(t *testing.T) {
 		})
 	})
 
-	t.Run("Scenario_FinalizeResultErr", func(t *testing.T) {
+	t.Run("Scenario_EndResultErr", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "fail on FinalizeResult",
-			hookToFail:    "FinalizeResult",
-			expectedError: "injected FinalizeResult err",
+			name:          "fail on EndResult",
+			hookToFail:    "EndResult",
+			expectedError: "injected EndResult err",
 		})
 	})
 }

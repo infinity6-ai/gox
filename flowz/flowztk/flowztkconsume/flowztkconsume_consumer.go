@@ -307,6 +307,9 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("consumer begin split: %w", err)
 	}
+	if c.opts.DeferSplit != nil {
+		defer c.opts.DeferSplit(ctx, splitParams, acc)
+	}
 
 	consumeFn := func(elements []T) (int, error) {
 		return split.Read(ctx, elements)
@@ -316,9 +319,9 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		return fmt.Errorf("consumer consume: %w", err)
 	}
 
-	if c.opts.FinalizeSplit != nil {
-		if err := c.opts.FinalizeSplit(ctx, splitParams, acc); err != nil {
-			return fmt.Errorf("consumer finalize split: %w", err)
+	if c.opts.EndSplit != nil {
+		if err := c.opts.EndSplit(ctx, splitParams, acc); err != nil {
+			return fmt.Errorf("consumer end split: %w", err)
 		}
 	}
 
@@ -329,24 +332,29 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	return nil
 }
 
-// RunFinalize is called after all RunOne workers have completed, triggering FinalizeResult.
+// RunFinalize is called after all RunOne workers have completed, triggering EndResult and DeferResult.
 func (c *Consumer[T, S, R]) RunFinalize(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	pipeParams := PipeParams{
+		Control: c.control,
+	}
+	if c.inPipe != nil {
+		pipeParams.Pipe = c.inPipe
+	}
+
+	if c.opts.DeferResult != nil {
+		defer c.opts.DeferResult(ctx, pipeParams, c.result)
+	}
 
 	if c.shouldOrderSplits() && len(c.pending) > 0 {
 		return fmt.Errorf("consumer finalize: %d unreduced pending splits remaining", len(c.pending))
 	}
 
-	if c.opts.FinalizeResult != nil {
-		pipeParams := PipeParams{
-			Control: c.control,
-		}
-		if c.inPipe != nil {
-			pipeParams.Pipe = c.inPipe
-		}
-		if err := c.opts.FinalizeResult(ctx, pipeParams, c.result); err != nil {
-			return fmt.Errorf("consumer finalize result: %w", err)
+	if c.opts.EndResult != nil {
+		if err := c.opts.EndResult(ctx, pipeParams, c.result); err != nil {
+			return fmt.Errorf("consumer end result: %w", err)
 		}
 	}
 	return nil

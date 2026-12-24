@@ -297,6 +297,10 @@ func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
 		Index: mySeq,
 	}
 
+	if p.opts.DeferSplit != nil {
+		defer p.opts.DeferSplit(ctx, splitParams, desc)
+	}
+
 	var splits []flowz.Split[T]
 	emitFn := func(batch []T) error {
 		if len(batch) == 0 {
@@ -313,9 +317,9 @@ func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
 		return fmt.Errorf("producer produce: %w", err)
 	}
 
-	if p.opts.FinalizeSplit != nil {
-		if err := p.opts.FinalizeSplit(ctx, splitParams, desc); err != nil {
-			return fmt.Errorf("producer finalize split: %w", err)
+	if p.opts.EndSplit != nil {
+		if err := p.opts.EndSplit(ctx, splitParams, desc); err != nil {
+			return fmt.Errorf("producer end split: %w", err)
 		}
 	}
 
@@ -326,28 +330,34 @@ func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
 	return nil
 }
 
-// RunFinalize is called after all RunOne workers have completed, triggering FinalizeProduce and closing the output pipe.
-func (p *Producer[T, S, D]) RunFinalize(ctx context.Context) error {
+// RunFinalize is called after all RunOne workers have completed, triggering EndProduce and DeferProduce, and closing the output pipe.
+func (p *Producer[T, S, D]) RunFinalize(ctx context.Context) (retErr error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.control.SplitsOrdered && len(p.pending) > 0 {
-		return fmt.Errorf("producer finalize: %d uncommitted pending splits remaining", len(p.pending))
-	}
+	defer func() {
+		if closeErr := p.writer.Close(); closeErr != nil && retErr == nil {
+			retErr = fmt.Errorf("producer close writer: %w", closeErr)
+		}
+	}()
 
 	pipeParams := PipeParams{
 		Control: p.control,
 		Pipe:    p.pipe,
 	}
 
-	if p.opts.FinalizeProduce != nil {
-		if err := p.opts.FinalizeProduce(ctx, pipeParams, p.source); err != nil {
-			return fmt.Errorf("producer finalize produce: %w", err)
-		}
+	if p.opts.DeferProduce != nil {
+		defer p.opts.DeferProduce(ctx, pipeParams, p.source)
 	}
 
-	if err := p.writer.Close(); err != nil {
-		return fmt.Errorf("producer close writer: %w", err)
+	if p.control.SplitsOrdered && len(p.pending) > 0 {
+		return fmt.Errorf("producer finalize: %d uncommitted pending splits remaining", len(p.pending))
+	}
+
+	if p.opts.EndProduce != nil {
+		if err := p.opts.EndProduce(ctx, pipeParams, p.source); err != nil {
+			return fmt.Errorf("producer end produce: %w", err)
+		}
 	}
 
 	return nil

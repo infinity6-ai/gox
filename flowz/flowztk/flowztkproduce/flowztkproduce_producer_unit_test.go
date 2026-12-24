@@ -32,12 +32,17 @@ func TestUnitProducer(t *testing.T) {
 		defer cancel()
 
 		type SourceState struct {
-			mu           sync.Mutex
-			cursor       int
-			descriptors  [][]int
-			beginCall    atomic.Int32
-			finalizeCall atomic.Int32
+			mu               sync.Mutex
+			cursor           int
+			descriptors      [][]int
+			beginCall        atomic.Int32
+			endCall          atomic.Int32
+			deferProduceCall atomic.Int32
+			endSplitCall     atomic.Int32
+			deferSplitCall   atomic.Int32
 		}
+
+		var st *SourceState
 
 		opts := Options[int, *SourceState, []int]{
 			DefaultControl: Control{
@@ -46,7 +51,7 @@ func TestUnitProducer(t *testing.T) {
 				ElementsOrdered: true,
 			},
 			BeginProduce: func(ctx context.Context) (*SourceState, Control, error) {
-				st := &SourceState{
+				st = &SourceState{
 					descriptors: s.descriptors,
 				}
 				st.beginCall.Add(1)
@@ -70,15 +75,30 @@ func TestUnitProducer(t *testing.T) {
 				}
 				return nil
 			},
-			FinalizeProduce: func(ctx context.Context, params PipeParams, src *SourceState) error {
-				src.finalizeCall.Add(1)
+			EndSplit: func(ctx context.Context, params SplitParams, desc []int) error {
+				st.endSplitCall.Add(1)
 				return nil
+			},
+			DeferSplit: func(ctx context.Context, params SplitParams, desc []int) {
+				st.deferSplitCall.Add(1)
+			},
+			EndProduce: func(ctx context.Context, params PipeParams, src *SourceState) error {
+				src.endCall.Add(1)
+				return nil
+			},
+			DeferProduce: func(ctx context.Context, params PipeParams, src *SourceState) {
+				src.deferProduceCall.Add(1)
 			},
 		}
 
 		items, err := Collect(ctx, opts, scheduler.Options{MaxRoutines: 4})
 		require.NoError(t, err)
 		require.Equal(t, s.expectedTotalItems, len(items))
+		require.Equal(t, int32(1), st.beginCall.Load())
+		require.Equal(t, int32(1), st.endCall.Load())
+		require.Equal(t, int32(1), st.deferProduceCall.Load())
+		require.Equal(t, len(s.descriptors), int(st.endSplitCall.Load()))
+		require.Equal(t, len(s.descriptors), int(st.deferSplitCall.Load()))
 
 		if len(s.expectedOrderedItems) == 0 {
 			require.Empty(t, items)
@@ -250,17 +270,21 @@ func TestUnitProducer_Errors(t *testing.T) {
 				}
 				return emit([]int{desc})
 			},
-			FinalizeSplit: func(ctx context.Context, params SplitParams, desc int) error {
-				if s.hookToFail == "FinalizeSplit" {
-					return fmt.Errorf("injected FinalizeSplit err")
+			EndSplit: func(ctx context.Context, params SplitParams, desc int) error {
+				if s.hookToFail == "EndSplit" {
+					return fmt.Errorf("injected EndSplit err")
 				}
 				return nil
 			},
-			FinalizeProduce: func(ctx context.Context, params PipeParams, src *int) error {
-				if s.hookToFail == "FinalizeProduce" {
-					return fmt.Errorf("injected FinalizeProduce err")
+			DeferSplit: func(ctx context.Context, params SplitParams, desc int) {
+			},
+			EndProduce: func(ctx context.Context, params PipeParams, src *int) error {
+				if s.hookToFail == "EndProduce" {
+					return fmt.Errorf("injected EndProduce err")
 				}
 				return nil
+			},
+			DeferProduce: func(ctx context.Context, params PipeParams, src *int) {
 			},
 		}
 
@@ -293,19 +317,19 @@ func TestUnitProducer_Errors(t *testing.T) {
 		})
 	})
 
-	t.Run("Scenario_FinalizeSplitErr", func(t *testing.T) {
+	t.Run("Scenario_EndSplitErr", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "fail on FinalizeSplit",
-			hookToFail:    "FinalizeSplit",
-			expectedError: "injected FinalizeSplit err",
+			name:          "fail on EndSplit",
+			hookToFail:    "EndSplit",
+			expectedError: "injected EndSplit err",
 		})
 	})
 
-	t.Run("Scenario_FinalizeProduceErr", func(t *testing.T) {
+	t.Run("Scenario_EndProduceErr", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "fail on FinalizeProduce",
-			hookToFail:    "FinalizeProduce",
-			expectedError: "injected FinalizeProduce err",
+			name:          "fail on EndProduce",
+			hookToFail:    "EndProduce",
+			expectedError: "injected EndProduce err",
 		})
 	})
 }

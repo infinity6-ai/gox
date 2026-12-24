@@ -35,18 +35,24 @@ type Options[T any, S any, R any] struct {
 	// BeginResult initializes the master result object and stage controls at DAG start.
 	BeginResult func(ctx context.Context, pipe flowz.PipeInfo) (R, Control, error)
 
+	// EndResult is an optional success-only hook called at EOF under task synchronization before stage completion.
+	EndResult func(ctx context.Context, params PipeParams, result R) error
+
+	// DeferResult is an optional unconditional cleanup hook run in defer during stage finalization.
+	DeferResult func(ctx context.Context, params PipeParams, result R)
+
 	// BeginSplit initializes an isolated accumulator for one split.
 	BeginSplit func(ctx context.Context, params SplitParams) (S, error)
 
 	// Consume processes elements of one split into acc using the provided consume reader.
 	Consume func(ctx context.Context, params SplitParams, acc S, consume func(elements []T) (int, error)) error
 
-	// FinalizeSplit is an optional hook to finalize or post-process acc within the worker goroutine before reduction.
-	FinalizeSplit func(ctx context.Context, params SplitParams, acc S) error
+	// EndSplit is an optional success-only hook to seal or post-process acc within the worker goroutine before reduction.
+	EndSplit func(ctx context.Context, params SplitParams, acc S) error
+
+	// DeferSplit is an optional unconditional cleanup hook run in defer when the split worker finishes.
+	DeferSplit func(ctx context.Context, params SplitParams, acc S)
 
 	// Reduce incrementally folds ready split accumulators into result in sequence order under task synchronization.
 	Reduce func(ctx context.Context, params PipeParams, result R, splits []S) error
-
-	// FinalizeResult is an optional hook to compute final metrics, flush, or close resources at EOF.
-	FinalizeResult func(ctx context.Context, params PipeParams, result R) error
 }
