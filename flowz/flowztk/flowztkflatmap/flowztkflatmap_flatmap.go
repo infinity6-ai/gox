@@ -12,10 +12,12 @@ import (
 
 // Split creates a Split that lazily transforms each element of In into zero or more elements of Out.
 func Split[In, Out any](sp flowz.Split[In], fn func(In) []Out) flowz.Split[Out] {
-	return &FlatMapSplit[In, Out]{
+	s := &FlatMapSplit[In, Out]{
 		sp: sp,
 		fn: fn,
 	}
+	s.MemoryFetcher.FetchFn = s.fetch
+	return s
 }
 
 // FlatMap creates a Pipe that lazily transforms each element of In into zero or more elements of Out.
@@ -86,85 +88,39 @@ func (m *FlatMapPipe[In, Out]) IsFull() bool {
 
 // FlatMapSplit lazily maps elements from sp into zero or more output elements.
 type FlatMapSplit[In, Out any] struct {
-	sp          flowz.Split[In]
-	fn          func(In) []Out
-	buf         []Out
-	inBuf       []In
-	upstreamEOF bool
+	flowz.MemoryFetcher[Out]
+	sp    flowz.Split[In]
+	fn    func(In) []Out
+	inBuf []In
 }
 
-func (s *FlatMapSplit[In, Out]) fill(ctx context.Context, targetCount int) error {
+func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, targetCount int) error {
 	if len(s.inBuf) == 0 {
 		s.inBuf = make([]In, 64)
 	}
 
-	for len(s.buf) < targetCount && !s.upstreamEOF {
+	for s.MemoryFetcher.Buffered() < targetCount && !s.MemoryFetcher.IsEOF() {
 		nIn, inErr := s.sp.Read(ctx, s.inBuf)
 		if nIn > 0 {
 			for i := 0; i < nIn; i++ {
 				outs := s.fn(s.inBuf[i])
 				if len(outs) > 0 {
-					s.buf = append(s.buf, outs...)
+					s.MemoryFetcher.Append(outs...)
 				}
 			}
 		}
 
 		if inErr == io.EOF {
-			s.upstreamEOF = true
+			s.MemoryFetcher.SetEOF()
 			break
 		} else if inErr != nil {
-			return fmt.Errorf("flatmap split fill upstream: %w", inErr)
+			return fmt.Errorf("flatmap split fetch upstream: %w", inErr)
 		}
 		if nIn == 0 {
 			break
 		}
 	}
 	return nil
-}
-
-func (s *FlatMapSplit[In, Out]) Peek(ctx context.Context, dst []Out) (int, error) {
-	if len(dst) == 0 {
-		return 0, nil
-	}
-
-	if err := s.fill(ctx, len(dst)); err != nil {
-		return 0, err
-	}
-
-	n := copy(dst, s.buf)
-	if n == 0 && s.upstreamEOF {
-		return 0, io.EOF
-	}
-	return n, nil
-}
-
-func (s *FlatMapSplit[In, Out]) Discard(n int) (int, error) {
-	if n <= 0 {
-		return 0, nil
-	}
-
-	discarded := min(n, len(s.buf))
-	s.buf = s.buf[discarded:]
-	if len(s.buf) == 0 {
-		s.buf = nil
-	}
-
-	if discarded < n && s.upstreamEOF {
-		return discarded, io.EOF
-	}
-	return discarded, nil
-}
-
-func (s *FlatMapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
-	n, err := s.Peek(ctx, dst)
-	if n > 0 {
-		d, dErr := s.Discard(n)
-		if dErr != nil {
-			return d, dErr
-		}
-		return d, err
-	}
-	return 0, err
 }
 
 func (s *FlatMapSplit[In, Out]) Len() (int, bool) {
@@ -176,7 +132,7 @@ func (s *FlatMapSplit[In, Out]) IsOrdered() bool {
 }
 
 func (s *FlatMapSplit[In, Out]) Close() error {
-	s.buf = nil
+	s.MemoryFetcher.Reset()
 	s.inBuf = nil
 	if err := s.sp.Close(); err != nil {
 		return fmt.Errorf("flatmap split close: %w", err)
@@ -185,9 +141,14 @@ func (s *FlatMapSplit[In, Out]) Close() error {
 }
 
 func (s *FlatMapSplit[In, Out]) ByteSize() int {
+	bufBytes := s.MemoryFetcher.ByteSize()
 	if sizer, ok := s.sp.(element.Sizer); ok {
-		return sizer.ByteSize()
+		return bufBytes + sizer.ByteSize()
 	}
 	var zero Out
-	return 100 * element.SizeOf(zero)
+	sz := element.SizeOf(zero)
+	if sz <= 0 {
+		sz = 8
+	}
+	return bufBytes + 100*sz
 }

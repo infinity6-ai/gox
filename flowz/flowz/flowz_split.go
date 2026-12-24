@@ -66,15 +66,23 @@ func (s *sliceSplit[T]) Discard(n int) (int, error) {
 }
 
 func (s *sliceSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
-	n, err := s.Peek(ctx, dst)
-	if n > 0 {
-		d, dErr := s.Discard(n)
-		if dErr != nil {
-			return d, dErr
-		}
-		return d, err
+	if err := ctx.Err(); err != nil {
+		return 0, fmt.Errorf("slice split read: %w", err)
 	}
-	return 0, err
+	if len(dst) == 0 {
+		return 0, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cursor >= len(s.items) {
+		return 0, io.EOF
+	}
+
+	n := copy(dst, s.items[s.cursor:])
+	s.cursor += n
+	return n, nil
 }
 
 func (s *sliceSplit[T]) Len() (int, bool) {

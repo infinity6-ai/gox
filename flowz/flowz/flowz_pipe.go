@@ -44,11 +44,9 @@ type SplitInfo interface {
 	IsOrdered() bool
 }
 
-// Split represents an active or bounded cursor of elements.
+// Fetcher represents an element source supporting two-phase peek/discard and read operations.
 // It mirrors Go's io.Reader and bufio.Reader patterns: callers supply a reusable destination slice dst []T.
-type Split[T any] interface {
-	SplitInfo
-
+type Fetcher[T any] interface {
 	// Read fills up to len(dst) elements into dst and advances the cursor, returning elements read n.
 	Read(ctx context.Context, dst []T) (int, error)
 
@@ -57,6 +55,13 @@ type Split[T any] interface {
 
 	// Discard advances the read cursor by up to n elements, returning the number of elements discarded.
 	Discard(n int) (int, error)
+}
+
+// Split represents an active or bounded cursor of elements.
+// It mirrors Go's io.Reader and bufio.Reader patterns: callers supply a reusable destination slice dst []T.
+type Split[T any] interface {
+	SplitInfo
+	Fetcher[T]
 
 	// Close releases underlying resources. Callers must invoke defer split.Close().
 	Close() error

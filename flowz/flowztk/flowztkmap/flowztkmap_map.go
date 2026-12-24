@@ -86,8 +86,9 @@ func (m *MapPipe[In, Out]) IsFull() bool {
 
 // MapSplit lazily transforms elements produced by sp using fn.
 type MapSplit[In, Out any] struct {
-	sp flowz.Split[In]
-	fn func(In) Out
+	sp    flowz.Split[In]
+	fn    func(In) Out
+	inBuf []In
 }
 
 func (s *MapSplit[In, Out]) Peek(ctx context.Context, dst []Out) (int, error) {
@@ -95,14 +96,19 @@ func (s *MapSplit[In, Out]) Peek(ctx context.Context, dst []Out) (int, error) {
 		return 0, nil
 	}
 
-	inBuf := make([]In, len(dst))
-	n, err := s.sp.Peek(ctx, inBuf)
+	if cap(s.inBuf) < len(dst) {
+		s.inBuf = make([]In, len(dst))
+	} else {
+		s.inBuf = s.inBuf[:len(dst)]
+	}
+
+	n, err := s.sp.Peek(ctx, s.inBuf)
 	if err != nil && err != io.EOF {
 		return 0, fmt.Errorf("map split peek: %w", err)
 	}
 
 	for i := 0; i < n; i++ {
-		dst[i] = s.fn(inBuf[i])
+		dst[i] = s.fn(s.inBuf[i])
 	}
 
 	return n, err
@@ -137,6 +143,7 @@ func (s *MapSplit[In, Out]) IsOrdered() bool {
 }
 
 func (s *MapSplit[In, Out]) Close() error {
+	s.inBuf = nil
 	if err := s.sp.Close(); err != nil {
 		return fmt.Errorf("map split close: %w", err)
 	}
