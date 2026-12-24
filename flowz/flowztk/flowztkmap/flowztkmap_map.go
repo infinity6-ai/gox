@@ -90,15 +90,15 @@ type MapSplit[In, Out any] struct {
 	fn func(In) Out
 }
 
-func (s *MapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
+func (s *MapSplit[In, Out]) Peek(ctx context.Context, dst []Out) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
 	}
 
 	inBuf := make([]In, len(dst))
-	n, err := s.sp.Read(ctx, inBuf)
+	n, err := s.sp.Peek(ctx, inBuf)
 	if err != nil && err != io.EOF {
-		return 0, fmt.Errorf("map split read: %w", err)
+		return 0, fmt.Errorf("map split peek: %w", err)
 	}
 
 	for i := 0; i < n; i++ {
@@ -106,6 +106,26 @@ func (s *MapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
 	}
 
 	return n, err
+}
+
+func (s *MapSplit[In, Out]) Discard(n int) (int, error) {
+	d, err := s.sp.Discard(n)
+	if err != nil && err != io.EOF {
+		return d, fmt.Errorf("map split discard: %w", err)
+	}
+	return d, err
+}
+
+func (s *MapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
+	n, err := s.Peek(ctx, dst)
+	if n > 0 {
+		d, dErr := s.Discard(n)
+		if dErr != nil {
+			return d, dErr
+		}
+		return d, err
+	}
+	return 0, err
 }
 
 func (s *MapSplit[In, Out]) Len() (int, bool) {

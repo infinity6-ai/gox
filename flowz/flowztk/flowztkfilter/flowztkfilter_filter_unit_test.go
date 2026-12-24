@@ -126,3 +126,26 @@ func TestUnitFilterSplit(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitFilterSplitPeekDiscard(t *testing.T) {
+	ctx := context.Background()
+	rawSplit := flowz.NewSliceSplit([]int{1, 2, 3, 4, 5, 6}, true)
+	// Keeps even numbers: 2, 4, 6
+	filteredSplit := Split(rawSplit, func(x int) bool { return x%2 == 0 })
+	defer func() { require.NoError(t, filteredSplit.Close()) }()
+
+	buf := make([]int, 2)
+	n, err := filteredSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []int{2, 4}, buf[:n])
+
+	discarded, dErr := filteredSplit.Discard(1)
+	require.NoError(t, dErr)
+	require.Equal(t, 1, discarded)
+
+	n, err = filteredSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []int{4, 6}, buf[:n])
+}

@@ -45,12 +45,18 @@ type SplitInfo interface {
 }
 
 // Split represents an active or bounded cursor of elements.
-// It mirrors Go's io.Reader pattern: callers supply a reusable destination slice dst []T.
+// It mirrors Go's io.Reader and bufio.Reader patterns: callers supply a reusable destination slice dst []T.
 type Split[T any] interface {
 	SplitInfo
 
-	// Read fills up to len(dst) elements into dst and returns the number of elements read n.
+	// Read fills up to len(dst) elements into dst and advances the cursor, returning elements read n.
 	Read(ctx context.Context, dst []T) (int, error)
+
+	// Peek copies up to len(dst) elements into dst without advancing the read cursor.
+	Peek(ctx context.Context, dst []T) (int, error)
+
+	// Discard advances the read cursor by up to n elements, returning the number of elements discarded.
+	Discard(n int) (int, error)
 
 	// Close releases underlying resources. Callers must invoke defer split.Close().
 	Close() error

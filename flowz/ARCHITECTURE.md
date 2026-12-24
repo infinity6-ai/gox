@@ -132,8 +132,9 @@ For reading and writing continuous streams (files on disk, cloud storage objects
 
 A [`flowz.Split[T]`](flowz/flowz.go) represents an active or bounded cursor of elements. It is the atomic unit of work assigned to a worker or remote container.
 
-`Split[T]` mirrors Go's standard `io.Reader` pattern:
-- **Zero-Allocation Hot Path:** Callers supply a reusable destination slice `dst []T` to `Read(ctx, dst)`. This eliminates heap allocations on hot loops and enables high-throughput vectorization across in-memory buffers and network streams.
+`Split[T]` mirrors Go's standard `io.Reader` and `bufio.Reader` patterns:
+- **Zero-Allocation Hot Path:** Callers supply a reusable destination slice `dst []T` to `Read(ctx, dst)` and `Peek(ctx, dst)`. This eliminates heap allocations on hot loops and enables high-throughput vectorization across in-memory buffers and network streams.
+- **Two-Phase Reading (`Peek` + `Discard`):** Callers can inspect items using `Peek(ctx, dst)` without advancing the cursor, and commit consumption using `Discard(n int) (int, error)` when downstream processing succeeds. Items remaining between `Peek` and `Discard` continuously count toward stage byte budgets.
 - **Stream Termination:** Returns `io.EOF` when exhausted (can return `n > 0` with `io.EOF` on final batch, or `n == 0` on subsequent call).
 - **Resource Ownership:** Callers must invoke `defer split.Close()` upon claiming a split to guarantee deterministic teardown of underlying files, cursors, or network sockets.
 - **Ordering Guarantee:** `IsOrdered()` indicates whether elements must be consumed in strict sequential order.

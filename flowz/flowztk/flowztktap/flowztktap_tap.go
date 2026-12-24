@@ -90,6 +90,22 @@ type TapSplit[T any] struct {
 	fn func(T)
 }
 
+func (s *TapSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
+	n, err := s.sp.Peek(ctx, dst)
+	if err != nil && err != io.EOF {
+		return 0, fmt.Errorf("tap split peek: %w", err)
+	}
+	return n, err
+}
+
+func (s *TapSplit[T]) Discard(n int) (int, error) {
+	d, err := s.sp.Discard(n)
+	if err != nil && err != io.EOF {
+		return d, fmt.Errorf("tap split discard: %w", err)
+	}
+	return d, err
+}
+
 func (s *TapSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil

@@ -57,3 +57,61 @@ func TestUnitSliceSplit(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitSliceSplitPeekDiscard(t *testing.T) {
+	type testScenario struct {
+		name string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+
+		items := []int{10, 20, 30, 40, 50}
+		split := NewSliceSplit(items, true)
+
+		// Peek first 3 items multiple times: cursor must NOT advance
+		buf := make([]int, 3)
+		n, err := split.Peek(ctx, buf)
+		require.NoError(t, err)
+		require.Equal(t, 3, n)
+		require.Equal(t, []int{10, 20, 30}, buf[:n])
+
+		n2, err2 := split.Peek(ctx, buf)
+		require.NoError(t, err2)
+		require.Equal(t, 3, n2)
+		require.Equal(t, []int{10, 20, 30}, buf[:n2])
+
+		// Partial discard of 2 items
+		discarded, dErr := split.Discard(2)
+		require.NoError(t, dErr)
+		require.Equal(t, 2, discarded)
+
+		// Next Peek sees items starting at index 2 (value 30)
+		n, err = split.Peek(ctx, buf)
+		require.NoError(t, err)
+		require.Equal(t, 3, n)
+		require.Equal(t, []int{30, 40, 50}, buf[:n])
+
+		// Discard remaining 3 items
+		discarded, dErr = split.Discard(3)
+		require.NoError(t, dErr)
+		require.Equal(t, 3, discarded)
+
+		// Further Peek returns io.EOF
+		n, err = split.Peek(ctx, buf)
+		require.Equal(t, 0, n)
+		require.ErrorIs(t, err, io.EOF)
+
+		// Discard at EOF returns 0, io.EOF
+		discarded, dErr = split.Discard(1)
+		require.Equal(t, 0, discarded)
+		require.ErrorIs(t, dErr, io.EOF)
+	}
+
+	t.Run("peek_and_discard_two_phase_iteration", func(t *testing.T) {
+		check(t, testScenario{
+			name: "SliceSplit Peek and Discard",
+		})
+	})
+}

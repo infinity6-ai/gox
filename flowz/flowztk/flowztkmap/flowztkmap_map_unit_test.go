@@ -131,3 +131,25 @@ func TestUnitMapSplit(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitMapSplitPeekDiscard(t *testing.T) {
+	ctx := context.Background()
+	rawSplit := flowz.NewSliceSplit([]int{1, 2, 3, 4, 5}, true)
+	mappedSplit := Split(rawSplit, func(x int) int { return x * 10 })
+	defer func() { require.NoError(t, mappedSplit.Close()) }()
+
+	buf := make([]int, 2)
+	n, err := mappedSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []int{10, 20}, buf[:n])
+
+	discarded, dErr := mappedSplit.Discard(1)
+	require.NoError(t, dErr)
+	require.Equal(t, 1, discarded)
+
+	n, err = mappedSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []int{20, 30}, buf[:n])
+}

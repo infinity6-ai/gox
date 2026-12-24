@@ -86,39 +86,82 @@ func (f *FilterPipe[T]) IsFull() bool {
 
 // FilterSplit lazily filters elements from sp using predicate.
 type FilterSplit[T any] struct {
-	sp        flowz.Split[T]
-	predicate func(T) bool
+	sp          flowz.Split[T]
+	predicate   func(T) bool
+	buf         []T
+	inBuf       []T
+	upstreamEOF bool
 }
 
-func (s *FilterSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
-	if len(dst) == 0 {
-		return 0, nil
+func (s *FilterSplit[T]) fill(ctx context.Context, targetCount int) error {
+	if len(s.inBuf) == 0 {
+		s.inBuf = make([]T, 64)
 	}
 
-	inBuf := make([]T, len(dst))
-	n := 0
-
-	for n < len(dst) {
-		readN, err := s.sp.Read(ctx, inBuf)
-		for i := 0; i < readN && n < len(dst); i++ {
-			if s.predicate(inBuf[i]) {
-				dst[n] = inBuf[i]
-				n++
+	for len(s.buf) < targetCount && !s.upstreamEOF {
+		readN, err := s.sp.Read(ctx, s.inBuf)
+		for i := 0; i < readN; i++ {
+			if s.predicate(s.inBuf[i]) {
+				s.buf = append(s.buf, s.inBuf[i])
 			}
 		}
-
 		if err == io.EOF {
-			return n, io.EOF
+			s.upstreamEOF = true
+			break
 		}
 		if err != nil {
-			return n, fmt.Errorf("filter split read: %w", err)
+			return fmt.Errorf("filter split fill: %w", err)
 		}
 		if readN == 0 {
 			break
 		}
 	}
+	return nil
+}
 
+func (s *FilterSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+
+	if err := s.fill(ctx, len(dst)); err != nil {
+		return 0, err
+	}
+
+	n := copy(dst, s.buf)
+	if n == 0 && s.upstreamEOF {
+		return 0, io.EOF
+	}
 	return n, nil
+}
+
+func (s *FilterSplit[T]) Discard(n int) (int, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+
+	discarded := min(n, len(s.buf))
+	s.buf = s.buf[discarded:]
+	if len(s.buf) == 0 {
+		s.buf = nil
+	}
+
+	if discarded < n && s.upstreamEOF {
+		return discarded, io.EOF
+	}
+	return discarded, nil
+}
+
+func (s *FilterSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
+	n, err := s.Peek(ctx, dst)
+	if n > 0 {
+		d, dErr := s.Discard(n)
+		if dErr != nil {
+			return d, dErr
+		}
+		return d, err
+	}
+	return 0, err
 }
 
 func (s *FilterSplit[T]) Len() (int, bool) {
@@ -130,6 +173,8 @@ func (s *FilterSplit[T]) IsOrdered() bool {
 }
 
 func (s *FilterSplit[T]) Close() error {
+	s.buf = nil
+	s.inBuf = nil
 	if err := s.sp.Close(); err != nil {
 		return fmt.Errorf("filter split close: %w", err)
 	}
@@ -137,9 +182,14 @@ func (s *FilterSplit[T]) Close() error {
 }
 
 func (s *FilterSplit[T]) ByteSize() int {
-	if sizer, ok := s.sp.(element.Sizer); ok {
-		return sizer.ByteSize()
-	}
 	var zero T
-	return 10 * element.SizeOf(zero)
+	sz := element.SizeOf(zero)
+	if sz <= 0 {
+		sz = 8
+	}
+	bufBytes := len(s.buf) * sz
+	if sizer, ok := s.sp.(element.Sizer); ok {
+		return bufBytes + sizer.ByteSize()
+	}
+	return bufBytes + 10*sz
 }

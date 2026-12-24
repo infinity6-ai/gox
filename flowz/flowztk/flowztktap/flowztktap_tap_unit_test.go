@@ -125,3 +125,25 @@ func TestUnitTapSplit(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitTapSplitPeekDiscard(t *testing.T) {
+	ctx := context.Background()
+	rawSplit := flowz.NewSliceSplit([]int{10, 20, 30}, true)
+	var seen []int
+	tapSplit := Split(rawSplit, func(x int) { seen = append(seen, x) })
+	defer func() { require.NoError(t, tapSplit.Close()) }()
+
+	buf := make([]int, 2)
+	n, err := tapSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []int{10, 20}, buf[:n])
+	// Peek should NOT invoke tap callback
+	require.Empty(t, seen)
+
+	// Read invokes tap callback
+	n, err = tapSplit.Read(ctx, buf[:1])
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []int{10}, seen)
+}

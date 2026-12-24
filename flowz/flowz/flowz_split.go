@@ -25,9 +25,9 @@ func NewSliceSplit[T any](items []T, ordered bool) Split[T] {
 	}
 }
 
-func (s *sliceSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
+func (s *sliceSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, fmt.Errorf("slice split read: %w", err)
+		return 0, fmt.Errorf("slice split peek: %w", err)
 	}
 	if len(dst) == 0 {
 		return 0, nil
@@ -41,8 +41,40 @@ func (s *sliceSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
 	}
 
 	n := copy(dst, s.items[s.cursor:])
-	s.cursor += n
 	return n, nil
+}
+
+func (s *sliceSplit[T]) Discard(n int) (int, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rem := len(s.items) - s.cursor
+	if rem <= 0 {
+		return 0, io.EOF
+	}
+
+	discarded := min(n, rem)
+	s.cursor += discarded
+	if discarded < n {
+		return discarded, io.EOF
+	}
+	return discarded, nil
+}
+
+func (s *sliceSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
+	n, err := s.Peek(ctx, dst)
+	if n > 0 {
+		d, dErr := s.Discard(n)
+		if dErr != nil {
+			return d, dErr
+		}
+		return d, err
+	}
+	return 0, err
 }
 
 func (s *sliceSplit[T]) Len() (int, bool) {

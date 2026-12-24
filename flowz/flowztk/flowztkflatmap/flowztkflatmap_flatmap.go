@@ -93,53 +93,17 @@ type FlatMapSplit[In, Out any] struct {
 	upstreamEOF bool
 }
 
-func (s *FlatMapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
-	if len(dst) == 0 {
-		return 0, nil
+func (s *FlatMapSplit[In, Out]) fill(ctx context.Context, targetCount int) error {
+	if len(s.inBuf) == 0 {
+		s.inBuf = make([]In, 64)
 	}
 
-	written := 0
-
-	for written < len(dst) {
-		// 1. Drain pending buffer if any
-		if len(s.buf) > 0 {
-			n := copy(dst[written:], s.buf)
-			written += n
-			s.buf = s.buf[n:]
-			if len(s.buf) == 0 {
-				s.buf = nil
-			}
-			if written == len(dst) {
-				return written, nil
-			}
-		}
-
-		if s.upstreamEOF {
-			if written > 0 {
-				return written, nil
-			}
-			return 0, io.EOF
-		}
-
-		// 2. Read next batch of In items from upstream split
-		if len(s.inBuf) == 0 {
-			s.inBuf = make([]In, 64)
-		}
+	for len(s.buf) < targetCount && !s.upstreamEOF {
 		nIn, inErr := s.sp.Read(ctx, s.inBuf)
 		if nIn > 0 {
 			for i := 0; i < nIn; i++ {
 				outs := s.fn(s.inBuf[i])
-				if len(outs) == 0 {
-					continue
-				}
-				space := len(dst) - written
-				if space > 0 {
-					copied := copy(dst[written:], outs)
-					written += copied
-					if copied < len(outs) {
-						s.buf = append(s.buf, outs[copied:]...)
-					}
-				} else {
+				if len(outs) > 0 {
 					s.buf = append(s.buf, outs...)
 				}
 			}
@@ -147,16 +111,60 @@ func (s *FlatMapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error
 
 		if inErr == io.EOF {
 			s.upstreamEOF = true
-			if len(s.buf) == 0 {
-				return written, io.EOF
-			}
-			return written, nil
+			break
 		} else if inErr != nil {
-			return written, fmt.Errorf("flatmap split read upstream: %w", inErr)
+			return fmt.Errorf("flatmap split fill upstream: %w", inErr)
+		}
+		if nIn == 0 {
+			break
 		}
 	}
+	return nil
+}
 
-	return written, nil
+func (s *FlatMapSplit[In, Out]) Peek(ctx context.Context, dst []Out) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+
+	if err := s.fill(ctx, len(dst)); err != nil {
+		return 0, err
+	}
+
+	n := copy(dst, s.buf)
+	if n == 0 && s.upstreamEOF {
+		return 0, io.EOF
+	}
+	return n, nil
+}
+
+func (s *FlatMapSplit[In, Out]) Discard(n int) (int, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+
+	discarded := min(n, len(s.buf))
+	s.buf = s.buf[discarded:]
+	if len(s.buf) == 0 {
+		s.buf = nil
+	}
+
+	if discarded < n && s.upstreamEOF {
+		return discarded, io.EOF
+	}
+	return discarded, nil
+}
+
+func (s *FlatMapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
+	n, err := s.Peek(ctx, dst)
+	if n > 0 {
+		d, dErr := s.Discard(n)
+		if dErr != nil {
+			return d, dErr
+		}
+		return d, err
+	}
+	return 0, err
 }
 
 func (s *FlatMapSplit[In, Out]) Len() (int, bool) {

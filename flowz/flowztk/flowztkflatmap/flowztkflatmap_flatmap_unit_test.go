@@ -122,3 +122,33 @@ func TestUnitFlatMapSplit(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitFlatMapSplitPeekDiscard(t *testing.T) {
+	ctx := context.Background()
+	rawSplit := flowz.NewSliceSplit([]string{"a,b", "c,d"}, true)
+	fmSplit := Split(rawSplit, func(s string) []string {
+		var out []string
+		for _, part := range []rune(s) {
+			if part != ',' {
+				out = append(out, string(part))
+			}
+		}
+		return out
+	})
+	defer func() { require.NoError(t, fmSplit.Close()) }()
+
+	buf := make([]string, 2)
+	n, err := fmSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []string{"a", "b"}, buf[:n])
+
+	discarded, dErr := fmSplit.Discard(1)
+	require.NoError(t, dErr)
+	require.Equal(t, 1, discarded)
+
+	n, err = fmSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []string{"b", "c"}, buf[:n])
+}
