@@ -43,7 +43,7 @@ func CheckUnit(r *execllel.Runner, comp string) {
 
 // CheckWeb runs web / browser tests (`^TestWeb.*$`) inside the component directory.
 func CheckWeb(r *execllel.Runner, comp string) {
-	r.Cmd("id:web:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-run", "^TestWeb.*$", "./...").MustWait()
+	r.Cmd("id:web:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-race", "-run", "^TestWeb.*$", "./...").MustWait()
 }
 
 // CheckScript runs `./cmd_unit_test.sh all` inside the component directory.

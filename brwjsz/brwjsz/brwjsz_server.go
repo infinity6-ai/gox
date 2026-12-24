@@ -146,6 +146,7 @@ func (b *Browser) Close() error {
 	var jobErr, serverErr, cleanErr error
 	if b.prc != nil && b.prc.Job != nil {
 		jobErr = b.prc.Job.Stop()
+		_ = b.prc.Job.Wait()
 	}
 	if b.lineWriter != nil {
 		_ = b.lineWriter.Close()

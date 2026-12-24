@@ -47,7 +47,7 @@ func LocalReleaseComp(r *execllel.Runner, repoDir string, comp string, targetVer
 
 	// 3. Run component tests under GOWORK=off and LocalGitEnv
 	r.Push(r.Command("id:unit:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-race", "-run", "^TestUnit.*$", "./...").WithEnv(env...)).MustWait()
-	r.Push(r.Command("id:web:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-run", "^TestWeb.*$", "./...").WithEnv(env...)).MustWait()
+	r.Push(r.Command("id:web:"+comp, "go", "-C", comp, "test", "-timeout=30s", "-race", "-run", "^TestWeb.*$", "./...").WithEnv(env...)).MustWait()
 	if comps.HasTestScript(repoDir, comp) {
 		r.Push(r.Command("id:script:"+comp, "./cmd_unit_test.sh", "all").WithDir(comp).WithEnv(env...)).MustWait()
 	}
