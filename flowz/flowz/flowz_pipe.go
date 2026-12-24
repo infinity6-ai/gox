@@ -54,7 +54,7 @@ type Fetcher[T any] interface {
 	Peek(ctx context.Context, dst []T) (int, error)
 
 	// Discard advances the read cursor by up to n elements, returning the number of elements discarded.
-	Discard(n int) (int, error)
+	Discard(ctx context.Context, n int) (int, error)
 }
 
 // Split represents an active or bounded cursor of elements.

@@ -98,8 +98,8 @@ func (s *TapSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	return n, err
 }
 
-func (s *TapSplit[T]) Discard(n int) (int, error) {
-	d, err := s.sp.Discard(n)
+func (s *TapSplit[T]) Discard(ctx context.Context, n int) (int, error) {
+	d, err := s.sp.Discard(ctx, n)
 	if err != nil && err != io.EOF {
 		return d, fmt.Errorf("tap split discard: %w", err)
 	}

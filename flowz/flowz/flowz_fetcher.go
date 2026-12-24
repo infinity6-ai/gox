@@ -74,7 +74,10 @@ func (m *MemoryFetcher[T]) Peek(ctx context.Context, dst []T) (int, error) {
 }
 
 // Discard advances the read cursor by up to n elements, returning the number of elements discarded.
-func (m *MemoryFetcher[T]) Discard(n int) (int, error) {
+func (m *MemoryFetcher[T]) Discard(ctx context.Context, n int) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, fmt.Errorf("memory fetcher discard context: %w", err)
+	}
 	if n <= 0 {
 		return 0, nil
 	}
@@ -94,7 +97,7 @@ func (m *MemoryFetcher[T]) Discard(n int) (int, error) {
 	}
 
 	rem := n - discarded
-	d, err := m.FetchFn(context.Background(), nil, rem)
+	d, err := m.FetchFn(ctx, nil, rem)
 	return discarded + d, err
 }
 

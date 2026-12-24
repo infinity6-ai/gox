@@ -114,8 +114,8 @@ func (s *MapSplit[In, Out]) Peek(ctx context.Context, dst []Out) (int, error) {
 	return n, err
 }
 
-func (s *MapSplit[In, Out]) Discard(n int) (int, error) {
-	d, err := s.sp.Discard(n)
+func (s *MapSplit[In, Out]) Discard(ctx context.Context, n int) (int, error) {
+	d, err := s.sp.Discard(ctx, n)
 	if err != nil && err != io.EOF {
 		return d, fmt.Errorf("map split discard: %w", err)
 	}
@@ -125,7 +125,7 @@ func (s *MapSplit[In, Out]) Discard(n int) (int, error) {
 func (s *MapSplit[In, Out]) Read(ctx context.Context, dst []Out) (int, error) {
 	n, err := s.Peek(ctx, dst)
 	if n > 0 {
-		d, dErr := s.Discard(n)
+		d, dErr := s.Discard(ctx, n)
 		if dErr != nil {
 			return d, dErr
 		}

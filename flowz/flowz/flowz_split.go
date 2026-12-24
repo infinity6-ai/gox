@@ -44,7 +44,10 @@ func (s *sliceSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	return n, nil
 }
 
-func (s *sliceSplit[T]) Discard(n int) (int, error) {
+func (s *sliceSplit[T]) Discard(ctx context.Context, n int) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, fmt.Errorf("slice split discard: %w", err)
+	}
 	if n <= 0 {
 		return 0, nil
 	}

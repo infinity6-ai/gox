@@ -83,7 +83,7 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		require.Equal(t, []int{10, 20, 30}, buf[:n2])
 
 		// Partial discard of 2 items
-		discarded, dErr := split.Discard(2)
+		discarded, dErr := split.Discard(ctx, 2)
 		require.NoError(t, dErr)
 		require.Equal(t, 2, discarded)
 
@@ -94,7 +94,7 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		require.Equal(t, []int{30, 40, 50}, buf[:n])
 
 		// Discard remaining 3 items
-		discarded, dErr = split.Discard(3)
+		discarded, dErr = split.Discard(ctx, 3)
 		require.NoError(t, dErr)
 		require.Equal(t, 3, discarded)
 
@@ -104,7 +104,7 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		require.ErrorIs(t, err, io.EOF)
 
 		// Discard at EOF returns 0, io.EOF
-		discarded, dErr = split.Discard(1)
+		discarded, dErr = split.Discard(ctx, 1)
 		require.Equal(t, 0, discarded)
 		require.ErrorIs(t, dErr, io.EOF)
 	}

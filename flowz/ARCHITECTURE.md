@@ -134,7 +134,7 @@ A [`flowz.Split[T]`](flowz/flowz_pipe.go) represents an active or bounded cursor
 
 `Fetcher[T]` mirrors Go's standard `io.Reader` and `bufio.Reader` patterns:
 - **Zero-Allocation Hot Path:** Callers supply a reusable destination slice `dst []T` to `Read(ctx, dst)` and `Peek(ctx, dst)`. This eliminates heap allocations on hot loops and enables high-throughput vectorization across in-memory buffers and network streams.
-- **Two-Phase Reading (`Peek` + `Discard`):** Callers can inspect items using `Peek(ctx, dst)` without advancing the cursor, and commit consumption using `Discard(n int) (int, error)` when downstream processing succeeds. Items remaining between `Peek` and `Discard` continuously count toward stage byte budgets.
+- **Two-Phase Reading (`Peek` + `Discard`):** Callers can inspect items using `Peek(ctx, dst)` without advancing the cursor, and commit consumption using `Discard(ctx, n int) (int, error)` when downstream processing succeeds. Items remaining between `Peek` and `Discard` continuously count toward stage byte budgets.
 - **MemoryFetcher Helper:** Stateful or destructive splits (e.g. `FilterSplit`, `FlatMapSplit`) embed [`flowz.MemoryFetcher[T]`](flowz/flowz_fetcher.go) to obtain `Read`, `Peek`, `Discard`, and automated byte budgeting out-of-the-box via zero-value declaration or `NewMemoryFetcher`.
 - **Stream Termination:** Returns `io.EOF` when exhausted (can return `n > 0` with `io.EOF` on final batch, or `n == 0` on subsequent call).
 - **Resource Ownership:** Callers must invoke `defer split.Close()` upon claiming a split to guarantee deterministic teardown of underlying files, cursors, or network sockets.

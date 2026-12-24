@@ -146,4 +146,15 @@ func TestUnitTapSplitPeekDiscard(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	require.Equal(t, []int{10}, seen)
+
+	// Discard item 20
+	discarded, dErr := tapSplit.Discard(ctx, 1)
+	require.NoError(t, dErr)
+	require.Equal(t, 1, discarded)
+
+	// Peek next item: 30
+	n, err = tapSplit.Peek(ctx, buf)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []int{30}, buf[:n])
 }

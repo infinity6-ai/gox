@@ -144,7 +144,7 @@ func TestUnitMapSplitPeekDiscard(t *testing.T) {
 	require.Equal(t, 2, n)
 	require.Equal(t, []int{10, 20}, buf[:n])
 
-	discarded, dErr := mappedSplit.Discard(1)
+	discarded, dErr := mappedSplit.Discard(ctx, 1)
 	require.NoError(t, dErr)
 	require.Equal(t, 1, discarded)
 

@@ -130,7 +130,7 @@ func (s *FilterSplit[T]) fetch(ctx context.Context, out []T, max int) (int, erro
 		}
 
 		if consumedUpstream > 0 {
-			if _, dErr := s.sp.Discard(consumedUpstream); dErr != nil && dErr != io.EOF {
+			if _, dErr := s.sp.Discard(ctx, consumedUpstream); dErr != nil && dErr != io.EOF {
 				return n, fmt.Errorf("filter split discard upstream: %w", dErr)
 			}
 		}

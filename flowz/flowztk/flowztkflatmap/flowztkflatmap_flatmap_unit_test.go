@@ -143,7 +143,7 @@ func TestUnitFlatMapSplitPeekDiscard(t *testing.T) {
 	require.Equal(t, 2, n)
 	require.Equal(t, []string{"a", "b"}, buf[:n])
 
-	discarded, dErr := fmSplit.Discard(1)
+	discarded, dErr := fmSplit.Discard(ctx, 1)
 	require.NoError(t, dErr)
 	require.Equal(t, 1, discarded)
 
