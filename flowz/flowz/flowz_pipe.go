@@ -35,29 +35,31 @@ type BufferOptions struct {
 	MaxBytes int64
 }
 
-// Split represents an active or bounded cursor of elements.
-// It mirrors Go's io.Reader pattern: callers supply a reusable destination slice dst []T.
-type Split[T any] interface {
-	// Read fills up to len(dst) elements into dst and returns the number of elements read n.
-	Read(ctx context.Context, dst []T) (int, error)
-
+// SplitInfo provides read-only structural metadata and ordering constraints about a Split.
+type SplitInfo interface {
 	// Len returns total element count if known, and a boolean indicating if known.
 	Len() (int, bool)
 
 	// IsOrdered indicates whether elements must be consumed in strict sequential order.
 	IsOrdered() bool
+}
+
+// Split represents an active or bounded cursor of elements.
+// It mirrors Go's io.Reader pattern: callers supply a reusable destination slice dst []T.
+type Split[T any] interface {
+	SplitInfo
+
+	// Read fills up to len(dst) elements into dst and returns the number of elements read n.
+	Read(ctx context.Context, dst []T) (int, error)
 
 	// Close releases underlying resources. Callers must invoke defer split.Close().
 	Close() error
 }
 
-// Pipe represents the read-only consumer interface of a stage.
-type Pipe[T any] interface {
+// PipeInfo provides read-only structural metadata and ordering constraints about a Pipe.
+type PipeInfo interface {
 	// Name returns the identifier of the pipe.
 	Name() string
-
-	// ReadSplits fills up to len(dst) splits into dst and returns the number of splits read n.
-	ReadSplits(ctx context.Context, dst []Split[T]) (int, error)
 
 	// SplitCount returns total splits if known.
 	SplitCount() (int, bool)
@@ -67,6 +69,14 @@ type Pipe[T any] interface {
 
 	// IsElementsOrdered indicates whether elements within each split must maintain sequential order.
 	IsElementsOrdered() bool
+}
+
+// Pipe represents the read-only consumer interface of a stage.
+type Pipe[T any] interface {
+	PipeInfo
+
+	// ReadSplits fills up to len(dst) splits into dst and returns the number of splits read n.
+	ReadSplits(ctx context.Context, dst []Split[T]) (int, error)
 
 	// Metrics returns a point-in-time snapshot of stage telemetry.
 	Metrics() metric.TelemetrySnapshot

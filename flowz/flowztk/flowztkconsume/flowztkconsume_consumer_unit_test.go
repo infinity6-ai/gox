@@ -69,7 +69,7 @@ func TestUnitConsumer(t *testing.T) {
 				MaxConcurrency:       4,
 				IgnoreSplitsOrdering: s.ignoreSplitsOrdering,
 			},
-			BeginResult: func(ctx context.Context, pipe PipeInfo) (*Result, Control, error) {
+			BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*Result, Control, error) {
 				return &Result{BeginResCall: 1}, Control{}, nil
 			},
 			BeginSlice: func(ctx context.Context, params SplitParams) (*Acc, error) {
@@ -213,7 +213,7 @@ func TestUnitConsumer_Backpressure(t *testing.T) {
 			MaxConcurrency:   2,
 			MaxPendingSplits: 2,
 		},
-		BeginResult: func(ctx context.Context, pipe PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
+		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
 		BeginSlice:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
 		Consume:     func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error { return nil },
 		Reduce:      func(ctx context.Context, params PipeParams, result *int, splits []*int) error { return nil },
@@ -294,7 +294,7 @@ func TestUnitConsumer_Errors(t *testing.T) {
 		require.NoError(t, pw.Close())
 
 		opts := Options[int, *int, *int]{
-			BeginResult: func(ctx context.Context, pipe PipeInfo) (*int, Control, error) {
+			BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) {
 				if s.hookToFail == "BeginResult" {
 					return nil, Control{}, fmt.Errorf("injected BeginResult err")
 				}
@@ -403,7 +403,7 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 	require.NoError(t, pw.Close())
 
 	opts := Options[int, *int, *int]{
-		BeginResult: func(ctx context.Context, pipe PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
+		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
 		BeginSlice:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
 		Consume: func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error {
 			buf := make([]int, 10)

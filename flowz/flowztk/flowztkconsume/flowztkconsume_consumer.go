@@ -128,7 +128,7 @@ func (c *Consumer[T, S, R]) initResult(ctx context.Context) error {
 		return fmt.Errorf("consumer begin result: BeginResult is required")
 	}
 
-	var pipeInfo PipeInfo
+	var pipeInfo flowz.PipeInfo
 	if c.inPipe != nil {
 		pipeInfo = c.inPipe
 	}

@@ -7,20 +7,6 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowz"
 )
 
-// PipeInfo provides read-only structural metadata about the upstream Pipe.
-type PipeInfo interface {
-	Name() string
-	SplitCount() (int, bool)
-	IsSplitsOrdered() bool
-	IsElementsOrdered() bool
-}
-
-// SplitInfo provides read-only metadata about the currently claimed Split.
-type SplitInfo interface {
-	Len() (int, bool)
-	IsOrdered() bool
-}
-
 // Control specifies runtime execution and backpressure parameters for the stage.
 type Control struct {
 	MaxConcurrency         flowz.Concurrency
@@ -32,13 +18,13 @@ type Control struct {
 // PipeParams provides pipe-level context and active controls to reduction hooks.
 type PipeParams struct {
 	Control Control
-	Pipe    PipeInfo
+	Pipe    flowz.PipeInfo
 }
 
 // SplitParams provides split-scoped and pipe-scoped context to worker hooks.
 type SplitParams struct {
 	Pipe  PipeParams
-	Split SplitInfo
+	Split flowz.SplitInfo
 }
 
 // Options configures the Consumer terminal stage.
@@ -47,7 +33,7 @@ type Options[T any, S any, R any] struct {
 	DefaultControl Control
 
 	// BeginResult initializes the master result object and stage controls at DAG start.
-	BeginResult func(ctx context.Context, pipe PipeInfo) (R, Control, error)
+	BeginResult func(ctx context.Context, pipe flowz.PipeInfo) (R, Control, error)
 
 	// BeginSlice initializes an isolated accumulator for one split.
 	BeginSlice func(ctx context.Context, params SplitParams) (S, error)

@@ -35,3 +35,54 @@ func TestUnitPartialHandledError(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitPipeAndSplitInfo(t *testing.T) {
+	type testScenario struct {
+		name                 string
+		splitItems           []string
+		splitOrdered         bool
+		pipeName             string
+		expectedSplitLen     int
+		expectedSplitOrdered bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		sp := NewSliceSplit(s.splitItems, s.splitOrdered)
+		var spInfo SplitInfo = sp
+		l, ok := spInfo.Len()
+		require.True(t, ok)
+		require.Equal(t, s.expectedSplitLen, l)
+		require.Equal(t, s.expectedSplitOrdered, spInfo.IsOrdered())
+
+		pw := NewPipe[string](BufferOptions{Name: s.pipeName})
+		pipe := pw.Pipe()
+		var pInfo PipeInfo = pipe
+		require.Equal(t, s.pipeName, pInfo.Name())
+		require.True(t, pInfo.IsSplitsOrdered())
+		require.True(t, pInfo.IsElementsOrdered())
+	}
+
+	t.Run("Scenario_OrderedMetadata", func(t *testing.T) {
+		check(t, testScenario{
+			name:                 "ordered slice split and pipe info inspection",
+			splitItems:           []string{"a", "b", "c"},
+			splitOrdered:         true,
+			pipeName:             "test-pipe",
+			expectedSplitLen:     3,
+			expectedSplitOrdered: true,
+		})
+	})
+
+	t.Run("Scenario_UnorderedMetadata", func(t *testing.T) {
+		check(t, testScenario{
+			name:                 "unordered slice split metadata inspection",
+			splitItems:           []string{"x"},
+			splitOrdered:         false,
+			pipeName:             "unordered-pipe",
+			expectedSplitLen:     1,
+			expectedSplitOrdered: false,
+		})
+	})
+}
