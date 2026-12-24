@@ -153,18 +153,19 @@ func (c *Consumer[T, S, R]) initResult(ctx context.Context) error {
 	return nil
 }
 
+func (c *Consumer[T, S, R]) routineDemandParams() (shouldOrder bool, pendingCount int, maxPending int, maxConcurrency flowz.Concurrency) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.shouldOrderSplits(), len(c.pending), c.control.MaxPendingSplits, c.control.MaxConcurrency
+}
+
 // RoutineDemand advertises worker demand to the scheduler based on upstream readiness.
 func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 	if ctx.Err() != nil || c.Status() >= task.StatusFinalizing || c.inPipe == nil {
 		return 0
 	}
 
-	c.mu.Lock()
-	shouldOrder := c.shouldOrderSplits()
-	pendingCount := len(c.pending)
-	maxPending := c.control.MaxPendingSplits
-	maxConcurrency := c.control.MaxConcurrency
-	c.mu.Unlock()
+	shouldOrder, pendingCount, maxPending, maxConcurrency := c.routineDemandParams()
 
 	if shouldOrder && pendingCount >= maxPending {
 		return 0
@@ -264,21 +265,27 @@ func (c *Consumer[T, S, R]) storeAndReduce(ctx context.Context, mySeq int, acc S
 	return nil
 }
 
+func (c *Consumer[T, S, R]) ensureInitAndGetControl(ctx context.Context) (Control, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.initialized {
+		if err := c.initResult(ctx); err != nil {
+			return Control{}, err
+		}
+	}
+	return c.control, nil
+}
+
 // RunOne executes one step of consuming a single Split from the upstream pipe.
 func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 	if c.Status() >= task.StatusFinalizing || c.inPipe == nil {
 		return io.EOF
 	}
 
-	c.mu.Lock()
-	if !c.initialized {
-		if err := c.initResult(ctx); err != nil {
-			c.mu.Unlock()
-			return err
-		}
+	ctrl, err := c.ensureInitAndGetControl(ctx)
+	if err != nil {
+		return err
 	}
-	ctrl := c.control
-	c.mu.Unlock()
 
 	split, mySeq, err := c.claimNextSplit(ctx)
 	if err != nil || split == nil {

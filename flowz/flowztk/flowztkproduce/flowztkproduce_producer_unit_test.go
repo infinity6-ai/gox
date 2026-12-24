@@ -199,18 +199,22 @@ func TestUnitProducerBackpressure(t *testing.T) {
 	p.SetState(st)
 
 	// Artificially populate pending splits to hit MaxPendingSplits ceiling
-	p.mu.Lock()
-	p.pending[1] = []flowz.Split[int]{flowz.NewSliceSplit([]int{10}, true)}
-	p.pending[2] = []flowz.Split[int]{flowz.NewSliceSplit([]int{20}, true)}
-	p.mu.Unlock()
+	func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.pending[1] = []flowz.Split[int]{flowz.NewSliceSplit([]int{10}, true)}
+		p.pending[2] = []flowz.Split[int]{flowz.NewSliceSplit([]int{20}, true)}
+	}()
 
 	require.Equal(t, 0, p.RoutineDemand(ctx), "expected backpressure to halt RoutineDemand when pending ceiling reached")
 
 	// Clear pending splits
-	p.mu.Lock()
-	delete(p.pending, 1)
-	delete(p.pending, 2)
-	p.mu.Unlock()
+	func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.pending, 1)
+		delete(p.pending, 2)
+	}()
 
 	require.True(t, p.RoutineDemand(ctx) > 0, "demand should become positive once pending ceiling is cleared")
 }

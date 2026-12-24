@@ -182,23 +182,23 @@ func (p *Producer[T, S, D]) initSource(ctx context.Context) error {
 	return nil
 }
 
+func (p *Producer[T, S, D]) routineDemandParams() (exhausted bool, atPendingLimit bool, maxConcurrency flowz.Concurrency) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	atPending := p.control.SplitsOrdered && len(p.pending) >= p.control.MaxPendingSplits
+	return p.exhausted, atPending, p.control.MaxConcurrency
+}
+
 // RoutineDemand advertises worker demand to the scheduler based on downstream buffer capacity.
 func (p *Producer[T, S, D]) RoutineDemand(ctx context.Context) int {
 	if ctx.Err() != nil || p.Status() >= task.StatusFinalizing || p.writer == nil || p.writer.IsFull() {
 		return 0
 	}
 
-	p.mu.Lock()
-	if p.exhausted {
-		p.mu.Unlock()
+	exhausted, atPendingLimit, maxConcurrency := p.routineDemandParams()
+	if exhausted || atPendingLimit {
 		return 0
 	}
-	if p.control.SplitsOrdered && len(p.pending) >= p.control.MaxPendingSplits {
-		p.mu.Unlock()
-		return 0
-	}
-	maxConcurrency := p.control.MaxConcurrency
-	p.mu.Unlock()
 
 	active := p.ActiveRoutines()
 	target := maxConcurrency.Get(1, 4)
@@ -244,22 +244,18 @@ func (p *Producer[T, S, D]) storeAndSend(ctx context.Context, mySeq int, splits 
 	return nil
 }
 
-// RunOne executes one step of peeling off a descriptor and generating elements into splits.
-func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
-	if p.Status() >= task.StatusFinalizing || p.writer == nil {
-		return io.EOF
-	}
-
+func (p *Producer[T, S, D]) claimNextDescriptor(ctx context.Context) (D, int, PipeParams, Control, error) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	var zero D
 	if !p.initialized {
 		if err := p.initSource(ctx); err != nil {
-			p.mu.Unlock()
-			return err
+			return zero, 0, PipeParams{}, Control{}, err
 		}
 	}
 	if p.exhausted {
-		p.mu.Unlock()
-		return io.EOF
+		return zero, 0, PipeParams{}, Control{}, io.EOF
 	}
 
 	pipeParams := PipeParams{
@@ -268,25 +264,33 @@ func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
 	}
 
 	if p.opts.NextSplit == nil {
-		p.mu.Unlock()
-		return fmt.Errorf("producer next split: NextSplit is required")
+		return zero, 0, PipeParams{}, Control{}, fmt.Errorf("producer next split: NextSplit is required")
 	}
 
 	desc, hasNext, err := p.opts.NextSplit(ctx, pipeParams, p.source)
 	if err != nil {
-		p.mu.Unlock()
-		return fmt.Errorf("producer next split: %w", err)
+		return zero, 0, PipeParams{}, Control{}, fmt.Errorf("producer next split: %w", err)
 	}
 	if !hasNext {
 		p.exhausted = true
-		p.mu.Unlock()
-		return io.EOF
+		return zero, 0, PipeParams{}, Control{}, io.EOF
 	}
 
 	mySeq := p.seq
 	p.seq++
-	ctrl := p.control
-	p.mu.Unlock()
+	return desc, mySeq, pipeParams, p.control, nil
+}
+
+// RunOne executes one step of peeling off a descriptor and generating elements into splits.
+func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
+	if p.Status() >= task.StatusFinalizing || p.writer == nil {
+		return io.EOF
+	}
+
+	desc, mySeq, pipeParams, ctrl, err := p.claimNextDescriptor(ctx)
+	if err != nil {
+		return err
+	}
 
 	if p.opts.Produce == nil {
 		return fmt.Errorf("producer produce: Produce is required")

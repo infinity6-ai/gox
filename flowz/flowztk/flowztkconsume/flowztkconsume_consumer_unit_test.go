@@ -236,19 +236,23 @@ func TestUnitConsumerBackpressure(t *testing.T) {
 	c.SetState(st)
 
 	// Artificially populate pending splits to hit MaxPendingSplits ceiling
-	c.mu.Lock()
-	c.pending[1] = new(int)
-	c.pending[2] = new(int)
-	c.mu.Unlock()
+	func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.pending[1] = new(int)
+		c.pending[2] = new(int)
+	}()
 
 	// RoutineDemand should backpressure to 0
 	require.Equal(t, 0, c.RoutineDemand(ctx), "expected backpressure to halt RoutineDemand when pending limit reached")
 
 	// Clear pending splits
-	c.mu.Lock()
-	delete(c.pending, 1)
-	delete(c.pending, 2)
-	c.mu.Unlock()
+	func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.pending, 1)
+		delete(c.pending, 2)
+	}()
 
 	// With an empty pipe and SplitCount not at EOF, RoutineDemand returns 0 splits available
 	// But let's add a split and verify demand is positive
