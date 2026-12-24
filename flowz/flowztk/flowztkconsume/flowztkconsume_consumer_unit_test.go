@@ -197,7 +197,7 @@ func TestUnitConsumer(t *testing.T) {
 	})
 }
 
-func TestUnitConsumer_OrderingFlags(t *testing.T) {
+func TestUnitConsumerOrderingFlags(t *testing.T) {
 	pw := flowz.NewPipe[int](flowz.BufferOptions{})
 
 	optsDefault := Options[int, *int, *int]{}
@@ -216,7 +216,7 @@ func TestUnitConsumer_OrderingFlags(t *testing.T) {
 	require.False(t, cRelaxed.ShouldOrderElements())
 }
 
-func TestUnitConsumer_Backpressure(t *testing.T) {
+func TestUnitConsumerBackpressure(t *testing.T) {
 	ctx := context.Background()
 	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
 
@@ -259,7 +259,7 @@ func TestUnitConsumer_Backpressure(t *testing.T) {
 	require.True(t, c.RoutineDemand(ctx) > 0, "demand should become positive once pending is cleared and split is available")
 }
 
-func TestUnitConsumer_ConcurrencyScaling(t *testing.T) {
+func TestUnitConsumerConcurrencyScaling(t *testing.T) {
 	ctx := context.Background()
 	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
 
@@ -288,7 +288,7 @@ func TestUnitConsumer_ConcurrencyScaling(t *testing.T) {
 	require.Equal(t, 3, cConstrained.RoutineDemand(ctx), "constrained consumer should cap demand at MaxConcurrency")
 }
 
-func TestUnitConsumer_Errors(t *testing.T) {
+func TestUnitConsumerErrors(t *testing.T) {
 	type testScenario struct {
 		name          string
 		hookToFail    string

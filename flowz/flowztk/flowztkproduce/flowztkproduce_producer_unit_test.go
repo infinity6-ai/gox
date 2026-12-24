@@ -158,7 +158,7 @@ func TestUnitProducer(t *testing.T) {
 	})
 }
 
-func TestUnitProducer_OrderingFlags(t *testing.T) {
+func TestUnitProducerOrderingFlags(t *testing.T) {
 	optsOrdered := Options[int, *int, int]{
 		DefaultControl: Control{
 			SplitsOrdered:   true,
@@ -180,7 +180,7 @@ func TestUnitProducer_OrderingFlags(t *testing.T) {
 	require.False(t, pipeUnordered.IsElementsOrdered())
 }
 
-func TestUnitProducer_Backpressure(t *testing.T) {
+func TestUnitProducerBackpressure(t *testing.T) {
 	ctx := context.Background()
 
 	opts := Options[int, *int, int]{
@@ -215,7 +215,7 @@ func TestUnitProducer_Backpressure(t *testing.T) {
 	require.True(t, p.RoutineDemand(ctx) > 0, "demand should become positive once pending ceiling is cleared")
 }
 
-func TestUnitProducer_ConcurrencyScaling(t *testing.T) {
+func TestUnitProducerConcurrencyScaling(t *testing.T) {
 	ctx := context.Background()
 
 	// A. Unconstrained: MaxConcurrency = 0 (defaults to 4 target)
@@ -235,7 +235,7 @@ func TestUnitProducer_ConcurrencyScaling(t *testing.T) {
 	require.Equal(t, 2, pConstrained.RoutineDemand(ctx), "constrained producer should cap demand at MaxConcurrency")
 }
 
-func TestUnitProducer_Errors(t *testing.T) {
+func TestUnitProducerErrors(t *testing.T) {
 	type testScenario struct {
 		name          string
 		hookToFail    string
