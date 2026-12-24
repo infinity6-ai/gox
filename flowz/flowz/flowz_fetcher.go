@@ -8,19 +8,12 @@ import (
 	"github.com/infinity6-ai/gox/flowz/element"
 )
 
-// ReadFunc defines a function that fills up to len(dst) elements into dst.
-// It mirrors Go's io.Reader and Split[T].Read semantics.
-type ReadFunc[T any] func(ctx context.Context, dst []T) (int, error)
-
-// FetchFunc defines a custom callback to populate a MemoryFetcher buffer up to targetCount elements.
-type FetchFunc[T any] func(ctx context.Context, targetCount int) error
-
 // MemoryFetcher provides an in-memory buffer supporting two-phase peek/discard and read operations.
 //
 // Zero-value declaration is fully supported:
 //
 //	fetcher := MemoryFetcher[int]{
-//	    ReadFn: myRealRead,
+//	    FetchFn: myFetch,
 //	}
 //
 // Or embedding directly by value into a Split struct:
@@ -30,63 +23,29 @@ type FetchFunc[T any] func(ctx context.Context, targetCount int) error
 //	    // ...
 //	}
 type MemoryFetcher[T any] struct {
-	// ReadFn is an optional callback to pull elements from an underlying source.
-	ReadFn ReadFunc[T]
-
-	// FetchFn is an optional custom callback to fetch elements when targetCount items are requested.
-	FetchFn FetchFunc[T]
+	// FetchFn is called to populate the internal buffer up to targetCount elements.
+	FetchFn func(ctx context.Context, targetCount int) error
 
 	// DiscardFn is an optional callback to discard elements from an underlying source when the buffer is exhausted.
 	DiscardFn func(n int) (int, error)
 
 	buf         []T
-	inBuf       []T
 	upstreamEOF bool
 }
 
-// NewMemoryFetcher creates a new MemoryFetcher populated via readFn.
-func NewMemoryFetcher[T any](readFn ReadFunc[T]) *MemoryFetcher[T] {
+// NewMemoryFetcher creates a new MemoryFetcher populated via fetchFn.
+func NewMemoryFetcher[T any](fetchFn func(ctx context.Context, targetCount int) error) *MemoryFetcher[T] {
 	return &MemoryFetcher[T]{
-		ReadFn: readFn,
+		FetchFn: fetchFn,
 	}
 }
 
 func (m *MemoryFetcher[T]) fill(ctx context.Context, targetCount int) error {
-	if m.FetchFn != nil {
-		if err := m.FetchFn(ctx, targetCount); err != nil {
-			return fmt.Errorf("memory fetcher custom fetch: %w", err)
-		}
+	if m.FetchFn == nil {
 		return nil
 	}
-
-	if m.ReadFn == nil {
-		return nil
-	}
-
-	if len(m.inBuf) == 0 {
-		m.inBuf = make([]T, 64)
-	}
-
-	for len(m.buf) < targetCount && !m.upstreamEOF {
-		target := min(targetCount-len(m.buf), len(m.inBuf))
-		if target <= 0 {
-			target = len(m.inBuf)
-		}
-
-		readN, err := m.ReadFn(ctx, m.inBuf[:target])
-		if readN > 0 {
-			m.buf = append(m.buf, m.inBuf[:readN]...)
-		}
-		if err == io.EOF {
-			m.upstreamEOF = true
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("memory fetcher fill: %w", err)
-		}
-		if readN == 0 {
-			break
-		}
+	if err := m.FetchFn(ctx, targetCount); err != nil {
+		return fmt.Errorf("memory fetcher fetch: %w", err)
 	}
 	return nil
 }
@@ -133,29 +92,6 @@ func (m *MemoryFetcher[T]) Discard(n int) (int, error) {
 		return discarded + d, err
 	}
 
-	if m.ReadFn != nil {
-		if len(m.inBuf) == 0 {
-			m.inBuf = make([]T, 64)
-		}
-		rem := n - discarded
-		for rem > 0 && !m.upstreamEOF {
-			target := min(rem, len(m.inBuf))
-			readN, err := m.ReadFn(context.Background(), m.inBuf[:target])
-			discarded += readN
-			rem -= readN
-			if err == io.EOF {
-				m.upstreamEOF = true
-				return discarded, io.EOF
-			}
-			if err != nil {
-				return discarded, fmt.Errorf("memory fetcher discard: %w", err)
-			}
-			if readN == 0 {
-				break
-			}
-		}
-	}
-
 	return discarded, nil
 }
 
@@ -195,7 +131,6 @@ func (m *MemoryFetcher[T]) Buffered() int {
 // Reset clears the internal buffer and upstream EOF state.
 func (m *MemoryFetcher[T]) Reset() {
 	m.buf = nil
-	m.inBuf = nil
 	m.upstreamEOF = false
 }
 

@@ -21,16 +21,16 @@ func TestUnitMemoryFetcher(t *testing.T) {
 		items := []int{10, 20, 30, 40, 50}
 		cursor := 0
 
-		fetcher := NewMemoryFetcher(func(ctx context.Context, dst []int) (int, error) {
-			if cursor >= len(items) {
-				return 0, io.EOF
+		var fetcher *MemoryFetcher[int]
+		fetcher = NewMemoryFetcher[int](func(ctx context.Context, targetCount int) error {
+			for fetcher.Buffered() < targetCount && cursor < len(items) {
+				fetcher.Append(items[cursor])
+				cursor++
 			}
-			n := copy(dst, items[cursor:])
-			cursor += n
 			if cursor >= len(items) {
-				return n, io.EOF
+				fetcher.SetEOF()
 			}
-			return n, nil
+			return nil
 		})
 
 		// Read first batch of 2
@@ -72,18 +72,17 @@ func TestUnitMemoryFetcherZeroValue(t *testing.T) {
 		items := []string{"alpha", "bravo", "charlie"}
 		cursor := 0
 
-		// Zero-value struct initialization with direct ReadFn assignment
+		// Zero-value struct initialization with direct FetchFn assignment
 		var fetcher MemoryFetcher[string]
-		fetcher.ReadFn = func(ctx context.Context, dst []string) (int, error) {
-			if cursor >= len(items) {
-				return 0, io.EOF
+		fetcher.FetchFn = func(ctx context.Context, targetCount int) error {
+			for fetcher.Buffered() < targetCount && cursor < len(items) {
+				fetcher.Append(items[cursor])
+				cursor++
 			}
-			n := copy(dst, items[cursor:])
-			cursor += n
 			if cursor >= len(items) {
-				return n, io.EOF
+				fetcher.SetEOF()
 			}
-			return n, nil
+			return nil
 		}
 
 		dst := make([]string, 2)
@@ -125,15 +124,16 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		items := []int{1, 2, 3, 4, 5, 6, 7}
 		cursor := 0
 
-		fetcher := MemoryFetcher[int]{
-			ReadFn: func(ctx context.Context, dst []int) (int, error) {
-				if cursor >= len(items) {
-					return 0, io.EOF
-				}
-				n := copy(dst, items[cursor:])
-				cursor += n
-				return n, nil
-			},
+		var fetcher MemoryFetcher[int]
+		fetcher.FetchFn = func(ctx context.Context, targetCount int) error {
+			for fetcher.Buffered() < targetCount && cursor < len(items) {
+				fetcher.Append(items[cursor])
+				cursor++
+			}
+			if cursor >= len(items) {
+				fetcher.SetEOF()
+			}
+			return nil
 		}
 
 		// Peek 3 items: should not advance cursor
@@ -160,10 +160,21 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{3, 4, 5}, buf[:n])
 
-		// Discard remaining buffered + unbuffered items
-		discarded, dErr = fetcher.Discard(5)
+		// Discard remaining 3 items
+		discarded, dErr = fetcher.Discard(3)
 		require.NoError(t, dErr)
-		require.Equal(t, 5, discarded)
+		require.Equal(t, 3, discarded)
+
+		// Peek next 2 items
+		n, err = fetcher.Peek(ctx, buf)
+		require.NoError(t, err)
+		require.Equal(t, 2, n)
+		require.Equal(t, []int{6, 7}, buf[:n])
+
+		// Discard remaining 2 items
+		discarded, dErr = fetcher.Discard(2)
+		require.NoError(t, dErr)
+		require.Equal(t, 2, discarded)
 
 		// Now stream should be empty
 		n, err = fetcher.Read(ctx, buf)
