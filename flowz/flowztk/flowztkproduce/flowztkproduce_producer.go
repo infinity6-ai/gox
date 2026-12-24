@@ -286,7 +286,6 @@ func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
 	mySeq := p.seq
 	p.seq++
 	ctrl := p.control
-	src := p.source
 	p.mu.Unlock()
 
 	if p.opts.Produce == nil {
@@ -310,12 +309,12 @@ func (p *Producer[T, S, D]) RunOne(ctx context.Context) error {
 		return nil
 	}
 
-	if err := p.opts.Produce(ctx, splitParams, src, desc, emitFn); err != nil {
+	if err := p.opts.Produce(ctx, splitParams, desc, emitFn); err != nil {
 		return fmt.Errorf("producer produce: %w", err)
 	}
 
 	if p.opts.FinalizeSplit != nil {
-		if err := p.opts.FinalizeSplit(ctx, splitParams, src, desc); err != nil {
+		if err := p.opts.FinalizeSplit(ctx, splitParams, desc); err != nil {
 			return fmt.Errorf("producer finalize split: %w", err)
 		}
 	}

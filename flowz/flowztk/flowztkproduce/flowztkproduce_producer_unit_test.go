@@ -62,7 +62,7 @@ func TestUnitProducer(t *testing.T) {
 				src.cursor++
 				return item, true, nil
 			},
-			Produce: func(ctx context.Context, params SplitParams, src *SourceState, desc []int, emit func([]int) error) error {
+			Produce: func(ctx context.Context, params SplitParams, desc []int, emit func([]int) error) error {
 				if len(desc) > 0 {
 					if err := emit(desc); err != nil {
 						return fmt.Errorf("emit: %w", err)
@@ -171,7 +171,7 @@ func TestUnitProducer_Backpressure(t *testing.T) {
 		},
 		BeginProduce: func(ctx context.Context) (*int, Control, error) { return new(int), Control{}, nil },
 		NextSplit:    func(ctx context.Context, params PipeParams, src *int) (int, bool, error) { return 1, true, nil },
-		Produce:      func(ctx context.Context, params SplitParams, src *int, desc int, emit func([]int) error) error { return nil },
+		Produce:      func(ctx context.Context, params SplitParams, desc int, emit func([]int) error) error { return nil },
 	}
 
 	p, _ := New(opts)
@@ -244,13 +244,13 @@ func TestUnitProducer_Errors(t *testing.T) {
 				calledCount++
 				return 42, true, nil
 			},
-			Produce: func(ctx context.Context, params SplitParams, src *int, desc int, emit func([]int) error) error {
+			Produce: func(ctx context.Context, params SplitParams, desc int, emit func([]int) error) error {
 				if s.hookToFail == "Produce" {
 					return fmt.Errorf("injected Produce err")
 				}
 				return emit([]int{desc})
 			},
-			FinalizeSplit: func(ctx context.Context, params SplitParams, src *int, desc int) error {
+			FinalizeSplit: func(ctx context.Context, params SplitParams, desc int) error {
 				if s.hookToFail == "FinalizeSplit" {
 					return fmt.Errorf("injected FinalizeSplit err")
 				}
@@ -328,7 +328,7 @@ func TestUnitProducerLifecycleManual(t *testing.T) {
 			cursor++
 			return val, true, nil
 		},
-		Produce: func(ctx context.Context, params SplitParams, src *int, desc []int, emit func([]int) error) error {
+		Produce: func(ctx context.Context, params SplitParams, desc []int, emit func([]int) error) error {
 			return emit(desc)
 		},
 	}

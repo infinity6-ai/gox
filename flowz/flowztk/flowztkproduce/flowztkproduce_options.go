@@ -44,10 +44,10 @@ type Options[T any, S any, D any] struct {
 	NextSplit func(ctx context.Context, params PipeParams, src S) (D, bool, error)
 
 	// Produce generates stream elements for descriptor D using the vectorized emit writer.
-	Produce func(ctx context.Context, params SplitParams, src S, desc D, emit func(batch []T) error) error
+	Produce func(ctx context.Context, params SplitParams, desc D, emit func(batch []T) error) error
 
 	// FinalizeSplit is an optional post-split worker hook.
-	FinalizeSplit func(ctx context.Context, params SplitParams, src S, desc D) error
+	FinalizeSplit func(ctx context.Context, params SplitParams, desc D) error
 
 	// FinalizeProduce tears down the master source S before closing the output pipe at EOF.
 	FinalizeProduce func(ctx context.Context, params PipeParams, src S) error
