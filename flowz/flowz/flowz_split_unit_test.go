@@ -27,20 +27,20 @@ func TestUnitSliceSplit(t *testing.T) {
 
 		// Read first batch of 2
 		buf := make([]int, 2)
-		n, err := split.Read(ctx, buf)
+		n, err := split.Read(ctx, buf, len(buf))
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
 		require.Equal(t, []int{10, 20}, buf[:n])
 
 		// Read second batch of 3
 		buf3 := make([]int, 3)
-		n, err = split.Read(ctx, buf3)
+		n, err = split.Read(ctx, buf3, len(buf3))
 		require.NoError(t, err)
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{30, 40, 50}, buf3[:n])
 
 		// Next read returns EOF
-		n, err = split.Read(ctx, buf)
+		n, err = split.Read(ctx, buf, len(buf))
 		require.Equal(t, 0, n)
 		require.ErrorIs(t, err, io.EOF)
 
@@ -82,8 +82,8 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		require.Equal(t, 3, n2)
 		require.Equal(t, []int{10, 20, 30}, buf[:n2])
 
-		// Partial discard of 2 items
-		discarded, dErr := split.Discard(ctx, 2)
+		// Partial discard of 2 items via Read with nil out
+		discarded, dErr := split.Read(ctx, nil, 2)
 		require.NoError(t, dErr)
 		require.Equal(t, 2, discarded)
 
@@ -93,8 +93,8 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{30, 40, 50}, buf[:n])
 
-		// Discard remaining 3 items
-		discarded, dErr = split.Discard(ctx, 3)
+		// Discard remaining 3 items via Read with nil out
+		discarded, dErr = split.Read(ctx, nil, 3)
 		require.NoError(t, dErr)
 		require.Equal(t, 3, discarded)
 
@@ -104,7 +104,7 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		require.ErrorIs(t, err, io.EOF)
 
 		// Discard at EOF returns 0, io.EOF
-		discarded, dErr = split.Discard(ctx, 1)
+		discarded, dErr = split.Read(ctx, nil, 1)
 		require.Equal(t, 0, discarded)
 		require.ErrorIs(t, dErr, io.EOF)
 	}
@@ -113,5 +113,16 @@ func TestUnitSliceSplitPeekDiscard(t *testing.T) {
 		check(t, testScenario{
 			name: "SliceSplit Peek and Discard",
 		})
+	})
+}
+
+func TestUnitSliceSplitReadMaxExceedsLenPanic(t *testing.T) {
+	ctx := context.Background()
+	items := []int{1, 2, 3}
+	split := NewSliceSplit(items, true)
+	buf := make([]int, 2)
+
+	require.PanicsWithValue(t, "flowz: slice split read max exceeds out length", func() {
+		_, _ = split.Read(ctx, buf, 5)
 	})
 }

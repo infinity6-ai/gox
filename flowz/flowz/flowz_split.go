@@ -44,12 +44,15 @@ func (s *sliceSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	return n, nil
 }
 
-func (s *sliceSplit[T]) Discard(ctx context.Context, n int) (int, error) {
+func (s *sliceSplit[T]) Read(ctx context.Context, out []T, max int) (int, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, fmt.Errorf("slice split discard: %w", err)
+		return 0, fmt.Errorf("slice split read: %w", err)
 	}
-	if n <= 0 {
+	if max <= 0 {
 		return 0, nil
+	}
+	if out != nil && max > len(out) {
+		panic("flowz: slice split read max exceeds out length")
 	}
 
 	s.mu.Lock()
@@ -60,32 +63,16 @@ func (s *sliceSplit[T]) Discard(ctx context.Context, n int) (int, error) {
 		return 0, io.EOF
 	}
 
-	discarded := min(n, rem)
-	s.cursor += discarded
-	if discarded < n {
-		return discarded, io.EOF
+	count := min(max, rem)
+	if out != nil {
+		copy(out[:count], s.items[s.cursor:s.cursor+count])
 	}
-	return discarded, nil
-}
+	s.cursor += count
 
-func (s *sliceSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, fmt.Errorf("slice split read: %w", err)
+	if out == nil && count < max {
+		return count, io.EOF
 	}
-	if len(dst) == 0 {
-		return 0, nil
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.cursor >= len(s.items) {
-		return 0, io.EOF
-	}
-
-	n := copy(dst, s.items[s.cursor:])
-	s.cursor += n
-	return n, nil
+	return count, nil
 }
 
 func (s *sliceSplit[T]) Len() (int, bool) {

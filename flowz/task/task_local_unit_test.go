@@ -105,7 +105,7 @@ func TestUnitLocalTaskExecutionAndDrain(t *testing.T) {
 		var processedItems []int
 		localTask := NewLocalTask(reader, func(ctx context.Context, s flowz.Split[int]) error {
 			buf := make([]int, 10)
-			n, rErr := s.Read(ctx, buf)
+			n, rErr := s.Read(ctx, buf, len(buf))
 			if n > 0 {
 				processedItems = append(processedItems, buf[:n]...)
 			}

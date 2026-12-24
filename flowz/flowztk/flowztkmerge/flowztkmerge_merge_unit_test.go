@@ -72,7 +72,7 @@ func TestUnitMergeMultiBranch(t *testing.T) {
 				sp := splitBuf[i]
 				dst := make([]int, 4)
 				for {
-					readN, rErr := sp.Read(ctx, dst)
+					readN, rErr := sp.Read(ctx, dst, len(dst))
 					if readN > 0 {
 						gathered = append(gathered, dst[:readN]...)
 					}

@@ -25,7 +25,7 @@ func TestUnitSlicePipeNewSplit(t *testing.T) {
 		require.Equal(t, 3, total)
 
 		buf := make([]int, 5)
-		n, err := split.Read(ctx, buf)
+		n, err := split.Read(ctx, buf, len(buf))
 		require.NoError(t, err)
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{1, 2, 3}, buf[:n])
@@ -83,7 +83,7 @@ func TestUnitSlicePipeNewPipe(t *testing.T) {
 				sp := splitBuf[i]
 				itemBuf := make([]int, s.batchSize*2)
 				for {
-					readN, rErr := sp.Read(ctx, itemBuf)
+					readN, rErr := sp.Read(ctx, itemBuf, len(itemBuf))
 					if readN > 0 {
 						allCollected = append(allCollected, itemBuf[:readN]...)
 					}

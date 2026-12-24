@@ -345,7 +345,7 @@ func (t *EnricherTask) RunOne(ctx context.Context) error {
 	var localAnomalies int64
 
 	for {
-		nr, rErr := split.Read(ctx, buf)
+		nr, rErr := split.Read(ctx, buf, len(buf))
 		for i := 0; i < nr; i++ {
 			ev := buf[i]
 			score := ev.Value * 1.42
@@ -520,7 +520,7 @@ func (t *AggregatorTask) RunOne(ctx context.Context) error {
 	var flagged int
 
 	for {
-		nr, rErr := split.Read(ctx, buf)
+		nr, rErr := split.Read(ctx, buf, len(buf))
 		for i := 0; i < nr; i++ {
 			ev := buf[i]
 			count++
@@ -683,7 +683,7 @@ func (t *SinkTask) RunOne(ctx context.Context) error {
 
 	buf := make([]Summary, 16)
 	for {
-		nr, rErr := split.Read(ctx, buf)
+		nr, rErr := split.Read(ctx, buf, len(buf))
 		for i := 0; i < nr; i++ {
 			s := buf[i]
 			t.batchesConsumed.Add(1)

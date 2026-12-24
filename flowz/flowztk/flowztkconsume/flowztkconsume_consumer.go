@@ -309,11 +309,7 @@ func (c *Consumer[T, S, R]) RunOne(ctx context.Context) error {
 		defer c.opts.DeferSplit(ctx, splitParams, acc)
 	}
 
-	consumeFn := func(elements []T) (int, error) {
-		return split.Read(ctx, elements)
-	}
-
-	if err := c.opts.Consume(ctx, splitParams, acc, consumeFn); err != nil {
+	if err := c.opts.Consume(ctx, splitParams, acc, split.Read); err != nil {
 		return fmt.Errorf("consumer consume: %w", err)
 	}
 

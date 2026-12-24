@@ -63,7 +63,7 @@ func TestUnitChanPipeFromChan(t *testing.T) {
 				sp := dst[i]
 				buf := make([]int, 64)
 				for {
-					nr, rErr := sp.Read(ctx, buf)
+					nr, rErr := sp.Read(ctx, buf, len(buf))
 					if nr > 0 {
 						collected = append(collected, buf[:nr]...)
 					}
@@ -208,7 +208,7 @@ func TestUnitChanPipeConcurrentProducer(t *testing.T) {
 				sp := dst[i]
 				buf := make([]int, 16)
 				for {
-					nr, rErr := sp.Read(ctx, buf)
+					nr, rErr := sp.Read(ctx, buf, len(buf))
 					if nr > 0 {
 						collected = append(collected, buf[:nr]...)
 					}

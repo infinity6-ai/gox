@@ -52,7 +52,7 @@ func TestUnitMapTransform(t *testing.T) {
 				sp := splitBuf[i]
 				dst := make([]string, s.batchSize*2)
 				for {
-					readN, rErr := sp.Read(ctx, dst)
+					readN, rErr := sp.Read(ctx, dst, len(dst))
 					if readN > 0 {
 						allTransformed = append(allTransformed, dst[:readN]...)
 					}
@@ -107,7 +107,7 @@ func TestUnitMapSplit(t *testing.T) {
 		buf := make([]int, 4)
 		var results []int
 		for {
-			n, err := mappedSplit.Read(ctx, buf)
+			n, err := mappedSplit.Read(ctx, buf, len(buf))
 			if n > 0 {
 				results = append(results, buf[:n]...)
 			}
@@ -144,7 +144,7 @@ func TestUnitMapSplitPeekDiscard(t *testing.T) {
 	require.Equal(t, 2, n)
 	require.Equal(t, []int{10, 20}, buf[:n])
 
-	discarded, dErr := mappedSplit.Discard(ctx, 1)
+	discarded, dErr := mappedSplit.Read(ctx, nil, 1)
 	require.NoError(t, dErr)
 	require.Equal(t, 1, discarded)
 

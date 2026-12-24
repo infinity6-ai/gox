@@ -42,7 +42,7 @@ func TestUnitBroadcast(t *testing.T) {
 					sp := splitBuf[i]
 					dst := make([]int, s.batchSize*2)
 					for {
-						rn, rErr := sp.Read(ctx, dst)
+						rn, rErr := sp.Read(ctx, dst, len(dst))
 						if rn > 0 {
 							gathered = append(gathered, dst[:rn]...)
 						}

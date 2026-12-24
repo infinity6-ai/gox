@@ -384,10 +384,6 @@ func (t *Transform[In, Out, S]) RunOne(ctx context.Context) error {
 		defer t.opts.DeferSplit(ctx, splitParams, state)
 	}
 
-	consumeFn := func(elements []In) (int, error) {
-		return split.Read(ctx, elements)
-	}
-
 	var splits []flowz.Split[Out]
 	emitFn := func(batch []Out) error {
 		if len(batch) == 0 {
@@ -400,7 +396,7 @@ func (t *Transform[In, Out, S]) RunOne(ctx context.Context) error {
 		return nil
 	}
 
-	if err := t.opts.Transform(ctx, splitParams, state, consumeFn, emitFn); err != nil {
+	if err := t.opts.Transform(ctx, splitParams, state, split.Read, emitFn); err != nil {
 		return fmt.Errorf("transform: %w", err)
 	}
 

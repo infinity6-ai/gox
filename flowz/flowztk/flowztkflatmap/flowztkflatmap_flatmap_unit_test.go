@@ -46,7 +46,7 @@ func TestUnitFlatMapTransform(t *testing.T) {
 				sp := splitBuf[i]
 				dst := make([]string, 10)
 				for {
-					readN, rErr := sp.Read(ctx, dst)
+					readN, rErr := sp.Read(ctx, dst, len(dst))
 					if readN > 0 {
 						allWords = append(allWords, dst[:readN]...)
 					}
@@ -101,7 +101,7 @@ func TestUnitFlatMapSplit(t *testing.T) {
 		buf := make([]string, 2)
 		var results []string
 		for {
-			n, err := flatSplit.Read(ctx, buf)
+			n, err := flatSplit.Read(ctx, buf, len(buf))
 			if n > 0 {
 				results = append(results, buf[:n]...)
 			}
@@ -143,7 +143,7 @@ func TestUnitFlatMapSplitPeekDiscard(t *testing.T) {
 	require.Equal(t, 2, n)
 	require.Equal(t, []string{"a", "b"}, buf[:n])
 
-	discarded, dErr := fmSplit.Discard(ctx, 1)
+	discarded, dErr := fmSplit.Read(ctx, nil, 1)
 	require.NoError(t, dErr)
 	require.Equal(t, 1, discarded)
 

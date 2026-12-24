@@ -44,17 +44,22 @@ type SplitInfo interface {
 	IsOrdered() bool
 }
 
-// Fetcher represents an element source supporting two-phase peek/discard and read operations.
-// It mirrors Go's io.Reader and bufio.Reader patterns: callers supply a reusable destination slice dst []T.
+// Fetch pulls up to max elements from an underlying source into out.
+// If out is nil, Fetch discards up to max elements.
+// If out is non-nil and max > len(out), Fetch must panic.
+type Fetch[T any] func(ctx context.Context, out []T, max int) (int, error)
+
+// Fetcher represents an element source supporting two-phase peek and read/discard operations.
+// Callers supply a reusable destination slice out []T.
+// If out is nil, Read discards up to max elements.
 type Fetcher[T any] interface {
-	// Read fills up to len(dst) elements into dst and advances the cursor, returning elements read n.
-	Read(ctx context.Context, dst []T) (int, error)
+	// Read pulls up to max elements into out and advances the read cursor.
+	// If out is nil, Read discards up to max elements.
+	// If out is non-nil and max > len(out), Read must panic.
+	Read(ctx context.Context, out []T, max int) (int, error)
 
 	// Peek copies up to len(dst) elements into dst without advancing the read cursor.
 	Peek(ctx context.Context, dst []T) (int, error)
-
-	// Discard advances the read cursor by up to n elements, returning the number of elements discarded.
-	Discard(ctx context.Context, n int) (int, error)
 }
 
 // Split represents an active or bounded cursor of elements.

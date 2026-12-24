@@ -75,7 +75,7 @@ func TestUnitFlowztkCluster(t *testing.T) {
 			for i := 0; i < n; i++ {
 				elemBuf := make([]string, 10)
 				for {
-					nr, rErr := splitBuf[i].Read(ctx, elemBuf)
+					nr, rErr := splitBuf[i].Read(ctx, elemBuf, len(elemBuf))
 					if nr > 0 {
 						outItems = append(outItems, elemBuf[:nr]...)
 					}

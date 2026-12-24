@@ -98,26 +98,32 @@ func (s *TapSplit[T]) Peek(ctx context.Context, dst []T) (int, error) {
 	return n, err
 }
 
-func (s *TapSplit[T]) Discard(ctx context.Context, n int) (int, error) {
-	d, err := s.sp.Discard(ctx, n)
-	if err != nil && err != io.EOF {
-		return d, fmt.Errorf("tap split discard: %w", err)
+func (s *TapSplit[T]) Read(ctx context.Context, out []T, max int) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, fmt.Errorf("tap split read context: %w", err)
 	}
-	return d, err
-}
-
-func (s *TapSplit[T]) Read(ctx context.Context, dst []T) (int, error) {
-	if len(dst) == 0 {
+	if max <= 0 {
 		return 0, nil
 	}
+	if out == nil {
+		d, err := s.sp.Read(ctx, nil, max)
+		if err != nil && err != io.EOF {
+			return d, fmt.Errorf("tap split read discard: %w", err)
+		}
+		return d, err
+	}
 
-	n, err := s.sp.Read(ctx, dst)
+	if max > len(out) {
+		panic("flowz: TapSplit Read max exceeds out slice length")
+	}
+
+	n, err := s.sp.Read(ctx, out[:max], max)
 	if err != nil && err != io.EOF {
 		return 0, fmt.Errorf("tap split read: %w", err)
 	}
 
 	for i := 0; i < n; i++ {
-		s.fn(dst[i])
+		s.fn(out[i])
 	}
 
 	return n, err

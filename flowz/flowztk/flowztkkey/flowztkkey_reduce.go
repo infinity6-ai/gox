@@ -117,7 +117,7 @@ func (t *reduceByKeyTask[K, V]) RunOne(ctx context.Context) error {
 	buf := make([]KV[K, V], 256)
 
 	for {
-		nr, rErr := split.Read(ctx, buf)
+		nr, rErr := split.Read(ctx, buf, len(buf))
 		for i := 0; i < nr; i++ {
 			kv := buf[i]
 			if existing, ok := localMap[kv.Key]; ok {

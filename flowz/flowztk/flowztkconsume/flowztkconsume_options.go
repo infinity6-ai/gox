@@ -44,8 +44,8 @@ type Options[T any, S any, R any] struct {
 	// BeginSplit initializes an isolated accumulator for one split.
 	BeginSplit func(ctx context.Context, params SplitParams) (S, error)
 
-	// Consume processes elements of one split into acc using the provided consume reader.
-	Consume func(ctx context.Context, params SplitParams, acc S, consume func(elements []T) (int, error)) error
+	// Consume processes elements of one split into acc using the provided consume fetcher.
+	Consume func(ctx context.Context, params SplitParams, acc S, consume flowz.Fetch[T]) error
 
 	// EndSplit is an optional success-only hook to seal or post-process acc within the worker goroutine before reduction.
 	EndSplit func(ctx context.Context, params SplitParams, acc S) error

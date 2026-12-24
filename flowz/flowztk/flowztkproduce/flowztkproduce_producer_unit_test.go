@@ -393,7 +393,7 @@ func TestUnitProducerLifecycleManual(t *testing.T) {
 		sp := splitBuf[0]
 		elemBuf := make([]int, 10)
 		for {
-			en, eErr := sp.Read(ctx, elemBuf)
+			en, eErr := sp.Read(ctx, elemBuf, len(elemBuf))
 			collected = append(collected, elemBuf[:en]...)
 			if eErr == io.EOF {
 				break

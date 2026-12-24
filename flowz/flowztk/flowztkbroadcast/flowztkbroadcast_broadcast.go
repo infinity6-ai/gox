@@ -50,7 +50,7 @@ func (b *BroadcastBroadcaster[T]) readSplits(ctx context.Context, branchID int, 
 				var items []T
 				buf := make([]T, 256)
 				for {
-					numRead, rErr := sp.Read(ctx, buf)
+					numRead, rErr := sp.Read(ctx, buf, len(buf))
 					if numRead > 0 {
 						items = append(items, buf[:numRead]...)
 					}

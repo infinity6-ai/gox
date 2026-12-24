@@ -51,7 +51,7 @@ func TestUnitTapTransform(t *testing.T) {
 				sp := splitBuf[i]
 				dst := make([]int, s.batchSize*2)
 				for {
-					readN, rErr := sp.Read(ctx, dst)
+					readN, rErr := sp.Read(ctx, dst, len(dst))
 					if readN > 0 {
 						gathered = append(gathered, dst[:readN]...)
 					}
@@ -104,7 +104,7 @@ func TestUnitTapSplit(t *testing.T) {
 		buf := make([]int, 2)
 		var results []int
 		for {
-			n, err := tappedSplit.Read(ctx, buf)
+			n, err := tappedSplit.Read(ctx, buf, len(buf))
 			if n > 0 {
 				results = append(results, buf[:n]...)
 			}
@@ -142,13 +142,13 @@ func TestUnitTapSplitPeekDiscard(t *testing.T) {
 	require.Empty(t, seen)
 
 	// Read invokes tap callback
-	n, err = tapSplit.Read(ctx, buf[:1])
+	n, err = tapSplit.Read(ctx, buf[:1], 1)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	require.Equal(t, []int{10}, seen)
 
 	// Discard item 20
-	discarded, dErr := tapSplit.Discard(ctx, 1)
+	discarded, dErr := tapSplit.Read(ctx, nil, 1)
 	require.NoError(t, dErr)
 	require.Equal(t, 1, discarded)
 

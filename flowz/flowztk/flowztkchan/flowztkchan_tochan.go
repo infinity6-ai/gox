@@ -108,7 +108,7 @@ func (t *ToChanTask[T]) RunOne(ctx context.Context) error {
 
 	buf := make([]T, t.batchSize)
 	for {
-		readCount, rErr := split.Read(ctx, buf)
+		readCount, rErr := split.Read(ctx, buf, len(buf))
 		for i := 0; i < readCount; i++ {
 			select {
 			case <-ctx.Done():

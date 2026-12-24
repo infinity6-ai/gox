@@ -43,20 +43,20 @@ func TestUnitMemoryFetcher(t *testing.T) {
 
 		// Read first batch of 2
 		buf := make([]int, 2)
-		n, err := fetcher.Read(ctx, buf)
+		n, err := fetcher.Read(ctx, buf, len(buf))
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
 		require.Equal(t, []int{10, 20}, buf[:n])
 
 		// Read second batch of 3
 		buf3 := make([]int, 3)
-		n, err = fetcher.Read(ctx, buf3)
+		n, err = fetcher.Read(ctx, buf3, len(buf3))
 		require.NoError(t, err)
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{30, 40, 50}, buf3[:n])
 
 		// Next read returns EOF
-		n, err = fetcher.Read(ctx, buf)
+		n, err = fetcher.Read(ctx, buf, len(buf))
 		require.Equal(t, 0, n)
 		require.ErrorIs(t, err, io.EOF)
 	}
@@ -109,11 +109,11 @@ func TestUnitMemoryFetcherZeroValue(t *testing.T) {
 		require.Equal(t, 2, n)
 		require.Equal(t, []string{"alpha", "bravo"}, dst[:n])
 
-		d, dErr := fetcher.Discard(ctx, 1)
+		d, dErr := fetcher.Read(ctx, nil, 1)
 		require.NoError(t, dErr)
 		require.Equal(t, 1, d)
 
-		n, err = fetcher.Read(ctx, dst)
+		n, err = fetcher.Read(ctx, dst, len(dst))
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
 		require.Equal(t, []string{"bravo", "charlie"}, dst[:n])
@@ -170,8 +170,8 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		require.Equal(t, 3, n2)
 		require.Equal(t, []int{1, 2, 3}, buf[:n2])
 
-		// Discard 2 items
-		discarded, dErr := fetcher.Discard(ctx, 2)
+		// Discard 2 items via Read with nil out
+		discarded, dErr := fetcher.Read(ctx, nil, 2)
 		require.NoError(t, dErr)
 		require.Equal(t, 2, discarded)
 
@@ -182,7 +182,7 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		require.Equal(t, []int{3, 4, 5}, buf[:n])
 
 		// Discard remaining 1 item from buffer
-		discarded, dErr = fetcher.Discard(ctx, 1)
+		discarded, dErr = fetcher.Read(ctx, nil, 1)
 		require.NoError(t, dErr)
 		require.Equal(t, 1, discarded)
 
@@ -193,12 +193,12 @@ func TestUnitMemoryFetcherPeekDiscard(t *testing.T) {
 		require.Equal(t, []int{4, 5, 6}, buf[:n])
 
 		// Discard 4 items (3 from buffer + 1 via out == nil upstream discard!)
-		discarded, dErr = fetcher.Discard(ctx, 4)
+		discarded, dErr = fetcher.Read(ctx, nil, 4)
 		require.NoError(t, dErr)
 		require.Equal(t, 4, discarded)
 
 		// Now stream should be empty
-		n, err = fetcher.Read(ctx, buf)
+		n, err = fetcher.Read(ctx, buf, len(buf))
 		require.Equal(t, 0, n)
 		require.ErrorIs(t, err, io.EOF)
 	}
@@ -254,13 +254,13 @@ func TestUnitMemoryFetcherByteSize(t *testing.T) {
 
 		// Discard 1 item: ByteSize should decrease
 		prevSize := fetcher.ByteSize()
-		d, dErr := fetcher.Discard(ctx, 1)
+		d, dErr := fetcher.Read(ctx, nil, 1)
 		require.NoError(t, dErr)
 		require.Equal(t, 1, d)
 		require.True(t, fetcher.ByteSize() < prevSize)
 
 		// Discard second item: ByteSize drops to 0
-		d, dErr = fetcher.Discard(ctx, 1)
+		d, dErr = fetcher.Read(ctx, nil, 1)
 		require.NoError(t, dErr)
 		require.Equal(t, 1, d)
 		require.Equal(t, 0, fetcher.ByteSize())
@@ -283,10 +283,22 @@ func TestUnitMemoryFetcherNilFetchFnPanic(t *testing.T) {
 	})
 
 	require.PanicsWithValue(t, "flowz: MemoryFetcher FetchFn cannot be nil", func() {
-		_, _ = fetcher.Read(ctx, buf)
+		_, _ = fetcher.Read(ctx, buf, len(buf))
 	})
 
 	require.PanicsWithValue(t, "flowz: MemoryFetcher FetchFn cannot be nil", func() {
-		_, _ = fetcher.Discard(ctx, 1)
+		_, _ = fetcher.Read(ctx, nil, 1)
+	})
+}
+
+func TestUnitMemoryFetcherReadMaxExceedsLenPanic(t *testing.T) {
+	ctx := context.Background()
+	fetcher := NewMemoryFetcher(func(ctx context.Context, out []int, max int) (int, error) {
+		return 0, nil
+	})
+	buf := make([]int, 2)
+
+	require.PanicsWithValue(t, "flowz: MemoryFetcher Read max exceeds out slice length", func() {
+		_, _ = fetcher.Read(ctx, buf, 5)
 	})
 }

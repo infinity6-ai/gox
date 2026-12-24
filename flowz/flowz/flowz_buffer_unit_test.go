@@ -95,7 +95,7 @@ func TestUnitProduce(t *testing.T) {
 		require.NotNil(t, split)
 
 		buf := make([]int, 3)
-		n, err := split.Read(ctx, buf)
+		n, err := split.Read(ctx, buf, len(buf))
 		require.NoError(t, err)
 		require.Equal(t, 3, n)
 		require.Equal(t, []int{100, 200, 300}, buf)

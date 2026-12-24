@@ -85,10 +85,10 @@ func TestUnitConsumer(t *testing.T) {
 			BeginSplit: func(ctx context.Context, params SplitParams) (*Acc, error) {
 				return &Acc{BeginSplitCall: 1}, nil
 			},
-			Consume: func(ctx context.Context, params SplitParams, acc *Acc, read func([]int) (int, error)) error {
+			Consume: func(ctx context.Context, params SplitParams, acc *Acc, read flowz.Fetch[int]) error {
 				buf := make([]int, 256)
 				for {
-					n, err := read(buf)
+					n, err := read(ctx, buf, len(buf))
 					for _, v := range buf[:n] {
 						acc.Sum += v
 						acc.Count++
@@ -227,7 +227,7 @@ func TestUnitConsumerBackpressure(t *testing.T) {
 		},
 		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
 		BeginSplit:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
-		Consume:     func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error { return nil },
+		Consume:     func(ctx context.Context, params SplitParams, acc *int, read flowz.Fetch[int]) error { return nil },
 		Reduce:      func(ctx context.Context, params PipeParams, result *int, splits []*int) error { return nil },
 	}
 
@@ -322,13 +322,13 @@ func TestUnitConsumerErrors(t *testing.T) {
 				}
 				return new(int), nil
 			},
-			Consume: func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error {
+			Consume: func(ctx context.Context, params SplitParams, acc *int, read flowz.Fetch[int]) error {
 				if s.hookToFail == "Consume" {
 					return fmt.Errorf("injected Consume err")
 				}
 				buf := make([]int, 256)
 				for {
-					if _, err := read(buf); err == io.EOF {
+					if _, err := read(ctx, buf, len(buf)); err == io.EOF {
 						break
 					} else if err != nil {
 						return err
@@ -425,10 +425,10 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 	opts := Options[int, *int, *int]{
 		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
 		BeginSplit:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
-		Consume: func(ctx context.Context, params SplitParams, acc *int, read func([]int) (int, error)) error {
+		Consume: func(ctx context.Context, params SplitParams, acc *int, read flowz.Fetch[int]) error {
 			buf := make([]int, 10)
 			for {
-				n, err := read(buf)
+				n, err := read(ctx, buf, len(buf))
 				for _, v := range buf[:n] {
 					*acc += v
 				}
@@ -470,4 +470,45 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 	require.NoError(t, c.RunFinalize(ctx))
 	require.Equal(t, 6, *c.Result())
 	require.Equal(t, 0, c.RoutineDemand(ctx))
+}
+
+func TestUnitConsumerDiscard(t *testing.T) {
+	ctx := context.Background()
+	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
+
+	// Send split with [10, 20, 30, 40, 50]
+	sp := flowz.NewSliceSplit([]int{10, 20, 30, 40, 50}, true)
+	_, err := pw.SendSplits(ctx, []flowz.Split[int]{sp})
+	require.NoError(t, err)
+	require.NoError(t, pw.Close())
+
+	opts := Options[int, *int, *int]{
+		BeginResult: func(ctx context.Context, pipe flowz.PipeInfo) (*int, Control, error) { return new(int), Control{}, nil },
+		BeginSplit:  func(ctx context.Context, params SplitParams) (*int, error) { return new(int), nil },
+		Consume: func(ctx context.Context, params SplitParams, acc *int, read flowz.Fetch[int]) error {
+			// Discard first 2 items (10, 20)
+			d, dErr := read(ctx, nil, 2)
+			require.NoError(t, dErr)
+			require.Equal(t, 2, d)
+
+			// Read remaining items (30, 40, 50)
+			buf := make([]int, 10)
+			n, rErr := read(ctx, buf, len(buf))
+			require.NoError(t, rErr)
+			for _, v := range buf[:n] {
+				*acc += v
+			}
+			return nil
+		},
+		Reduce: func(ctx context.Context, params PipeParams, result *int, splits []*int) error {
+			for _, s := range splits {
+				*result += *s
+			}
+			return nil
+		},
+	}
+
+	res, err := Consume(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 1})
+	require.NoError(t, err)
+	require.Equal(t, 120, *res) // 30 + 40 + 50 = 120
 }

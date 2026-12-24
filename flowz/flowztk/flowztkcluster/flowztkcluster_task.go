@@ -138,7 +138,7 @@ func (c *ClusterTask[In, Out]) invokeRemoteSplit(ctx context.Context, split flow
 		defer pw.Close()
 		buf := make([]In, 100)
 		for {
-			nr, rErr := split.Read(ctx, buf)
+			nr, rErr := split.Read(ctx, buf, len(buf))
 			for i := 0; i < nr; i++ {
 				data, eErr := c.inCodec.Encode(buf[i], nil)
 				if eErr != nil {

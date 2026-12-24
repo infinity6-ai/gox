@@ -126,7 +126,7 @@ func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out, max int) (
 		if len(s.inBuf) == 0 {
 			s.inBuf = make([]In, 64)
 		}
-		readN, inErr := s.sp.Read(ctx, s.inBuf)
+		readN, inErr := s.sp.Read(ctx, s.inBuf, len(s.inBuf))
 		if readN > 0 {
 			for i := 0; i < readN; i++ {
 				outs := s.fn(s.inBuf[i])

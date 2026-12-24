@@ -55,13 +55,13 @@ type Options[In any, Out any, S any] struct {
 	// BeginSplit is an optional hook called before processing a split.
 	BeginSplit func(ctx context.Context, params SplitParams, state S) error
 
-	// Transform processes elements of one split using the consume reader and emits elements using the emit writer.
+	// Transform processes elements of one split using the consume fetcher and emits elements using the emit writer.
 	// It is called concurrently per split across worker goroutines.
 	Transform func(
 		ctx context.Context,
 		params SplitParams,
 		state S,
-		consume func(elements []In) (int, error),
+		consume flowz.Fetch[In],
 		emit func(batch []Out) error,
 	) error
 

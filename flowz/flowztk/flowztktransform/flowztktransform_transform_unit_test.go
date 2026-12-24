@@ -84,12 +84,12 @@ func TestUnitTransform(t *testing.T) {
 				ctx context.Context,
 				params SplitParams,
 				state *StageState,
-				consume func(elements []int) (int, error),
+				consume flowz.Fetch[int],
 				emit func(batch []int) error,
 			) error {
 				buf := make([]int, 256)
 				for {
-					n, err := consume(buf)
+					n, err := consume(ctx, buf, len(buf))
 					if n > 0 {
 						if s.filterEvens {
 							// Filter: only emit odd numbers (could emit 0 items)
@@ -268,7 +268,7 @@ func TestUnitTransformBackpressure(t *testing.T) {
 			MaxConcurrency:   2,
 			MaxPendingSplits: 2,
 		},
-		Transform: func(ctx context.Context, params SplitParams, state struct{}, consume func([]int) (int, error), emit func([]int) error) error {
+		Transform: func(ctx context.Context, params SplitParams, state struct{}, consume flowz.Fetch[int], emit func([]int) error) error {
 			return nil
 		},
 	}
@@ -372,12 +372,12 @@ func TestUnitTransformErrors(t *testing.T) {
 				}
 				return nil
 			},
-			Transform: func(ctx context.Context, params SplitParams, state *int, consume func([]int) (int, error), emit func([]int) error) error {
+			Transform: func(ctx context.Context, params SplitParams, state *int, consume flowz.Fetch[int], emit func([]int) error) error {
 				if s.hookToFail == "Transform" {
 					return fmt.Errorf("injected Transform err")
 				}
 				buf := make([]int, 10)
-				n, _ := consume(buf)
+				n, _ := consume(ctx, buf, len(buf))
 				if n > 0 {
 					_ = emit(buf[:n])
 				}
@@ -455,10 +455,10 @@ func TestUnitTransformStateless(t *testing.T) {
 
 	// Notice: No BeginTransform, EndTransform, or State needed!
 	opts := Options[string, int, struct{}]{
-		Transform: func(ctx context.Context, params SplitParams, _ struct{}, consume func([]string) (int, error), emit func([]int) error) error {
+		Transform: func(ctx context.Context, params SplitParams, _ struct{}, consume flowz.Fetch[string], emit func([]int) error) error {
 			buf := make([]string, 16)
 			for {
-				n, cErr := consume(buf)
+				n, cErr := consume(ctx, buf, len(buf))
 				if n > 0 {
 					out := make([]int, n)
 					for i := 0; i < n; i++ {
@@ -482,4 +482,36 @@ func TestUnitTransformStateless(t *testing.T) {
 	items, err := Collect(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 2})
 	require.NoError(t, err)
 	require.Equal(t, []int{5, 5}, items)
+}
+
+func TestUnitTransformDiscard(t *testing.T) {
+	ctx := context.Background()
+	pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
+	sp := flowz.NewSliceSplit([]int{1, 2, 3, 4, 5, 6}, true)
+	_, err := pw.SendSplits(ctx, []flowz.Split[int]{sp})
+	require.NoError(t, err)
+	require.NoError(t, pw.Close())
+
+	opts := Options[int, int, struct{}]{
+		Transform: func(ctx context.Context, params SplitParams, _ struct{}, consume flowz.Fetch[int], emit func([]int) error) error {
+			// Discard first 2 items (1, 2)
+			d, dErr := consume(ctx, nil, 2)
+			require.NoError(t, dErr)
+			require.Equal(t, 2, d)
+
+			// Read remaining items
+			buf := make([]int, 10)
+			n, rErr := consume(ctx, buf, len(buf))
+			require.NoError(t, rErr)
+			out := make([]int, n)
+			for i := 0; i < n; i++ {
+				out[i] = buf[i] * 10
+			}
+			return emit(out)
+		},
+	}
+
+	items, err := Collect(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{30, 40, 50, 60}, items)
 }

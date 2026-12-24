@@ -155,7 +155,7 @@ func RegisterTaskWithOptions[In, Out any](name string, factory func(in flowz.Pip
 
 			sp := splitBuf[0]
 			for {
-				nr, rErr := sp.Read(ctx, elemBuf)
+				nr, rErr := sp.Read(ctx, elemBuf, len(elemBuf))
 				for i := 0; i < nr; i++ {
 					encData, eErr := outCodec.Encode(elemBuf[i], nil)
 					if eErr != nil {

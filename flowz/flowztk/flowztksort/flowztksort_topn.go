@@ -130,7 +130,7 @@ func (t *topNTask[T]) RunOne(ctx context.Context) error {
 	buf := make([]T, 256)
 
 	for {
-		nr, rErr := split.Read(ctx, buf)
+		nr, rErr := split.Read(ctx, buf, len(buf))
 		if nr > 0 {
 			localTop = t.mergeTop(localTop, buf[:nr])
 		}

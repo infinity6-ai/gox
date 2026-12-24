@@ -130,7 +130,7 @@ func (c *Collector[T]) RunOne(ctx context.Context) error {
 	var splitItems []T
 	buf := make([]T, 256)
 	for {
-		readCount, rErr := split.Read(ctx, buf)
+		readCount, rErr := split.Read(ctx, buf, len(buf))
 		if readCount > 0 {
 			splitItems = append(splitItems, buf[:readCount]...)
 		}
