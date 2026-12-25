@@ -1,4 +1,6 @@
-package dynchan
+package dynchan_test
+
+import . "github.com/infinity6-ai/gox/flowz/dynchan"
 
 import (
 	"context"

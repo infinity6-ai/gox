@@ -1,4 +1,6 @@
-package flowztksort
+package flowztksort_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztksort"
 
 import (
 	"context"

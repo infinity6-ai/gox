@@ -1,4 +1,6 @@
-package mockstate
+package mockstate_test
+
+import . "github.com/infinity6-ai/gox/flowz/internal/mockstate"
 
 import (
 	"testing"

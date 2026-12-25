@@ -1,4 +1,6 @@
-package registry
+package registry_test
+
+import . "github.com/infinity6-ai/gox/flowz/registry"
 
 import (
 	"context"

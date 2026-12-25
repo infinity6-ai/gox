@@ -1,4 +1,6 @@
-package pathz
+package pathz_test
+
+import . "github.com/infinity6-ai/gox/commonz/pathz"
 
 import (
 	"bytes"

@@ -1,4 +1,6 @@
-package chanflowz
+package chanflowz_test
+
+import . "github.com/infinity6-ai/gox/flowz/adapter/chanflowz"
 
 import (
 	"context"

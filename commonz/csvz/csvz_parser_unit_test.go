@@ -1,4 +1,6 @@
-package csvz
+package csvz_test
+
+import . "github.com/infinity6-ai/gox/commonz/csvz"
 
 import (
 	"bytes"

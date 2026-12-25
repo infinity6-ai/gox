@@ -1,4 +1,6 @@
-package flowztktap
+package flowztktap_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztktap"
 
 import (
 	"context"

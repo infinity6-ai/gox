@@ -1,4 +1,6 @@
-package flowztkflatmap
+package flowztkflatmap_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkflatmap"
 
 import (
 	"context"

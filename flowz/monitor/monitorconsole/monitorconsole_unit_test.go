@@ -1,4 +1,6 @@
-package monitorconsole
+package monitorconsole_test
+
+import . "github.com/infinity6-ai/gox/flowz/monitor/monitorconsole"
 
 import (
 	"bytes"

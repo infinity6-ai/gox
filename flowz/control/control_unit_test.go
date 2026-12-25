@@ -1,4 +1,6 @@
-package control
+package control_test
+
+import . "github.com/infinity6-ai/gox/flowz/control"
 
 import (
 	"testing"

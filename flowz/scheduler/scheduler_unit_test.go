@@ -1,4 +1,6 @@
-package scheduler
+package scheduler_test
+
+import . "github.com/infinity6-ai/gox/flowz/scheduler"
 
 import (
 	"context"

@@ -1,4 +1,6 @@
-package gobz
+package gobz_test
+
+import . "github.com/infinity6-ai/gox/commonz/gobz"
 
 import (
 	"testing"

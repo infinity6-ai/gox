@@ -1,4 +1,6 @@
-package versioninc
+package versioninc_test
+
+import . "github.com/infinity6-ai/gox/_build/internal/versioninc"
 
 import (
 	"os"

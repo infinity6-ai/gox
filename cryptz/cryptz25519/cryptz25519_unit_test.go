@@ -1,4 +1,6 @@
-package cryptz25519
+package cryptz25519_test
+
+import . "github.com/infinity6-ai/gox/cryptz/cryptz25519"
 
 import (
 	"crypto/ed25519"

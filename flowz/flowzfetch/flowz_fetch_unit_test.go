@@ -1,4 +1,6 @@
-package flowzfetch
+package flowzfetch_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowzfetch"
 
 import (
 	"context"

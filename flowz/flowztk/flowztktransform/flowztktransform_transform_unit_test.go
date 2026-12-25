@@ -1,4 +1,6 @@
-package flowztktransform
+package flowztktransform_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
 
 import (
 	"context"

@@ -1,4 +1,6 @@
-package flowziocsv
+package flowziocsv_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowzio/flowziocsv"
 
 import (
 	"bytes"
@@ -10,6 +12,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/stretchr/testify/require"
 )
+
 type userRow struct {
 	ID    int    `csv:"id"`
 	Name  string `csv:"name"`

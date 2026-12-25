@@ -1,4 +1,6 @@
-package clusterframe
+package clusterframe_test
+
+import . "github.com/infinity6-ai/gox/flowz/internal/clusterframe"
 
 import (
 	"bytes"

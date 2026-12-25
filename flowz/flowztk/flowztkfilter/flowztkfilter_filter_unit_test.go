@@ -1,4 +1,6 @@
-package flowztkfilter
+package flowztkfilter_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkfilter"
 
 import (
 	"context"

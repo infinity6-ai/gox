@@ -1,4 +1,6 @@
-package comps
+package comps_test
+
+import . "github.com/infinity6-ai/gox/_build/internal/comps"
 
 import (
 	"os"

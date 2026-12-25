@@ -1,4 +1,4 @@
-package main
+package main_test
 
 import (
 	"context"
@@ -13,16 +13,16 @@ import (
 	"github.com/infinity6-ai/gox/commonz/errorz/must"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkio"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztksort"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkbroadcast"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkbuffer"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfilter"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkflatmap"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkio"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmerge"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztksort"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/flowz/task"
 	"github.com/stretchr/testify/require"

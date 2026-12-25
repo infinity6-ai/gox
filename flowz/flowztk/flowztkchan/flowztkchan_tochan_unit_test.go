@@ -1,4 +1,6 @@
-package flowztkchan
+package flowztkchan_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkchan"
 
 import (
 	"context"

@@ -1,4 +1,6 @@
-package main
+package main_test
+
+import . "github.com/infinity6-ai/gox/flowz/internal/sample/gauges/main"
 
 import (
 	"bytes"
@@ -11,11 +13,11 @@ import (
 
 func TestUnitMainGaugesCLI(t *testing.T) {
 	type testScenario struct {
-		name         string
-		args         []string
-		expectOut    []string
-		expectErr    []string
-		refuseErr    []string
+		name      string
+		args      []string
+		expectOut []string
+		expectErr []string
+		refuseErr []string
 	}
 
 	check := func(t *testing.T, s testScenario) {

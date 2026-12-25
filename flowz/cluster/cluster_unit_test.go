@@ -1,4 +1,6 @@
-package cluster
+package cluster_test
+
+import . "github.com/infinity6-ai/gox/flowz/cluster"
 
 import (
 	"bytes"

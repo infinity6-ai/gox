@@ -1,4 +1,6 @@
-package flowz
+package flowz_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowz"
 
 import (
 	"context"

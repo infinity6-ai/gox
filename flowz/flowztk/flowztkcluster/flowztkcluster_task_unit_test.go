@@ -1,4 +1,6 @@
-package flowztkcluster
+package flowztkcluster_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkcluster"
 
 import (
 	"context"

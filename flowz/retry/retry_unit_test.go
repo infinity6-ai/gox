@@ -1,4 +1,6 @@
-package retry
+package retry_test
+
+import . "github.com/infinity6-ai/gox/flowz/retry"
 
 import (
 	"context"

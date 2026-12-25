@@ -1,4 +1,6 @@
-package validation
+package validation_test
+
+import . "github.com/infinity6-ai/gox/commonz/validation"
 
 import (
 	"errors"

@@ -1,4 +1,6 @@
-package builder
+package builder_test
+
+import . "github.com/infinity6-ai/gox/_build/internal/builder"
 
 import (
 	"path/filepath"

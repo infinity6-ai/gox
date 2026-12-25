@@ -1,4 +1,6 @@
-package flowztkbuffer
+package flowztkbuffer_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkbuffer"
 
 import (
 	"context"

@@ -1,4 +1,6 @@
-package jsonzembedded
+package jsonzembedded_test
+
+import . "github.com/infinity6-ai/gox/commonz/jsonz/jsonzembedded"
 
 import (
 	"encoding/json"

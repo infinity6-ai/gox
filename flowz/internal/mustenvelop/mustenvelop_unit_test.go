@@ -1,4 +1,6 @@
-package mustenvelop
+package mustenvelop_test
+
+import . "github.com/infinity6-ai/gox/flowz/internal/mustenvelop"
 
 import (
 	"context"

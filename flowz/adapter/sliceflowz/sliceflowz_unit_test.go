@@ -1,4 +1,6 @@
-package sliceflowz
+package sliceflowz_test
+
+import . "github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 
 import (
 	"context"
@@ -40,9 +42,9 @@ func TestUnitSlicePipeNewSplit(t *testing.T) {
 
 func TestUnitSlicePipeNewPipe(t *testing.T) {
 	type testScenario struct {
-		name          string
-		itemCount     int
-		batchSize     int
+		name            string
+		itemCount       int
+		batchSize       int
 		expectedBatches int
 	}
 

@@ -1,4 +1,6 @@
-package slicez
+package slicez_test
+
+import . "github.com/infinity6-ai/gox/commonz/slicez"
 
 import (
 	"errors"

@@ -1,4 +1,6 @@
-package observer
+package observer_test
+
+import . "github.com/infinity6-ai/gox/flowz/observer"
 
 import (
 	"context"

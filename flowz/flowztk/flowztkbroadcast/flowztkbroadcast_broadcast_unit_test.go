@@ -1,4 +1,6 @@
-package flowztkbroadcast
+package flowztkbroadcast_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkbroadcast"
 
 import (
 	"context"

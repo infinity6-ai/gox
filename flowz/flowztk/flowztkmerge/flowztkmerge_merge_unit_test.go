@@ -1,4 +1,6 @@
-package flowztkmerge
+package flowztkmerge_test
+
+import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkmerge"
 
 import (
 	"context"

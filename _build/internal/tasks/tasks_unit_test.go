@@ -1,4 +1,6 @@
-package tasks
+package tasks_test
+
+import . "github.com/infinity6-ai/gox/_build/internal/tasks"
 
 import (
 	"context"

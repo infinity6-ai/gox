@@ -1,4 +1,6 @@
-package rulez
+package rulez_test
+
+import . "github.com/infinity6-ai/gox/schemaz/rulez"
 
 import (
 	"regexp"
