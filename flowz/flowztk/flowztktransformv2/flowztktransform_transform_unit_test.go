@@ -1,0 +1,190 @@
+package flowztktransformv2
+
+import (
+	"context"
+	"io"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
+	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/stretchr/testify/require"
+)
+
+func TestUnitTransformV2(t *testing.T) {
+	type testScenario struct {
+		name       string
+		input      []int
+		splitSize  int
+		multiplier int
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		var beginPipeCalls atomic.Int32
+		var deferPipeCalls atomic.Int32
+		var beginSplitsCalls atomic.Int32
+		var deferSplitCalls atomic.Int32
+
+		src := sliceflowz.NewPipe(s.input, s.splitSize)
+
+		opts := Options[int, int, *int, *int]{
+			Name: "test_transform_v2",
+			BeginPipe: func(ctx context.Context, params PipeParams) (*int, error) {
+				beginPipeCalls.Add(1)
+				multiplier := s.multiplier
+				return &multiplier, nil
+			},
+			DeferPipe: func(ctx context.Context, state PipeState[*int]) {
+				deferPipeCalls.Add(1)
+			},
+			BeginSplits: func(ctx context.Context, state PipeState[*int], in []flowz.SplitInfo, out []*int) (int, error) {
+				beginSplitsCalls.Add(int32(len(in)))
+				for i := range out {
+					count := 0
+					out[i] = &count
+				}
+				return len(out), nil
+			},
+			EmitElements: func(ctx context.Context, state SplitState[int, *int, *int], out []int) (int, error) {
+				inBuf := make([]int, len(out))
+				n, err := state.Fetch(ctx, inBuf, len(out))
+				mult := *state.Pipe.State
+				for i := 0; i < n; i++ {
+					out[i] = inBuf[i] * mult
+					*state.State++
+				}
+				return n, err
+			},
+			DeferSplit: func(ctx context.Context, state SplitState[int, *int, *int]) {
+				deferSplitCalls.Add(1)
+			},
+		}
+
+		outPipe := New(src, opts)
+		require.Equal(t, "test_transform_v2", outPipe.Name())
+
+		var results []int
+		for {
+			var splitBuf [4]flowz.Split[int]
+			numSplits, rErr := outPipe.ReadSplits(ctx, splitBuf[:])
+			for i := 0; i < numSplits; i++ {
+				sp := splitBuf[i]
+				for {
+					var elemBuf [16]int
+					n, err := sp.Read(ctx, elemBuf[:], len(elemBuf))
+					if n > 0 {
+						results = append(results, elemBuf[:n]...)
+					}
+					if err == io.EOF {
+						break
+					}
+					require.NoError(t, err)
+				}
+				require.NoError(t, sp.Close())
+			}
+			if rErr == io.EOF {
+				break
+			}
+			require.NoError(t, rErr)
+		}
+
+		if len(s.input) == 0 {
+			require.Empty(t, results)
+		} else {
+			expected := make([]int, len(s.input))
+			for i, v := range s.input {
+				expected[i] = v * s.multiplier
+			}
+			require.Equal(t, expected, results)
+		}
+		require.Equal(t, int32(1), beginPipeCalls.Load())
+		require.Equal(t, int32(1), deferPipeCalls.Load())
+		if len(s.input) > 0 {
+			require.True(t, beginSplitsCalls.Load() > 0)
+			require.True(t, deferSplitCalls.Load() > 0)
+		}
+	}
+
+	t.Run("Scenario_Empty", func(t *testing.T) {
+		check(t, testScenario{
+			name:       "Empty stream",
+			input:      nil,
+			splitSize:  10,
+			multiplier: 2,
+		})
+	})
+
+	t.Run("Scenario_SingleSplit", func(t *testing.T) {
+		check(t, testScenario{
+			name:       "Single split transformation",
+			input:      []int{1, 2, 3, 4, 5},
+			splitSize:  10,
+			multiplier: 3,
+		})
+	})
+
+	t.Run("Scenario_MultiSplit", func(t *testing.T) {
+		check(t, testScenario{
+			name:       "Multi split transformation",
+			input:      []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+			splitSize:  3,
+			multiplier: 10,
+		})
+	})
+}
+
+func TestUnitTransformV2EndSplit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	src := sliceflowz.NewPipe([]int{1, 2, 3, 4, 5}, 5)
+
+	// In this test, EndSplit flushes one sentinel value (-999) at the end of the split
+	opts := Options[int, int, struct{}, struct{}]{
+		EmitElements: func(ctx context.Context, state SplitState[int, struct{}, struct{}], out []int) (int, error) {
+			inBuf := make([]int, len(out))
+			n, err := state.Fetch(ctx, inBuf, len(out))
+			for i := 0; i < n; i++ {
+				out[i] = inBuf[i] * 2
+			}
+			return n, err
+		},
+		EndSplit: func(ctx context.Context, state SplitState[int, struct{}, struct{}], out []int) (int, error) {
+			if len(out) > 0 {
+				out[0] = -999
+				return 1, io.EOF
+			}
+			return 0, io.EOF
+		},
+	}
+
+	outPipe := New(src, opts)
+
+	var splitBuf [1]flowz.Split[int]
+	n, err := outPipe.ReadSplits(ctx, splitBuf[:])
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+
+	sp := splitBuf[0]
+	defer sp.Close()
+
+	var all []int
+	var buf [10]int
+	for {
+		count, rErr := sp.Read(ctx, buf[:], len(buf))
+		if count > 0 {
+			all = append(all, buf[:count]...)
+		}
+		if rErr == io.EOF {
+			break
+		}
+		require.NoError(t, rErr)
+	}
+
+	require.Equal(t, []int{2, 4, 6, 8, 10, -999}, all)
+}
