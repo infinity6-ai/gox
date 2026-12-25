@@ -30,6 +30,7 @@ type transformPipe[I, O, S, P any] struct {
 	opts       Options[I, O, S, P]
 	initOnce   sync.Once
 	initErr    error
+	pipeConfig PipeConfig[P]
 	pipeState  P
 	pipeClosed bool
 	metrics    metric.AtomicMetrics
@@ -42,8 +43,12 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 
 	p.initOnce.Do(func() {
 		if p.opts.BeginPipe != nil {
-			params := PipeParams{Pipe: p.in}
-			p.pipeState, p.initErr = p.opts.BeginPipe(ctx, params)
+			params := PipeParams{
+				InputPipe:  p.in,
+				OutputPipe: p,
+			}
+			p.pipeConfig, p.initErr = p.opts.BeginPipe(ctx, params)
+			p.pipeState = p.pipeConfig.State
 		}
 	})
 	if p.initErr != nil {
@@ -63,10 +68,13 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 		return 0, inErr
 	}
 
-	splitStates := make([]S, n)
+	splitConfigs := make([]SplitConfig[S], n)
 	pipeState := PipeState[P]{
-		Params: PipeParams{Pipe: p.in},
-		State:  p.pipeState,
+		Params: PipeParams{
+			InputPipe:  p.in,
+			OutputPipe: p,
+		},
+		State: p.pipeState,
 	}
 
 	if p.opts.BeginSplits != nil {
@@ -74,7 +82,7 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 		for i := 0; i < n; i++ {
 			infos[i] = inSplits[i]
 		}
-		_, err := p.opts.BeginSplits(ctx, pipeState, infos, splitStates)
+		_, err := p.opts.BeginSplits(ctx, pipeState, infos, splitConfigs)
 		if err != nil {
 			for i := 0; i < n; i++ {
 				_ = inSplits[i].Close()
@@ -84,7 +92,7 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 	}
 
 	for i := 0; i < n; i++ {
-		dst[i] = newTransformSplit(inSplits[i], p.opts, pipeState, splitStates[i])
+		dst[i] = newTransformSplit(inSplits[i], p.opts, pipeState, splitConfigs[i])
 		p.metrics.ElementsOut.Add(1)
 	}
 
@@ -102,8 +110,11 @@ func (p *transformPipe[I, O, S, P]) closePipe() {
 		p.pipeClosed = true
 		if p.opts.DeferPipe != nil {
 			p.opts.DeferPipe(context.Background(), PipeState[P]{
-				Params: PipeParams{Pipe: p.in},
-				State:  p.pipeState,
+				Params: PipeParams{
+					InputPipe:  p.in,
+					OutputPipe: p,
+				},
+				State: p.pipeState,
 			})
 		}
 	}
@@ -117,14 +128,23 @@ func (p *transformPipe[I, O, S, P]) GetName() string {
 }
 
 func (p *transformPipe[I, O, S, P]) GetSplitTotal() (int, bool) {
+	if p.pipeConfig.SplitTotal != nil {
+		return *p.pipeConfig.SplitTotal, true
+	}
 	return p.in.GetSplitTotal()
 }
 
 func (p *transformPipe[I, O, S, P]) IsSplitsOrdered() bool {
+	if p.pipeConfig.SplitsOrdered != nil {
+		return *p.pipeConfig.SplitsOrdered
+	}
 	return p.in.IsSplitsOrdered()
 }
 
 func (p *transformPipe[I, O, S, P]) IsElementsOrdered() bool {
+	if p.pipeConfig.ElementsOrdered != nil {
+		return *p.pipeConfig.ElementsOrdered
+	}
 	return p.in.IsElementsOrdered()
 }
 
@@ -149,7 +169,7 @@ type transformSplit[I, O, S, P any] struct {
 	sp          flowz.Split[I]
 	opts        Options[I, O, S, P]
 	pipeState   PipeState[P]
-	splitState  S
+	splitConfig SplitConfig[S]
 	mu          sync.Mutex
 	upstreamEOF bool
 	ended       bool
@@ -160,13 +180,13 @@ func newTransformSplit[I, O, S, P any](
 	sp flowz.Split[I],
 	opts Options[I, O, S, P],
 	pipeState PipeState[P],
-	splitState S,
+	splitConfig SplitConfig[S],
 ) flowz.Split[O] {
 	s := &transformSplit[I, O, S, P]{
-		sp:         sp,
-		opts:       opts,
-		pipeState:  pipeState,
-		splitState: splitState,
+		sp:          sp,
+		opts:        opts,
+		pipeState:   pipeState,
+		splitConfig: splitConfig,
 	}
 	s.MemoryFetcher.FetchFn = s.fetch
 	return s
@@ -197,10 +217,11 @@ func (s *transformSplit[I, O, S, P]) fetch(ctx context.Context, out []O, max int
 			}
 
 			state := SplitState[I, S, P]{
-				Pipe:  s.pipeState,
-				Split: s.sp,
-				Fetch: s.sp.Read,
-				State: s.splitState,
+				Pipe:        s.pipeState,
+				InputSplit:  s.sp,
+				OutputSplit: s,
+				Fetch:       s.sp.Read,
+				State:       s.splitConfig.State,
 			}
 
 			n, err := s.opts.EmitElements(ctx, state, chunk)
@@ -231,10 +252,11 @@ func (s *transformSplit[I, O, S, P]) fetch(ctx context.Context, out []O, max int
 				}
 
 				state := SplitState[I, S, P]{
-					Pipe:  s.pipeState,
-					Split: s.sp,
-					Fetch: s.sp.Read,
-					State: s.splitState,
+					Pipe:        s.pipeState,
+					InputSplit:  s.sp,
+					OutputSplit: s,
+					Fetch:       s.sp.Read,
+					State:       s.splitConfig.State,
 				}
 
 				n, err := s.opts.EndSplit(ctx, state, chunk)
@@ -273,10 +295,11 @@ func (s *transformSplit[I, O, S, P]) Close() error {
 
 	if s.opts.DeferSplit != nil {
 		s.opts.DeferSplit(context.Background(), SplitState[I, S, P]{
-			Pipe:  s.pipeState,
-			Split: s.sp,
-			Fetch: s.sp.Read,
-			State: s.splitState,
+			Pipe:        s.pipeState,
+			InputSplit:  s.sp,
+			OutputSplit: s,
+			Fetch:       s.sp.Read,
+			State:       s.splitConfig.State,
 		})
 	}
 
@@ -287,10 +310,16 @@ func (s *transformSplit[I, O, S, P]) Close() error {
 }
 
 func (s *transformSplit[I, O, S, P]) Len() (int, bool) {
+	if s.splitConfig.ElementTotal != nil {
+		return *s.splitConfig.ElementTotal, true
+	}
 	return s.sp.Len()
 }
 
 func (s *transformSplit[I, O, S, P]) IsOrdered() bool {
+	if s.pipeState.Params.OutputPipe != nil {
+		return s.pipeState.Params.OutputPipe.IsElementsOrdered()
+	}
 	return s.sp.IsOrdered()
 }
 

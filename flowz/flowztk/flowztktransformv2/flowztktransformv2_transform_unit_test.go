@@ -34,23 +34,37 @@ func TestUnitTransformV2(t *testing.T) {
 
 		opts := Options[int, int, *int, *int]{
 			Name: "test_transform_v2",
-			BeginPipe: func(ctx context.Context, params PipeParams) (*int, error) {
+			BeginPipe: func(ctx context.Context, params PipeParams) (PipeConfig[*int], error) {
 				beginPipeCalls.Add(1)
+				require.NotNil(t, params.InputPipe)
+				require.NotNil(t, params.OutputPipe)
 				multiplier := s.multiplier
-				return &multiplier, nil
+				return PipeConfig[*int]{
+					State: &multiplier,
+				}, nil
 			},
 			DeferPipe: func(ctx context.Context, state PipeState[*int]) {
 				deferPipeCalls.Add(1)
+				require.NotNil(t, state.Params.InputPipe)
+				require.NotNil(t, state.Params.OutputPipe)
 			},
-			BeginSplits: func(ctx context.Context, state PipeState[*int], in []flowz.SplitInfo, out []*int) (int, error) {
+			BeginSplits: func(ctx context.Context, state PipeState[*int], in []flowz.SplitInfo, out []SplitConfig[*int]) (int, error) {
 				beginSplitsCalls.Add(int32(len(in)))
+				require.NotNil(t, state.Params.InputPipe)
+				require.NotNil(t, state.Params.OutputPipe)
 				for i := range out {
 					count := 0
-					out[i] = &count
+					out[i] = SplitConfig[*int]{
+						State: &count,
+					}
 				}
 				return len(out), nil
 			},
 			EmitElements: func(ctx context.Context, state SplitState[int, *int, *int], out []int) (int, error) {
+				require.NotNil(t, state.InputSplit)
+				require.NotNil(t, state.OutputSplit)
+				require.NotNil(t, state.Pipe.Params.InputPipe)
+				require.NotNil(t, state.Pipe.Params.OutputPipe)
 				inBuf := make([]int, len(out))
 				n, err := state.Fetch(ctx, inBuf, len(out))
 				mult := *state.Pipe.State
@@ -62,6 +76,8 @@ func TestUnitTransformV2(t *testing.T) {
 			},
 			DeferSplit: func(ctx context.Context, state SplitState[int, *int, *int]) {
 				deferSplitCalls.Add(1)
+				require.NotNil(t, state.InputSplit)
+				require.NotNil(t, state.OutputSplit)
 			},
 		}
 
@@ -144,9 +160,10 @@ func TestUnitTransformV2EndSplit(t *testing.T) {
 
 	src := sliceflowz.NewPipe([]int{1, 2, 3, 4, 5}, 5)
 
-	// In this test, EndSplit flushes one sentinel value (-999) at the end of the split
 	opts := Options[int, int, struct{}, struct{}]{
 		EmitElements: func(ctx context.Context, state SplitState[int, struct{}, struct{}], out []int) (int, error) {
+			require.NotNil(t, state.InputSplit)
+			require.NotNil(t, state.OutputSplit)
 			inBuf := make([]int, len(out))
 			n, err := state.Fetch(ctx, inBuf, len(out))
 			for i := 0; i < n; i++ {
@@ -155,6 +172,8 @@ func TestUnitTransformV2EndSplit(t *testing.T) {
 			return n, err
 		},
 		EndSplit: func(ctx context.Context, state SplitState[int, struct{}, struct{}], out []int) (int, error) {
+			require.NotNil(t, state.InputSplit)
+			require.NotNil(t, state.OutputSplit)
 			if len(out) > 0 {
 				out[0] = -999
 				return 1, io.EOF
@@ -187,4 +206,86 @@ func TestUnitTransformV2EndSplit(t *testing.T) {
 	}
 
 	require.Equal(t, []int{2, 4, 6, 8, 10, -999}, all)
+}
+
+func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
+	type testScenario struct {
+		name                 string
+		splitTotalOverride   *int
+		splitsOrdered        *bool
+		elementsOrdered      *bool
+		elementTotalOverride *int
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		src := sliceflowz.NewPipe([]int{10, 20, 30}, 3)
+
+		opts := Options[int, int, struct{}, struct{}]{
+			BeginPipe: func(ctx context.Context, params PipeParams) (PipeConfig[struct{}], error) {
+				return PipeConfig[struct{}]{
+					SplitTotal:      s.splitTotalOverride,
+					SplitsOrdered:   s.splitsOrdered,
+					ElementsOrdered: s.elementsOrdered,
+				}, nil
+			},
+			BeginSplits: func(ctx context.Context, state PipeState[struct{}], in []flowz.SplitInfo, out []SplitConfig[struct{}]) (int, error) {
+				for i := range out {
+					out[i] = SplitConfig[struct{}]{
+						ElementTotal: s.elementTotalOverride,
+					}
+				}
+				return len(out), nil
+			},
+			EmitElements: func(ctx context.Context, state SplitState[int, struct{}, struct{}], out []int) (int, error) {
+				return state.Fetch(ctx, out, len(out))
+			},
+		}
+
+		outPipe := New(src, opts)
+
+		var splitBuf [1]flowz.Split[int]
+		n, err := outPipe.ReadSplits(ctx, splitBuf[:])
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+
+		sp := splitBuf[0]
+		defer sp.Close()
+
+		if s.splitTotalOverride != nil {
+			total, ok := outPipe.GetSplitTotal()
+			require.True(t, ok)
+			require.Equal(t, *s.splitTotalOverride, total)
+		}
+		if s.splitsOrdered != nil {
+			require.Equal(t, *s.splitsOrdered, outPipe.IsSplitsOrdered())
+		}
+		if s.elementsOrdered != nil {
+			require.Equal(t, *s.elementsOrdered, outPipe.IsElementsOrdered())
+			require.Equal(t, *s.elementsOrdered, sp.IsOrdered())
+		}
+		if s.elementTotalOverride != nil {
+			count, ok := sp.Len()
+			require.True(t, ok)
+			require.Equal(t, *s.elementTotalOverride, count)
+		}
+	}
+
+	totalSplits := 42
+	splitsOrdered := false
+	elementsOrdered := true
+	elemTotal := 100
+
+	t.Run("Scenario_ConfigOverrides", func(t *testing.T) {
+		check(t, testScenario{
+			name:                 "Overrides applied correctly",
+			splitTotalOverride:   &totalSplits,
+			splitsOrdered:        &splitsOrdered,
+			elementsOrdered:      &elementsOrdered,
+			elementTotalOverride: &elemTotal,
+		})
+	})
 }
