@@ -31,7 +31,7 @@ func TestUnitToChanTask(t *testing.T) {
 		pw.Close()
 
 		outCh := make(chan string, 100)
-		task := NewToChanTask(pw.Pipe(), outCh, ToOptions{MaxConcurrency: 2})
+		task := NewToChanTask(pw.GetPipe(), outCh, ToOptions{MaxConcurrency: 2})
 
 		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
 		sched.Register(task)
@@ -82,7 +82,7 @@ func TestUnitToChanLifecycle(t *testing.T) {
 		pw.Close()
 
 		ch := make(chan int, len(s.items)+1)
-		toTask := ToChan(pw.Pipe(), ch, ToOptions{
+		toTask := ToChan(pw.GetPipe(), ch, ToOptions{
 			KeepOpen: s.keepOpen,
 		})
 
@@ -152,7 +152,7 @@ func TestUnitToChanSchedulerIntegration(t *testing.T) {
 		pw.Close()
 
 		outCh := make(chan int, s.itemCount)
-		toTask := ToChan(pw.Pipe(), outCh, ToOptions{
+		toTask := ToChan(pw.GetPipe(), outCh, ToOptions{
 			MaxConcurrency: s.concurGrid,
 		})
 

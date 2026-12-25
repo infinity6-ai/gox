@@ -42,11 +42,11 @@ func NewPipe[T any](opts BufferOptions) PipeWriter[T] {
 	}
 }
 
-func (p *pipeBuffer[T]) Name() string {
+func (p *pipeBuffer[T]) GetName() string {
 	return p.name
 }
 
-func (p *pipeBuffer[T]) Pipe() Pipe[T] {
+func (p *pipeBuffer[T]) GetPipe() Pipe[T] {
 	return p
 }
 
@@ -113,7 +113,7 @@ func (p *pipeBuffer[T]) ReadSplits(ctx context.Context, dst []Split[T]) (int, er
 	return n, err
 }
 
-func (p *pipeBuffer[T]) SplitCount() (int, bool) {
+func (p *pipeBuffer[T]) GetSplitTotal() (int, bool) {
 	if p.closed.Load() {
 		return p.ch.Len(), true
 	}
@@ -128,21 +128,21 @@ func (p *pipeBuffer[T]) IsElementsOrdered() bool {
 	return p.elementsOrdered
 }
 
-func (p *pipeBuffer[T]) Metrics() metric.TelemetrySnapshot {
+func (p *pipeBuffer[T]) GetMetrics() metric.TelemetrySnapshot {
 	snap := p.metrics.Snapshot()
 	snap.BufferUsedBytes = p.ch.ByteSize()
 	snap.BufferLimitBytes = p.ch.Limit()
 	return snap
 }
 
-func (p *pipeBuffer[T]) ReadyNewSplits() int {
+func (p *pipeBuffer[T]) IsReadyNewSplits() int {
 	if p.closed.Load() && p.ch.Len() == 0 {
 		return 1
 	}
 	return p.ch.Len()
 }
 
-func (p *pipeBuffer[T]) ReadyToRead() int {
+func (p *pipeBuffer[T]) IsReadyToRead() int {
 	if p.closed.Load() && p.ch.Len() == 0 {
 		return 1
 	}
@@ -156,7 +156,7 @@ func ProduceWithContext[T any](ctx context.Context, opts BufferOptions, fn func(
 		defer writer.Close()
 		_ = fn(ctx, writer)
 	}()
-	return writer.Pipe()
+	return writer.GetPipe()
 }
 
 // Produce creates a read-only Pipe driven by a scoped producer callback.

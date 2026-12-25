@@ -74,11 +74,11 @@ type Split[T any] interface {
 
 // PipeInfo provides read-only structural metadata and ordering constraints about a Pipe.
 type PipeInfo interface {
-	// Name returns the identifier of the pipe.
-	Name() string
+	// GetName returns the identifier of the pipe.
+	GetName() string
 
-	// SplitCount returns total splits if known.
-	SplitCount() (int, bool)
+	// GetSplitTotal returns total splits if known.
+	GetSplitTotal() (int, bool)
 
 	// IsSplitsOrdered indicates whether splits must be processed or merged sequentially.
 	IsSplitsOrdered() bool
@@ -95,17 +95,17 @@ type Pipe[T any] interface {
 	// ReadSplits fills up to len(dst) splits into dst and returns the number of splits read n.
 	ReadSplits(ctx context.Context, dst []Split[T]) (int, error)
 
-	// Metrics returns a point-in-time snapshot of stage telemetry.
-	Metrics() metric.TelemetrySnapshot
+	// GetMetrics returns a point-in-time snapshot of stage telemetry.
+	GetMetrics() metric.TelemetrySnapshot
 }
 
 // PipeWriter represents the producer interface used to push data into a pipe buffer.
 type PipeWriter[T any] interface {
-	// Name returns the identifier of the pipe.
-	Name() string
+	// GetName returns the identifier of the pipe.
+	GetName() string
 
-	// Pipe returns the paired read-only Pipe consumer.
-	Pipe() Pipe[T]
+	// GetPipe returns the paired read-only Pipe consumer.
+	GetPipe() Pipe[T]
 
 	// SendSplits writes a slice of splits into the pipe buffer in a single batch operation.
 	SendSplits(ctx context.Context, splits []Split[T]) (int, error)
@@ -128,11 +128,11 @@ type PipeWriter[T any] interface {
 
 // ReadinessAware is an optional interface exposed by Pipes and Buffers for non-blocking scheduling.
 type ReadinessAware interface {
-	// ReadyNewSplits returns how many splits are immediately available without blocking.
-	ReadyNewSplits() int
+	// IsReadyNewSplits returns how many splits are immediately available without blocking.
+	IsReadyNewSplits() int
 
-	// ReadyToRead returns estimated element batch size available immediately.
-	ReadyToRead() int
+	// IsReadyToRead returns estimated element batch size available immediately.
+	IsReadyToRead() int
 
 	// IsFull indicates whether the pipe's internal buffer cannot accept more data.
 	IsFull() bool
@@ -157,8 +157,8 @@ func PipeSnapshotOf[T any](p Pipe[T]) metric.PipeSnapshot {
 	if p == nil {
 		return metric.PipeSnapshot{}
 	}
-	m := p.Metrics()
-	return metric.NewPipeSnapshotWithDirection(p.Name(), metric.PipeDirUnspecified, m)
+	m := p.GetMetrics()
+	return metric.NewPipeSnapshotWithDirection(p.GetName(), metric.PipeDirUnspecified, m)
 }
 
 // PipeWriterSnapshotOf returns a metric.PipeSnapshot for the given pipe writer.
@@ -166,7 +166,7 @@ func PipeWriterSnapshotOf[T any](pw PipeWriter[T]) metric.PipeSnapshot {
 	if pw == nil {
 		return metric.PipeSnapshot{}
 	}
-	return PipeSnapshotOf(pw.Pipe())
+	return PipeSnapshotOf(pw.GetPipe())
 }
 
 // InPipeSnapshot returns a metric.PipeSnapshot representing an input pipe read by a task.
@@ -174,8 +174,8 @@ func InPipeSnapshot[T any](p Pipe[T]) metric.PipeSnapshot {
 	if p == nil {
 		return metric.PipeSnapshot{}
 	}
-	m := p.Metrics()
-	return metric.NewPipeSnapshotWithDirection(p.Name(), metric.PipeDirIn, m)
+	m := p.GetMetrics()
+	return metric.NewPipeSnapshotWithDirection(p.GetName(), metric.PipeDirIn, m)
 }
 
 // OutPipeSnapshot returns a metric.PipeSnapshot representing an output pipe written to by a task.
@@ -183,6 +183,6 @@ func OutPipeSnapshot[T any](pw PipeWriter[T]) metric.PipeSnapshot {
 	if pw == nil {
 		return metric.PipeSnapshot{}
 	}
-	m := pw.Pipe().Metrics()
-	return metric.NewPipeSnapshotWithDirection(pw.Name(), metric.PipeDirOut, m)
+	m := pw.GetPipe().GetMetrics()
+	return metric.NewPipeSnapshotWithDirection(pw.GetName(), metric.PipeDirOut, m)
 }

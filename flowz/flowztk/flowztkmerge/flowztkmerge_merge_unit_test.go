@@ -56,7 +56,7 @@ func TestUnitMergeMultiBranch(t *testing.T) {
 
 		readyAware, ok := merged.(flowz.ReadinessAware)
 		require.True(t, ok)
-		require.True(t, readyAware.ReadyNewSplits() > 0)
+		require.True(t, readyAware.IsReadyNewSplits() > 0)
 
 		var gathered []int
 		splitBuf := make([]flowz.Split[int], 2)

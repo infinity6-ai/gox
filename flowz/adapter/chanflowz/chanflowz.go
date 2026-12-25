@@ -58,7 +58,7 @@ type fromChanPipe[T any] struct {
 	metrics         metric.AtomicMetrics
 }
 
-func (p *fromChanPipe[T]) Name() string {
+func (p *fromChanPipe[T]) GetName() string {
 	return p.name
 }
 
@@ -151,7 +151,7 @@ func (p *fromChanPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) 
 	return splitsRead, nil
 }
 
-func (p *fromChanPipe[T]) SplitCount() (int, bool) {
+func (p *fromChanPipe[T]) GetSplitTotal() (int, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -170,11 +170,11 @@ func (p *fromChanPipe[T]) IsElementsOrdered() bool {
 	return p.elementsOrdered
 }
 
-func (p *fromChanPipe[T]) Metrics() metric.TelemetrySnapshot {
+func (p *fromChanPipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	return p.metrics.Snapshot()
 }
 
-func (p *fromChanPipe[T]) ReadyNewSplits() int {
+func (p *fromChanPipe[T]) IsReadyNewSplits() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -198,7 +198,7 @@ func (p *fromChanPipe[T]) ReadyNewSplits() int {
 	return 0
 }
 
-func (p *fromChanPipe[T]) ReadyToRead() int {
+func (p *fromChanPipe[T]) IsReadyToRead() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 

@@ -44,12 +44,12 @@ func (p *transformPipe[In, Out, S]) IsElementsOrdered() bool {
 	return p.transform.ShouldOrderElements()
 }
 
-func (p *transformPipe[In, Out, S]) ReadyNewSplits() int {
-	return p.Pipe.ReadyNewSplits()
+func (p *transformPipe[In, Out, S]) IsReadyNewSplits() int {
+	return p.Pipe.IsReadyNewSplits()
 }
 
-func (p *transformPipe[In, Out, S]) ReadyToRead() int {
-	return p.Pipe.ReadyToRead()
+func (p *transformPipe[In, Out, S]) IsReadyToRead() int {
+	return p.Pipe.IsReadyToRead()
 }
 
 func (p *transformPipe[In, Out, S]) IsFull() bool {
@@ -89,13 +89,13 @@ func New[In any, Out any, S any](in flowz.Pipe[In], opts Options[In, Out, S]) (*
 		pending: make(map[int][]flowz.Split[Out]),
 	}
 	if in != nil {
-		t.SetName(fmt.Sprintf("transform(%s)", in.Name()))
+		t.SetName(fmt.Sprintf("transform(%s)", in.GetName()))
 	} else {
 		t.SetName("transform")
 	}
 
 	wrapper := &transformPipe[In, Out, S]{
-		Pipe:      pw.Pipe(),
+		Pipe:      pw.GetPipe(),
 		transform: t,
 	}
 	t.outPipe = wrapper
@@ -256,9 +256,9 @@ func (t *Transform[In, Out, S]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	ready := t.inPipe.ReadyNewSplits()
+	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF worker
 		}
 		return 0

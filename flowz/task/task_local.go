@@ -56,9 +56,9 @@ func (t *LocalTask[T]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	ready := t.inPipe.ReadyNewSplits()
+	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0

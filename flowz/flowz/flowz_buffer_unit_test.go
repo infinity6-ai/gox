@@ -22,12 +22,12 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 			MinBytes: 1024,
 			MaxBytes: 1024 * 1024,
 		})
-		reader := writer.Pipe()
+		reader := writer.GetPipe()
 
 		// Verify readiness aware
 		readyAware, ok := reader.(ReadinessAware)
 		require.True(t, ok)
-		require.Equal(t, 0, readyAware.ReadyNewSplits())
+		require.Equal(t, 0, readyAware.IsReadyNewSplits())
 		require.False(t, readyAware.IsFull())
 
 		// Send two splits
@@ -37,7 +37,7 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		sent, err := writer.SendSplits(ctx, []Split[int]{split1, split2})
 		require.NoError(t, err)
 		require.Equal(t, 2, sent)
-		require.Equal(t, 2, readyAware.ReadyNewSplits())
+		require.Equal(t, 2, readyAware.IsReadyNewSplits())
 
 		// Close writer
 		require.NoError(t, writer.Close())
@@ -54,7 +54,7 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		require.ErrorIs(t, err, io.EOF)
 
 		// Inspect telemetry metrics
-		metrics := reader.Metrics()
+		metrics := reader.GetMetrics()
 		require.Equal(t, int64(6), metrics.ElementsIn)
 		require.Equal(t, int64(6), metrics.ElementsOut)
 	}
@@ -121,14 +121,14 @@ func TestUnitPipeNames(t *testing.T) {
 		pw := NewPipe[string](BufferOptions{
 			Name: s.optsName,
 		})
-		pipe := pw.Pipe()
+		pipe := pw.GetPipe()
 
-		require.Equal(t, pw.Name(), pipe.Name())
+		require.Equal(t, pw.GetName(), pipe.GetName())
 
 		if s.expectCustom {
-			require.Equal(t, s.optsName, pipe.Name())
+			require.Equal(t, s.optsName, pipe.GetName())
 		} else {
-			require.Contains(t, pipe.Name(), s.expectPrefix)
+			require.Contains(t, pipe.GetName(), s.expectPrefix)
 		}
 	}
 
@@ -159,12 +159,12 @@ func TestUnitPipeWriterSetTotalElements(t *testing.T) {
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		pw := NewPipe[int](BufferOptions{})
-		pipe := pw.Pipe()
+		pipe := pw.GetPipe()
 
-		require.Nil(t, pipe.Metrics().TotalElements)
+		require.Nil(t, pipe.GetMetrics().TotalElements)
 
 		pw.SetTotalElements(s.total)
-		snap := pipe.Metrics()
+		snap := pipe.GetMetrics()
 		require.NotNil(t, snap.TotalElements)
 		require.Equal(t, s.total, *snap.TotalElements)
 	}
@@ -187,15 +187,15 @@ func TestUnitPipeWriterSetWork(t *testing.T) {
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		pw := NewPipe[int](BufferOptions{})
-		pipe := pw.Pipe()
+		pipe := pw.GetPipe()
 
-		require.Nil(t, pipe.Metrics().TotalWork)
-		require.Equal(t, int64(0), pipe.Metrics().WorkDone)
+		require.Nil(t, pipe.GetMetrics().TotalWork)
+		require.Equal(t, int64(0), pipe.GetMetrics().WorkDone)
 
 		pw.SetTotalWork(s.totalWork)
 		pw.SetWorkDone(s.workDone)
 
-		snap := pipe.Metrics()
+		snap := pipe.GetMetrics()
 		require.NotNil(t, snap.TotalWork)
 		require.Equal(t, s.totalWork, *snap.TotalWork)
 		require.Equal(t, s.workDone, snap.WorkDone)

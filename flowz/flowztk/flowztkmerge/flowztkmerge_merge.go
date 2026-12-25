@@ -61,8 +61,8 @@ func (m *MergePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 		}
 
 		in := m.inputs[idx]
-		if in.ReadyNewSplits() > 0 {
-			want := min(len(dst)-totalRead, in.ReadyNewSplits())
+		if in.IsReadyNewSplits() > 0 {
+			want := min(len(dst)-totalRead, in.IsReadyNewSplits())
 			n, err := in.ReadSplits(ctx, dst[totalRead:totalRead+want])
 			if n > 0 {
 				totalRead += n
@@ -119,7 +119,7 @@ func (m *MergePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 	return 0, nil
 }
 
-func (m *MergePipe[T]) SplitCount() (int, bool) {
+func (m *MergePipe[T]) GetSplitTotal() (int, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	total := 0
@@ -127,7 +127,7 @@ func (m *MergePipe[T]) SplitCount() (int, bool) {
 		if m.isEOF[i] {
 			continue
 		}
-		count, ok := in.SplitCount()
+		count, ok := in.GetSplitTotal()
 		if !ok {
 			return 0, false
 		}
@@ -140,7 +140,7 @@ func (m *MergePipe[T]) IsSplitsOrdered() bool {
 	return false // Merged streams interleave
 }
 
-func (m *MergePipe[T]) Name() string {
+func (m *MergePipe[T]) GetName() string {
 	return "merged"
 }
 
@@ -148,11 +148,11 @@ func (m *MergePipe[T]) IsElementsOrdered() bool {
 	return true
 }
 
-func (m *MergePipe[T]) Metrics() metric.TelemetrySnapshot {
+func (m *MergePipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	return m.metrics.Snapshot()
 }
 
-func (m *MergePipe[T]) ReadyNewSplits() int {
+func (m *MergePipe[T]) IsReadyNewSplits() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	total := 0
@@ -160,12 +160,12 @@ func (m *MergePipe[T]) ReadyNewSplits() int {
 		if m.isEOF[i] {
 			continue
 		}
-		total += in.ReadyNewSplits()
+		total += in.IsReadyNewSplits()
 	}
 	return total
 }
 
-func (m *MergePipe[T]) ReadyToRead() int {
+func (m *MergePipe[T]) IsReadyToRead() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	total := 0
@@ -173,7 +173,7 @@ func (m *MergePipe[T]) ReadyToRead() int {
 		if m.isEOF[i] {
 			continue
 		}
-		total += in.ReadyToRead()
+		total += in.IsReadyToRead()
 	}
 	return total
 }
@@ -195,14 +195,14 @@ func (m *MergePipe[T]) IsFull() bool {
 // EmptyPipe represents a permanently exhausted Pipe.
 type EmptyPipe[T any] struct{}
 
-func (EmptyPipe[T]) Name() string { return "empty" }
+func (EmptyPipe[T]) GetName() string { return "empty" }
 func (EmptyPipe[T]) ReadSplits(context.Context, []flowz.Split[T]) (int, error) {
 	return 0, io.EOF
 }
-func (EmptyPipe[T]) SplitCount() (int, bool)              { return 0, true }
+func (EmptyPipe[T]) GetSplitTotal() (int, bool)           { return 0, true }
 func (EmptyPipe[T]) IsSplitsOrdered() bool                { return true }
 func (EmptyPipe[T]) IsElementsOrdered() bool              { return true }
-func (EmptyPipe[T]) Metrics() metric.TelemetrySnapshot    { return metric.TelemetrySnapshot{} }
-func (EmptyPipe[T]) ReadyNewSplits() int                  { return 0 }
-func (EmptyPipe[T]) ReadyToRead() int                     { return 0 }
+func (EmptyPipe[T]) GetMetrics() metric.TelemetrySnapshot { return metric.TelemetrySnapshot{} }
+func (EmptyPipe[T]) IsReadyNewSplits() int               { return 0 }
+func (EmptyPipe[T]) IsReadyToRead() int                  { return 0 }
 func (EmptyPipe[T]) IsFull() bool                         { return false }

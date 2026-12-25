@@ -59,7 +59,7 @@ func FromLines(r io.Reader, opts LineOptions) (task.Task, flowz.Pipe[string]) {
 		writer:    pw,
 	}
 
-	return t, pw.Pipe()
+	return t, pw.GetPipe()
 }
 
 func (t *lineScannerTask) RoutineDemand(ctx context.Context) int {
@@ -112,7 +112,7 @@ func (t *lineScannerTask) RunFinalize(ctx context.Context) error {
 }
 
 func (t *lineScannerTask) StageSnapshot() metric.StageSnapshot {
-	snap := t.writer.Pipe().Metrics()
+	snap := t.writer.GetPipe().GetMetrics()
 	snap.ElementsIn = t.linesRead.Load()
 	return metric.NewStageSnapshot("line_scanner", snap)
 }

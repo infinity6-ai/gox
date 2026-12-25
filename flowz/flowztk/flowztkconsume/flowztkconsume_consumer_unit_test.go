@@ -125,7 +125,7 @@ func TestUnitConsumer(t *testing.T) {
 			},
 		}
 
-		res, err := Consume(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 4})
+		res, err := Consume(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 4})
 		require.NoError(t, err)
 
 		require.Equal(t, 1, res.BeginResCall, "BeginResult should be called exactly once")
@@ -201,7 +201,7 @@ func TestUnitConsumerOrderingFlags(t *testing.T) {
 	pw := flowz.NewPipe[int](flowz.BufferOptions{})
 
 	optsDefault := Options[int, *int, *int]{}
-	cDefault := New(pw.Pipe(), optsDefault)
+	cDefault := New(pw.GetPipe(), optsDefault)
 	require.True(t, cDefault.ShouldOrderSplits())
 	require.True(t, cDefault.ShouldOrderElements())
 
@@ -211,7 +211,7 @@ func TestUnitConsumerOrderingFlags(t *testing.T) {
 			IgnoreElementsOrdering: true,
 		},
 	}
-	cRelaxed := New(pw.Pipe(), optsRelaxed)
+	cRelaxed := New(pw.GetPipe(), optsRelaxed)
 	require.False(t, cRelaxed.ShouldOrderSplits())
 	require.False(t, cRelaxed.ShouldOrderElements())
 }
@@ -231,7 +231,7 @@ func TestUnitConsumerBackpressure(t *testing.T) {
 		Reduce:      func(ctx context.Context, params PipeParams, result *int, splits []*int) error { return nil },
 	}
 
-	c := New(pw.Pipe(), opts)
+	c := New(pw.GetPipe(), opts)
 	st := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 	c.SetState(st)
 
@@ -276,13 +276,13 @@ func TestUnitConsumerConcurrencyScaling(t *testing.T) {
 	require.NoError(t, err)
 
 	// A. Unconstrained: MaxConcurrency = 0 (or unspecified)
-	cUnconstrained := New(pw.Pipe(), Options[int, *int, *int]{})
+	cUnconstrained := New(pw.GetPipe(), Options[int, *int, *int]{})
 	st1 := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 	cUnconstrained.SetState(st1)
 	require.Equal(t, 10, cUnconstrained.RoutineDemand(ctx), "unconstrained consumer should demand all 10 ready splits")
 
 	// B. Constrained: MaxConcurrency = 3
-	cConstrained := New(pw.Pipe(), Options[int, *int, *int]{
+	cConstrained := New(pw.GetPipe(), Options[int, *int, *int]{
 		DefaultControl: Control{
 			MaxConcurrency: 3,
 		},
@@ -360,7 +360,7 @@ func TestUnitConsumerErrors(t *testing.T) {
 			},
 		}
 
-		_, err = Consume(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 1})
+		_, err = Consume(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 1})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), s.expectedError)
 	}
@@ -449,7 +449,7 @@ func TestUnitConsumerLifecycleManual(t *testing.T) {
 		},
 	}
 
-	c := New(pw.Pipe(), opts)
+	c := New(pw.GetPipe(), opts)
 	st := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 	c.SetState(st)
 
@@ -508,7 +508,7 @@ func TestUnitConsumerDiscard(t *testing.T) {
 		},
 	}
 
-	res, err := Consume(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 1})
+	res, err := Consume(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 1})
 	require.NoError(t, err)
 	require.Equal(t, 120, *res) // 30 + 40 + 50 = 120
 }

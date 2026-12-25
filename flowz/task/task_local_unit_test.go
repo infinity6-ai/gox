@@ -39,7 +39,7 @@ func TestUnitLocalTaskRoutineDemand(t *testing.T) {
 		ctx := context.Background()
 
 		writer := flowz.NewPipe[int](flowz.BufferOptions{MaxBytes: 1024 * 1024})
-		reader := writer.Pipe()
+		reader := writer.GetPipe()
 
 		var splits []flowz.Split[int]
 		for i := 0; i < s.splitsToSend; i++ {
@@ -95,7 +95,7 @@ func TestUnitLocalTaskExecutionAndDrain(t *testing.T) {
 		ctx := context.Background()
 
 		writer := flowz.NewPipe[int](flowz.BufferOptions{MaxBytes: 1024 * 1024})
-		reader := writer.Pipe()
+		reader := writer.GetPipe()
 
 		split := flowz.NewSliceSplit([]int{1, 2, 3}, true)
 		_, err := writer.SendSplits(ctx, []flowz.Split[int]{split})
@@ -141,7 +141,7 @@ func TestUnitLocalTaskPanicBarrier(t *testing.T) {
 		ctx := context.Background()
 
 		writer := flowz.NewPipe[int](flowz.BufferOptions{MaxBytes: 1024})
-		reader := writer.Pipe()
+		reader := writer.GetPipe()
 
 		split := flowz.NewSliceSplit([]int{10}, true)
 		_, err := writer.SendSplits(ctx, []flowz.Split[int]{split})

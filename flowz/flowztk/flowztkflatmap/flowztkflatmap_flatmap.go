@@ -54,12 +54,12 @@ func (m *FlatMapPipe[In, Out]) ReadSplits(ctx context.Context, dst []flowz.Split
 	return n, err
 }
 
-func (m *FlatMapPipe[In, Out]) Name() string {
-	return fmt.Sprintf("flatmapped(%s)", m.in.Name())
+func (m *FlatMapPipe[In, Out]) GetName() string {
+	return fmt.Sprintf("flatmapped(%s)", m.in.GetName())
 }
 
-func (m *FlatMapPipe[In, Out]) SplitCount() (int, bool) {
-	return m.in.SplitCount()
+func (m *FlatMapPipe[In, Out]) GetSplitTotal() (int, bool) {
+	return m.in.GetSplitTotal()
 }
 
 func (m *FlatMapPipe[In, Out]) IsSplitsOrdered() bool {
@@ -70,16 +70,16 @@ func (m *FlatMapPipe[In, Out]) IsElementsOrdered() bool {
 	return m.in.IsElementsOrdered()
 }
 
-func (m *FlatMapPipe[In, Out]) Metrics() metric.TelemetrySnapshot {
+func (m *FlatMapPipe[In, Out]) GetMetrics() metric.TelemetrySnapshot {
 	return m.metrics.Snapshot()
 }
 
-func (m *FlatMapPipe[In, Out]) ReadyNewSplits() int {
-	return m.in.ReadyNewSplits()
+func (m *FlatMapPipe[In, Out]) IsReadyNewSplits() int {
+	return m.in.IsReadyNewSplits()
 }
 
-func (m *FlatMapPipe[In, Out]) ReadyToRead() int {
-	return m.in.ReadyToRead()
+func (m *FlatMapPipe[In, Out]) IsReadyToRead() int {
+	return m.in.IsReadyToRead()
 }
 
 func (m *FlatMapPipe[In, Out]) IsFull() bool {

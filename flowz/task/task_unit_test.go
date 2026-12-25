@@ -16,7 +16,7 @@ func TestUnitTaskInterface(t *testing.T) {
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		writer := flowz.NewPipe[int](flowz.BufferOptions{MaxBytes: 1024})
-		reader := writer.Pipe()
+		reader := writer.GetPipe()
 
 		taskInstance := NewTask(reader, func(ctx context.Context, split flowz.Split[int]) error {
 			return nil

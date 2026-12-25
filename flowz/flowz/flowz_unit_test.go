@@ -57,9 +57,9 @@ func TestUnitPipeAndSplitInfo(t *testing.T) {
 		require.Equal(t, s.expectedSplitOrdered, spInfo.IsOrdered())
 
 		pw := NewPipe[string](BufferOptions{Name: s.pipeName})
-		pipe := pw.Pipe()
+		pipe := pw.GetPipe()
 		var pInfo PipeInfo = pipe
-		require.Equal(t, s.pipeName, pInfo.Name())
+		require.Equal(t, s.pipeName, pInfo.GetName())
 		require.True(t, pInfo.IsSplitsOrdered())
 		require.True(t, pInfo.IsElementsOrdered())
 	}

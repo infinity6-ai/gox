@@ -107,7 +107,7 @@ func (b *BroadcastBroadcaster[T]) readySplits(branchID int) int {
 	if b.upstreamEOF {
 		return 0
 	}
-	return b.in.ReadyNewSplits()
+	return b.in.IsReadyNewSplits()
 }
 
 func (b *BroadcastBroadcaster[T]) readyToRead(branchID int) int {
@@ -120,7 +120,7 @@ func (b *BroadcastBroadcaster[T]) readyToRead(branchID int) int {
 	if b.upstreamEOF {
 		return 0
 	}
-	return b.in.ReadyToRead()
+	return b.in.IsReadyToRead()
 }
 
 func (b *BroadcastBroadcaster[T]) isFull() bool {
@@ -135,16 +135,16 @@ type BroadcastBranch[T any] struct {
 	branchID    int
 }
 
-func (b *BroadcastBranch[T]) Name() string {
-	return fmt.Sprintf("%s.branch%d", b.broadcaster.in.Name(), b.branchID)
+func (b *BroadcastBranch[T]) GetName() string {
+	return fmt.Sprintf("%s.branch%d", b.broadcaster.in.GetName(), b.branchID)
 }
 
 func (b *BroadcastBranch[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (int, error) {
 	return b.broadcaster.readSplits(ctx, b.branchID, dst)
 }
 
-func (b *BroadcastBranch[T]) SplitCount() (int, bool) {
-	return b.broadcaster.in.SplitCount()
+func (b *BroadcastBranch[T]) GetSplitTotal() (int, bool) {
+	return b.broadcaster.in.GetSplitTotal()
 }
 
 func (b *BroadcastBranch[T]) IsSplitsOrdered() bool {
@@ -155,15 +155,15 @@ func (b *BroadcastBranch[T]) IsElementsOrdered() bool {
 	return b.broadcaster.in.IsElementsOrdered()
 }
 
-func (b *BroadcastBranch[T]) Metrics() metric.TelemetrySnapshot {
+func (b *BroadcastBranch[T]) GetMetrics() metric.TelemetrySnapshot {
 	return b.broadcaster.metrics.Snapshot()
 }
 
-func (b *BroadcastBranch[T]) ReadyNewSplits() int {
+func (b *BroadcastBranch[T]) IsReadyNewSplits() int {
 	return b.broadcaster.readySplits(b.branchID)
 }
 
-func (b *BroadcastBranch[T]) ReadyToRead() int {
+func (b *BroadcastBranch[T]) IsReadyToRead() int {
 	return b.broadcaster.readyToRead(b.branchID)
 }
 

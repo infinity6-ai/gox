@@ -75,17 +75,17 @@ func (b *BufferPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (i
 	return n, err
 }
 
-func (b *BufferPipe[T]) Name() string {
-	return fmt.Sprintf("buffered(%s)", b.in.Name())
+func (b *BufferPipe[T]) GetName() string {
+	return fmt.Sprintf("buffered(%s)", b.in.GetName())
 }
 
-func (b *BufferPipe[T]) SplitCount() (int, bool) {
+func (b *BufferPipe[T]) GetSplitTotal() (int, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.upstreamEOF {
 		return b.ch.Len(), true
 	}
-	return b.in.SplitCount()
+	return b.in.GetSplitTotal()
 }
 
 func (b *BufferPipe[T]) IsSplitsOrdered() bool {
@@ -96,14 +96,14 @@ func (b *BufferPipe[T]) IsElementsOrdered() bool {
 	return b.in.IsElementsOrdered()
 }
 
-func (b *BufferPipe[T]) Metrics() metric.TelemetrySnapshot {
+func (b *BufferPipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	snap := b.metrics.Snapshot()
 	snap.BufferUsedBytes = b.ch.ByteSize()
 	snap.BufferLimitBytes = b.ch.Limit()
 	return snap
 }
 
-func (b *BufferPipe[T]) ReadyNewSplits() int {
+func (b *BufferPipe[T]) IsReadyNewSplits() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	buffered := b.ch.Len()
@@ -113,10 +113,10 @@ func (b *BufferPipe[T]) ReadyNewSplits() int {
 	if b.upstreamEOF {
 		return 0
 	}
-	return b.in.ReadyNewSplits()
+	return b.in.IsReadyNewSplits()
 }
 
-func (b *BufferPipe[T]) ReadyToRead() int {
+func (b *BufferPipe[T]) IsReadyToRead() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	buffered := b.ch.Len()
@@ -126,7 +126,7 @@ func (b *BufferPipe[T]) ReadyToRead() int {
 	if b.upstreamEOF {
 		return 0
 	}
-	return b.in.ReadyToRead()
+	return b.in.IsReadyToRead()
 }
 
 func (b *BufferPipe[T]) IsFull() bool {

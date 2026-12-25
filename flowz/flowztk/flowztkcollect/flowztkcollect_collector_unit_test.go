@@ -34,7 +34,7 @@ func TestUnitCollector(t *testing.T) {
 		}
 		pw.Close()
 
-		results, err := Collect(ctx, pw.Pipe(), scheduler.Options{MaxRoutines: 2})
+		results, err := Collect(ctx, pw.GetPipe(), scheduler.Options{MaxRoutines: 2})
 		require.NoError(t, err)
 
 		require.Equal(t, s.expected, results)
@@ -78,7 +78,7 @@ func TestUnitCollectorLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		pw.Close()
 
-		collector := New(pw.Pipe())
+		collector := New(pw.GetPipe())
 		st := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 		collector.SetState(st)
 
@@ -129,7 +129,7 @@ func TestUnitCollectorConcurrent(t *testing.T) {
 		require.NoError(t, err)
 		pw.Close()
 
-		collector := New(pw.Pipe())
+		collector := New(pw.GetPipe())
 		collector.SetState(mockstate.New(mockstate.Options{Status: task.StatusRunning}))
 
 		var wg sync.WaitGroup

@@ -70,27 +70,27 @@ func NewTask[In, Out any](taskName string, inPipe flowz.Pipe[In], opts TaskOptio
 		maxConcurrency: opts.MaxConcurrency,
 		httpClient:     client,
 		outWriter:      pw,
-		outPipe:        pw.Pipe(),
+		outPipe:        pw.GetPipe(),
 		inCodec:        element.DefaultCodec[In](),
 		outCodec:       element.DefaultCodec[Out](),
-	}
-}
+		}
+		}
 
-// OutPipe returns the downstream read-only Pipe containing results produced by remote workers.
-func (c *ClusterTask[In, Out]) OutPipe() flowz.Pipe[Out] {
-	return c.outPipe
-}
+		// OutPipe returns the downstream read-only Pipe containing results produced by remote workers.
+		func (c *ClusterTask[In, Out]) OutPipe() flowz.Pipe[Out] {
+		return c.outPipe
+		}
 
-// RoutineDemand advertises worker capacity demand to the scheduler.
-func (c *ClusterTask[In, Out]) RoutineDemand(ctx context.Context) int {
-	if ctx.Err() != nil || c.inPipe == nil || c.outWriter.IsFull() {
+		// RoutineDemand reports worker demand based on upstream readiness, buffer capacity, and concurrency limits.
+		func (c *ClusterTask[In, Out]) RoutineDemand(ctx context.Context) int {
+		if ctx.Err() != nil || c.inPipe == nil || c.outWriter.IsFull() {
 		return 0
-	}
+		}
 
-	active := c.ActiveRoutines()
-	ready := c.inPipe.ReadyNewSplits()
-	if ready <= 0 {
-		if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		active := c.ActiveRoutines()
+		ready := c.inPipe.IsReadyNewSplits()
+		if ready <= 0 {
+		if count, known := c.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Request 1 worker to consume EOF
 		}
 		return 0

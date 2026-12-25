@@ -65,11 +65,11 @@ func ReduceByKey[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceOption
 		batchSize:      batchSize,
 		maxConcurrency: opts.MaxConcurrency,
 		outWriter:      pw,
-		outPipe:        pw.Pipe(),
+		outPipe:        pw.GetPipe(),
 		global:         make(map[K]V),
 	}
 
-	return t, pw.Pipe()
+	return t, pw.GetPipe()
 }
 
 func (t *reduceByKeyTask[K, V]) RoutineDemand(ctx context.Context) int {
@@ -78,9 +78,9 @@ func (t *reduceByKeyTask[K, V]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	ready := t.in.ReadyNewSplits()
+	ready := t.in.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.in.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := t.in.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0
@@ -191,7 +191,7 @@ func (t *reduceByKeyTask[K, V]) RunFinalize(ctx context.Context) error {
 }
 
 func (t *reduceByKeyTask[K, V]) StageSnapshot() metric.StageSnapshot {
-	snap := t.outPipe.Metrics()
+	snap := t.outPipe.GetMetrics()
 	snap.ElementsOut = int64(t.globalCount())
 	return metric.NewStageSnapshot("reduce_by_key", snap)
 }

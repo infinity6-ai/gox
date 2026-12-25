@@ -109,15 +109,15 @@ func (p *transformPipe[I, O, S, P]) closePipe() {
 	}
 }
 
-func (p *transformPipe[I, O, S, P]) Name() string {
+func (p *transformPipe[I, O, S, P]) GetName() string {
 	if p.opts.Name != "" {
 		return p.opts.Name
 	}
-	return fmt.Sprintf("transformv2(%s)", p.in.Name())
+	return fmt.Sprintf("transformv2(%s)", p.in.GetName())
 }
 
-func (p *transformPipe[I, O, S, P]) SplitCount() (int, bool) {
-	return p.in.SplitCount()
+func (p *transformPipe[I, O, S, P]) GetSplitTotal() (int, bool) {
+	return p.in.GetSplitTotal()
 }
 
 func (p *transformPipe[I, O, S, P]) IsSplitsOrdered() bool {
@@ -128,16 +128,16 @@ func (p *transformPipe[I, O, S, P]) IsElementsOrdered() bool {
 	return p.in.IsElementsOrdered()
 }
 
-func (p *transformPipe[I, O, S, P]) Metrics() metric.TelemetrySnapshot {
+func (p *transformPipe[I, O, S, P]) GetMetrics() metric.TelemetrySnapshot {
 	return p.metrics.Snapshot()
 }
 
-func (p *transformPipe[I, O, S, P]) ReadyNewSplits() int {
-	return p.in.ReadyNewSplits()
+func (p *transformPipe[I, O, S, P]) IsReadyNewSplits() int {
+	return p.in.IsReadyNewSplits()
 }
 
-func (p *transformPipe[I, O, S, P]) ReadyToRead() int {
-	return p.in.ReadyToRead()
+func (p *transformPipe[I, O, S, P]) IsReadyToRead() int {
+	return p.in.IsReadyToRead()
 }
 
 func (p *transformPipe[I, O, S, P]) IsFull() bool {

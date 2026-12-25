@@ -66,7 +66,7 @@ func TestUnitTransformV2(t *testing.T) {
 		}
 
 		outPipe := New(src, opts)
-		require.Equal(t, "test_transform_v2", outPipe.Name())
+		require.Equal(t, "test_transform_v2", outPipe.GetName())
 
 		var results []int
 		for {

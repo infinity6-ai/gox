@@ -57,7 +57,7 @@ func TestUnitFlowztkCluster(t *testing.T) {
 		}
 		pw.Close()
 
-		cTask := NewTask[string, string]("echo_task", pw.Pipe(), TaskOptions{
+		cTask := NewTask[string, string]("echo_task", pw.GetPipe(), TaskOptions{
 			WorkerURL:      server.URL,
 			MaxConcurrency: 2,
 		})

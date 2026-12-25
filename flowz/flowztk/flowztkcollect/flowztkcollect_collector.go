@@ -60,9 +60,9 @@ func (c *Collector[T]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := c.ActiveRoutines()
-	ready := c.inPipe.ReadyNewSplits()
+	ready := c.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := c.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF worker
 		}
 		return 0

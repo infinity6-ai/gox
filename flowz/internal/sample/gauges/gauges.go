@@ -146,7 +146,7 @@ func (t *GeneratorTask) Name() string {
 }
 
 func (t *GeneratorTask) StageSnapshot() metric.StageSnapshot {
-	snap := t.writer.Pipe().Metrics()
+	snap := t.writer.GetPipe().GetMetrics()
 	if t.totalEvents > 0 {
 		total := t.totalEvents
 		snap.TotalElements = &total
@@ -278,7 +278,7 @@ func (t *EnricherTask) Name() string {
 }
 
 func (t *EnricherTask) StageSnapshot() metric.StageSnapshot {
-	snap := t.writer.Pipe().Metrics()
+	snap := t.writer.GetPipe().GetMetrics()
 	if t.totalEvents > 0 {
 		total := t.totalEvents
 		snap.TotalElements = &total
@@ -299,9 +299,9 @@ func (t *EnricherTask) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	ready := t.inPipe.ReadyNewSplits()
+	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0
@@ -451,7 +451,7 @@ func (t *AggregatorTask) Name() string {
 }
 
 func (t *AggregatorTask) StageSnapshot() metric.StageSnapshot {
-	snap := t.writer.Pipe().Metrics()
+	snap := t.writer.GetPipe().GetMetrics()
 	if t.expectedEvents > 0 {
 		total := t.expectedEvents
 		snap.TotalElements = &total
@@ -472,9 +472,9 @@ func (t *AggregatorTask) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	ready := t.inPipe.ReadyNewSplits()
+	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0
@@ -647,9 +647,9 @@ func (t *SinkTask) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := t.ActiveRoutines()
-	ready := t.inPipe.ReadyNewSplits()
+	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0
@@ -780,9 +780,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	})
 
 	genTask := NewGeneratorTask(totalEvents, batchSize, pw1)
-	enrichTask := NewEnricherTask(pw1.Pipe(), pw2, totalEvents, maxConcurrency)
-	aggTask := NewAggregatorTask(pw2.Pipe(), pw3, totalEvents, batchSize, maxConcurrency)
-	sinkTask := NewSinkTask(pw3.Pipe(), totalEvents, opts.SimulateLatency, opts.SimulateRetries, maxConcurrency)
+	enrichTask := NewEnricherTask(pw1.GetPipe(), pw2, totalEvents, maxConcurrency)
+	aggTask := NewAggregatorTask(pw2.GetPipe(), pw3, totalEvents, batchSize, maxConcurrency)
+	sinkTask := NewSinkTask(pw3.GetPipe(), totalEvents, opts.SimulateLatency, opts.SimulateRetries, maxConcurrency)
 
 	var obs observer.Observer
 	if opts.Monitor {

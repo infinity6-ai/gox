@@ -44,7 +44,7 @@ func New[T any, S any, R any](in flowz.Pipe[T], opts Options[T, S, R]) *Consumer
 		pending: make(map[int]S),
 	}
 	if in != nil {
-		c.SetName(fmt.Sprintf("consume(%s)", in.Name()))
+		c.SetName(fmt.Sprintf("consume(%s)", in.GetName()))
 	} else {
 		c.SetName("consume")
 	}
@@ -172,9 +172,9 @@ func (c *Consumer[T, S, R]) RoutineDemand(ctx context.Context) int {
 	}
 
 	active := c.ActiveRoutines()
-	ready := c.inPipe.ReadyNewSplits()
+	ready := c.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := c.inPipe.SplitCount(); known && count == 0 && active == 0 {
+		if count, known := c.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF worker
 		}
 		return 0

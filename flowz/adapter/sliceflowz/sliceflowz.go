@@ -45,7 +45,7 @@ type slicePipe[T any] struct {
 	metrics         metric.AtomicMetrics
 }
 
-func (p *slicePipe[T]) Name() string {
+func (p *slicePipe[T]) GetName() string {
 	return p.name
 }
 
@@ -82,7 +82,7 @@ func (p *slicePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 	return n, nil
 }
 
-func (p *slicePipe[T]) SplitCount() (int, bool) {
+func (p *slicePipe[T]) GetSplitTotal() (int, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	rem := len(p.items) - p.cursor
@@ -101,11 +101,11 @@ func (p *slicePipe[T]) IsElementsOrdered() bool {
 	return p.elementsOrdered
 }
 
-func (p *slicePipe[T]) Metrics() metric.TelemetrySnapshot {
+func (p *slicePipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	return p.metrics.Snapshot()
 }
 
-func (p *slicePipe[T]) ReadyNewSplits() int {
+func (p *slicePipe[T]) IsReadyNewSplits() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	rem := len(p.items) - p.cursor
@@ -118,7 +118,7 @@ func (p *slicePipe[T]) ReadyNewSplits() int {
 	return (rem + p.batchSize - 1) / p.batchSize
 }
 
-func (p *slicePipe[T]) ReadyToRead() int {
+func (p *slicePipe[T]) IsReadyToRead() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	rem := len(p.items) - p.cursor

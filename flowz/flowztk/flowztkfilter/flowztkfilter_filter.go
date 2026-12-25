@@ -54,12 +54,12 @@ func (f *FilterPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (i
 	return n, err
 }
 
-func (f *FilterPipe[T]) Name() string {
-	return fmt.Sprintf("filtered(%s)", f.in.Name())
+func (f *FilterPipe[T]) GetName() string {
+	return fmt.Sprintf("filtered(%s)", f.in.GetName())
 }
 
-func (f *FilterPipe[T]) SplitCount() (int, bool) {
-	return f.in.SplitCount()
+func (f *FilterPipe[T]) GetSplitTotal() (int, bool) {
+	return f.in.GetSplitTotal()
 }
 
 func (f *FilterPipe[T]) IsSplitsOrdered() bool {
@@ -70,16 +70,16 @@ func (f *FilterPipe[T]) IsElementsOrdered() bool {
 	return f.in.IsElementsOrdered()
 }
 
-func (f *FilterPipe[T]) Metrics() metric.TelemetrySnapshot {
+func (f *FilterPipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	return f.metrics.Snapshot()
 }
 
-func (f *FilterPipe[T]) ReadyNewSplits() int {
-	return f.in.ReadyNewSplits()
+func (f *FilterPipe[T]) IsReadyNewSplits() int {
+	return f.in.IsReadyNewSplits()
 }
 
-func (f *FilterPipe[T]) ReadyToRead() int {
-	return f.in.ReadyToRead()
+func (f *FilterPipe[T]) IsReadyToRead() int {
+	return f.in.IsReadyToRead()
 }
 
 func (f *FilterPipe[T]) IsFull() bool {

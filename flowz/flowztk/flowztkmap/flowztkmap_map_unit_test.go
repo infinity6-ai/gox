@@ -35,7 +35,7 @@ func TestUnitMapTransform(t *testing.T) {
 		// Verify readiness awareness propagation
 		readyAware, ok := mapped.(flowz.ReadinessAware)
 		require.True(t, ok)
-		require.True(t, readyAware.ReadyNewSplits() > 0)
+		require.True(t, readyAware.IsReadyNewSplits() > 0)
 		require.False(t, readyAware.IsFull())
 
 		var allTransformed []string

@@ -140,7 +140,7 @@ func TestUnitTransform(t *testing.T) {
 			},
 		}
 
-		items, err := Collect(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 4})
+		items, err := Collect(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 4})
 		require.NoError(t, err)
 		require.Equal(t, s.expectedTotalItems, len(items))
 		require.Equal(t, int32(1), st.beginCall.Load())
@@ -234,7 +234,7 @@ func TestUnitTransformOrderingFlags(t *testing.T) {
 	pw := flowz.NewPipe[int](flowz.BufferOptions{})
 
 	optsDefault := Options[int, int, struct{}]{}
-	tDefault, _ := New(pw.Pipe(), optsDefault)
+	tDefault, _ := New(pw.GetPipe(), optsDefault)
 	require.True(t, tDefault.ShouldOrderSplits())
 	require.True(t, tDefault.ShouldOrderElements())
 
@@ -244,7 +244,7 @@ func TestUnitTransformOrderingFlags(t *testing.T) {
 			IgnoreElementsOrdering: true,
 		},
 	}
-	tRelaxed, _ := New(pw.Pipe(), optsRelaxed)
+	tRelaxed, _ := New(pw.GetPipe(), optsRelaxed)
 	require.False(t, tRelaxed.ShouldOrderSplits())
 	require.False(t, tRelaxed.ShouldOrderElements())
 
@@ -254,7 +254,7 @@ func TestUnitTransformOrderingFlags(t *testing.T) {
 			ElementsOrdered: true,
 		},
 	}
-	tExplicit, _ := New(pw.Pipe(), optsExplicitOrder)
+	tExplicit, _ := New(pw.GetPipe(), optsExplicitOrder)
 	require.True(t, tExplicit.ShouldOrderSplits())
 	require.True(t, tExplicit.ShouldOrderElements())
 }
@@ -273,7 +273,7 @@ func TestUnitTransformBackpressure(t *testing.T) {
 		},
 	}
 
-	trans, _ := New(pw.Pipe(), opts)
+	trans, _ := New(pw.GetPipe(), opts)
 	st := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 	trans.SetState(st)
 
@@ -326,13 +326,13 @@ func TestUnitTransformConcurrencyScaling(t *testing.T) {
 	require.NoError(t, err)
 
 	// A. Unconstrained: MaxConcurrency = 0 (or unspecified)
-	tUnconstrained, _ := New(pw.Pipe(), Options[int, int, struct{}]{})
+	tUnconstrained, _ := New(pw.GetPipe(), Options[int, int, struct{}]{})
 	st1 := mockstate.New(mockstate.Options{Status: task.StatusRunning})
 	tUnconstrained.SetState(st1)
 	require.Equal(t, 10, tUnconstrained.RoutineDemand(ctx), "unconstrained transform should demand all 10 ready splits")
 
 	// B. Constrained: MaxConcurrency = 3
-	tConstrained, _ := New(pw.Pipe(), Options[int, int, struct{}]{
+	tConstrained, _ := New(pw.GetPipe(), Options[int, int, struct{}]{
 		DefaultControl: Control{
 			MaxConcurrency: 3,
 		},
@@ -397,7 +397,7 @@ func TestUnitTransformErrors(t *testing.T) {
 			},
 		}
 
-		_, runErr := Collect(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 1})
+		_, runErr := Collect(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 1})
 		require.Error(t, runErr)
 		require.Contains(t, runErr.Error(), s.expectedError)
 	}
@@ -479,7 +479,7 @@ func TestUnitTransformStateless(t *testing.T) {
 		},
 	}
 
-	items, err := Collect(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 2})
+	items, err := Collect(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 2})
 	require.NoError(t, err)
 	require.Equal(t, []int{5, 5}, items)
 }
@@ -511,7 +511,7 @@ func TestUnitTransformDiscard(t *testing.T) {
 		},
 	}
 
-	items, err := Collect(ctx, pw.Pipe(), opts, scheduler.Options{MaxRoutines: 1})
+	items, err := Collect(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 1})
 	require.NoError(t, err)
 	require.Equal(t, []int{30, 40, 50, 60}, items)
 }

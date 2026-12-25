@@ -93,7 +93,7 @@ func RegisterTaskWithOptions[In, Out any](name string, factory func(in flowz.Pip
 			MinBytes: 64 * 1024,
 			MaxBytes: 10 * 1024 * 1024,
 		})
-		inPipe := pw.Pipe()
+		inPipe := pw.GetPipe()
 
 		var readErr error
 		readDone := make(chan struct{})

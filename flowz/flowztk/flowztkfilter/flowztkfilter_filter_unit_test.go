@@ -35,7 +35,7 @@ func TestUnitFilterTransform(t *testing.T) {
 		// Verify readiness awareness
 		readyAware, ok := filtered.(flowz.ReadinessAware)
 		require.True(t, ok)
-		require.True(t, readyAware.ReadyNewSplits() > 0)
+		require.True(t, readyAware.IsReadyNewSplits() > 0)
 		require.False(t, readyAware.IsFull())
 
 		var allFiltered []int

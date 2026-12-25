@@ -47,12 +47,12 @@ func (p *producerPipe[T, S, D]) IsElementsOrdered() bool {
 	return p.producer.control.ElementsOrdered
 }
 
-func (p *producerPipe[T, S, D]) ReadyNewSplits() int {
-	return p.Pipe.ReadyNewSplits()
+func (p *producerPipe[T, S, D]) IsReadyNewSplits() int {
+	return p.Pipe.IsReadyNewSplits()
 }
 
-func (p *producerPipe[T, S, D]) ReadyToRead() int {
-	return p.Pipe.ReadyToRead()
+func (p *producerPipe[T, S, D]) IsReadyToRead() int {
+	return p.Pipe.IsReadyToRead()
 }
 
 func (p *producerPipe[T, S, D]) IsFull() bool {
@@ -93,7 +93,7 @@ func New[T any, S any, D any](opts Options[T, S, D]) (*Producer[T, S, D], flowz.
 	p.SetName("produce")
 
 	wrapper := &producerPipe[T, S, D]{
-		Pipe:     pw.Pipe(),
+		Pipe:     pw.GetPipe(),
 		producer: p,
 	}
 	p.pipe = wrapper

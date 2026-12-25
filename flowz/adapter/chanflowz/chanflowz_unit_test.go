@@ -38,11 +38,11 @@ func TestUnitChanPipeFromChan(t *testing.T) {
 		require.True(t, p.IsElementsOrdered())
 
 		if len(s.items) > 0 {
-			count, known := p.SplitCount()
+			count, known := p.GetSplitTotal()
 			require.False(t, known)
 			require.Equal(t, 0, count)
 		} else {
-			count, known := p.SplitCount()
+			count, known := p.GetSplitTotal()
 			require.True(t, known)
 			require.Equal(t, 0, count)
 		}
@@ -116,28 +116,28 @@ func TestUnitChanPipeFromChanReadiness(t *testing.T) {
 		readyAware, ok := p.(flowz.ReadinessAware)
 		require.True(t, ok)
 
-		require.Equal(t, 0, readyAware.ReadyNewSplits())
-		require.Equal(t, 0, readyAware.ReadyToRead())
+		require.Equal(t, 0, readyAware.IsReadyNewSplits())
+		require.Equal(t, 0, readyAware.IsReadyToRead())
 		require.False(t, readyAware.IsFull())
 
 		ch <- "a"
 		ch <- "b"
-		require.Equal(t, 1, readyAware.ReadyNewSplits())
-		require.Equal(t, 2, readyAware.ReadyToRead())
+		require.Equal(t, 1, readyAware.IsReadyNewSplits())
+		require.Equal(t, 2, readyAware.IsReadyToRead())
 
 		ch <- "c"
 		ch <- "d"
 		ch <- "e" // total 5 items, batchSize 4 -> 2 splits
-		require.Equal(t, 2, readyAware.ReadyNewSplits())
-		require.Equal(t, 5, readyAware.ReadyToRead())
+		require.Equal(t, 2, readyAware.IsReadyNewSplits())
+		require.Equal(t, 5, readyAware.IsReadyToRead())
 
 		// Unbuffered channel readiness
 		unbufferedCh := make(chan string)
 		unbufP := FromChan(unbufferedCh, FromOptions{})
 		unbufRA, ok := unbufP.(flowz.ReadinessAware)
 		require.True(t, ok)
-		require.Equal(t, 1, unbufRA.ReadyNewSplits())
-		require.Equal(t, 1, unbufRA.ReadyToRead())
+		require.Equal(t, 1, unbufRA.IsReadyNewSplits())
+		require.Equal(t, 1, unbufRA.IsReadyToRead())
 	}
 
 	t.Run("readiness reflects channel buffer fill state", func(t *testing.T) {

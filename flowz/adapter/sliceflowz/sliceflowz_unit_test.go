@@ -61,11 +61,11 @@ func TestUnitSlicePipeNewPipe(t *testing.T) {
 
 		readyAware, ok := p.(flowz.ReadinessAware)
 		require.True(t, ok)
-		require.Equal(t, s.expectedBatches, readyAware.ReadyNewSplits())
-		require.Equal(t, s.itemCount, readyAware.ReadyToRead())
+		require.Equal(t, s.expectedBatches, readyAware.IsReadyNewSplits())
+		require.Equal(t, s.itemCount, readyAware.IsReadyToRead())
 		require.False(t, readyAware.IsFull())
 
-		count, exact := p.SplitCount()
+		count, exact := p.GetSplitTotal()
 		require.True(t, exact)
 		require.Equal(t, s.expectedBatches, count)
 
@@ -99,11 +99,11 @@ func TestUnitSlicePipeNewPipe(t *testing.T) {
 		require.Equal(t, items, allCollected)
 
 		// Verify drained readiness
-		require.Equal(t, 0, readyAware.ReadyNewSplits())
-		require.Equal(t, 0, readyAware.ReadyToRead())
+		require.Equal(t, 0, readyAware.IsReadyNewSplits())
+		require.Equal(t, 0, readyAware.IsReadyToRead())
 
 		// Verify metrics
-		snap := p.Metrics()
+		snap := p.GetMetrics()
 		require.Equal(t, int64(s.itemCount), snap.ElementsIn)
 		require.Equal(t, int64(s.itemCount), snap.ElementsOut)
 	}

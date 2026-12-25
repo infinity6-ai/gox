@@ -52,12 +52,12 @@ func (t *TapPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (int,
 	return n, err
 }
 
-func (t *TapPipe[T]) Name() string {
-	return fmt.Sprintf("tapped(%s)", t.in.Name())
+func (t *TapPipe[T]) GetName() string {
+	return fmt.Sprintf("tapped(%s)", t.in.GetName())
 }
 
-func (t *TapPipe[T]) SplitCount() (int, bool) {
-	return t.in.SplitCount()
+func (t *TapPipe[T]) GetSplitTotal() (int, bool) {
+	return t.in.GetSplitTotal()
 }
 
 func (t *TapPipe[T]) IsSplitsOrdered() bool {
@@ -68,16 +68,16 @@ func (t *TapPipe[T]) IsElementsOrdered() bool {
 	return t.in.IsElementsOrdered()
 }
 
-func (t *TapPipe[T]) Metrics() metric.TelemetrySnapshot {
+func (t *TapPipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	return t.metrics.Snapshot()
 }
 
-func (t *TapPipe[T]) ReadyNewSplits() int {
-	return t.in.ReadyNewSplits()
+func (t *TapPipe[T]) IsReadyNewSplits() int {
+	return t.in.IsReadyNewSplits()
 }
 
-func (t *TapPipe[T]) ReadyToRead() int {
-	return t.in.ReadyToRead()
+func (t *TapPipe[T]) IsReadyToRead() int {
+	return t.in.IsReadyToRead()
 }
 
 func (t *TapPipe[T]) IsFull() bool {
