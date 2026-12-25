@@ -8,24 +8,35 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowz"
 )
 
-// Options configures the pull-based Step transform stage.
-type Options[In, Out, S any] struct {
+// PipeParams provides pipe-level context to worker hooks.
+type PipeParams struct {
+	Pipe flowz.PipeInfo
+}
+
+// SplitParams provides split-scoped and pipe-scoped context to worker hooks.
+type SplitParams struct {
+	Pipe  PipeParams
+	Split flowz.SplitInfo
+	Index int
+}
+
+// Options configures the lazy pull-based Step transform stage.
+type Options[I, O, S any] struct {
 	// Name specifies an optional human-readable stage identifier.
 	// If omitted or empty, an automatic name derived from the upstream pipe is used.
 	Name string
 
-	// Init initializes per-split state S before elements are processed.
+	// BeginSplit initializes per-split state S before elements are processed.
 	// If nil, S defaults to its zero value.
-	Init func(ctx context.Context, split flowz.SplitInfo) (S, error)
+	BeginSplit func(ctx context.Context, params SplitParams) (S, error)
 
-	// Step processes a single input element and can emit zero, one, or multiple output elements.
+	// Step pulls batches of I from pull and emits batches of O using emit.
 	// This function is required.
-	Step func(ctx context.Context, state S, item In, emit func(Out) error) error
+	Step func(ctx context.Context, params SplitParams, state S, pull flowz.Fetch[I], emit func(ctx context.Context, batch []O) error) error
 
-	// Flush is called once when the upstream split reaches io.EOF.
-	// It allows stateful operators to emit residual elements before split termination.
-	Flush func(ctx context.Context, state S, emit func(Out) error) error
+	// EndSplit is an optional success-only hook called when the split finishes processing.
+	EndSplit func(ctx context.Context, params SplitParams, state S) error
 
-	// Close is an optional teardown hook called when the split is closed.
-	Close func(ctx context.Context, state S) error
+	// CloseSplit is an optional teardown hook called when the split is closed (even on error).
+	CloseSplit func(ctx context.Context, params SplitParams, state S)
 }
