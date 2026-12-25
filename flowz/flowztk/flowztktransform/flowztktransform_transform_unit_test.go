@@ -27,9 +27,9 @@ func TestUnitTransformV2(t *testing.T) {
 		defer cancel()
 
 		var beginPipeCalls atomic.Int32
-		var deferPipeCalls atomic.Int32
+		var closePipeCalls atomic.Int32
 		var beginSplitsCalls atomic.Int32
-		var deferSplitCalls atomic.Int32
+		var closeSplitCalls atomic.Int32
 
 		src := sliceflowz.NewPipe(s.input, s.splitSize)
 
@@ -46,8 +46,8 @@ func TestUnitTransformV2(t *testing.T) {
 					State:           &multiplier,
 				}, nil
 			},
-			DeferPipe: func(ctx context.Context, state PipeState[*int]) {
-				deferPipeCalls.Add(1)
+			ClosePipe: func(ctx context.Context, state PipeState[*int]) {
+				closePipeCalls.Add(1)
 				require.NotNil(t, state.Params.InputPipe)
 				require.NotNil(t, state.Params.OutputPipe)
 			},
@@ -77,8 +77,8 @@ func TestUnitTransformV2(t *testing.T) {
 				}
 				return n, err
 			},
-			DeferSplit: func(ctx context.Context, state SplitState[int, *int, *int]) {
-				deferSplitCalls.Add(1)
+			CloseSplit: func(ctx context.Context, state SplitState[int, *int, *int]) {
+				closeSplitCalls.Add(1)
 				require.NotNil(t, state.InputSplit)
 				require.NotNil(t, state.OutputSplit)
 			},
@@ -122,10 +122,10 @@ func TestUnitTransformV2(t *testing.T) {
 			require.Equal(t, expected, results)
 		}
 		require.Equal(t, int32(1), beginPipeCalls.Load())
-		require.Equal(t, int32(1), deferPipeCalls.Load())
+		require.Equal(t, int32(1), closePipeCalls.Load())
 		if len(s.input) > 0 {
 			require.True(t, beginSplitsCalls.Load() > 0)
-			require.True(t, deferSplitCalls.Load() > 0)
+			require.True(t, closeSplitCalls.Load() > 0)
 		}
 	}
 

@@ -10,8 +10,8 @@
 //     For a single split, calls are sequential. Shared pipe state P (state.Pipe.State) is shared by all splits
 //     and must be safe for concurrent access. Split-local state S (state.State) is isolated to this split.
 //   - EndSplit: Executed CONCURRENTLY across worker goroutines as different splits reach upstream EOF.
-//   - DeferSplit: Executed CONCURRENTLY across worker goroutines as different splits are closed.
-//   - DeferPipe: Executed once, non-concurrently, when the pipe reaches EOF or is closed.
+//   - CloseSplit: Executed CONCURRENTLY across worker goroutines as different splits are closed.
+//   - ClosePipe: Executed once, non-concurrently, when the pipe reaches EOF or is closed.
 package flowztktransform
 
 import (
@@ -126,18 +126,18 @@ type Options[I, O, S, P any] struct {
 	//   - state.State is private and isolated to the current split.
 	EndSplit func(ctx context.Context, state SplitState[I, S, P], out []O) (int, error)
 
-	// DeferSplit is an optional cleanup hook executed unconditionally when split processing finishes (in Split.Close).
+	// CloseSplit is an optional cleanup hook executed unconditionally when split processing finishes (in Split.Close).
 	//
 	// Concurrency:
 	//   - CALLED CONCURRENTLY across worker goroutines as different splits are closed.
 	//   - For any single split, it is invoked once when split.Close() is called.
 	//   - state.Pipe.State is shared across all splits and must be safe for concurrent access.
 	//   - state.State is private and isolated to the current split.
-	DeferSplit func(ctx context.Context, state SplitState[I, S, P])
+	CloseSplit func(ctx context.Context, state SplitState[I, S, P])
 
-	// DeferPipe is an optional cleanup hook executed unconditionally when the pipe reaches EOF or is closed.
+	// ClosePipe is an optional cleanup hook executed unconditionally when the pipe reaches EOF or is closed.
 	//
 	// Concurrency:
 	//   - Executed SEQUENTIALLY at most once under pipe mutex synchronization during pipe finalization.
-	DeferPipe func(ctx context.Context, state PipeState[P])
+	ClosePipe func(ctx context.Context, state PipeState[P])
 }

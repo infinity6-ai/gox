@@ -115,8 +115,8 @@ func (p *transformPipe[I, O, S, P]) closePipe() {
 	defer p.mu.Unlock()
 	if !p.pipeClosed {
 		p.pipeClosed = true
-		if p.opts.DeferPipe != nil {
-			p.opts.DeferPipe(context.Background(), PipeState[P]{
+		if p.opts.ClosePipe != nil {
+			p.opts.ClosePipe(context.Background(), PipeState[P]{
 				Params: PipeParams{
 					InputPipe:  p.in,
 					OutputPipe: p,
@@ -306,8 +306,8 @@ func (s *transformSplit[I, O, S, P]) Close() error {
 	}
 	s.closed = true
 
-	if s.opts.DeferSplit != nil {
-		s.opts.DeferSplit(context.Background(), SplitState[I, S, P]{
+	if s.opts.CloseSplit != nil {
+		s.opts.CloseSplit(context.Background(), SplitState[I, S, P]{
 			Pipe:        s.pipeState,
 			InputSplit:  s.sp,
 			OutputSplit: s,
