@@ -28,4 +28,5 @@ type Options[I, O, S, P any] struct {
 	EmitElements func(ctx context.Context, state SplitState[S, P], out []O) (int, error)
 	EndSplit     func(ctx context.Context, state SplitState[S, P], out []O) (int, error)
 	DeferSplit   func(ctx context.Context, state SplitState[S, P])
+	DeferPipe    func(ctx context.Context, state PipeState[P])
 }
