@@ -75,7 +75,7 @@ func (s *sliceSplit[T]) Read(ctx context.Context, out []T, max int) (int, error)
 	return count, nil
 }
 
-func (s *sliceSplit[T]) Len() (int, bool) {
+func (s *sliceSplit[T]) ElementTotal() (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.items) - s.cursor, true

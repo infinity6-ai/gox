@@ -20,7 +20,7 @@ func TestUnitSlicePipeNewSplit(t *testing.T) {
 
 		split := NewSplit([]int{1, 2, 3}, true)
 		require.True(t, split.IsOrdered())
-		total, ok := split.Len()
+		total, ok := split.ElementTotal()
 		require.True(t, ok)
 		require.Equal(t, 3, total)
 

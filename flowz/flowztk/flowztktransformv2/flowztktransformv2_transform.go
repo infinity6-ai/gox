@@ -321,14 +321,14 @@ func (s *transformSplit[I, O, S, P]) Close() error {
 	return nil
 }
 
-func (s *transformSplit[I, O, S, P]) Len() (int, bool) {
+func (s *transformSplit[I, O, S, P]) ElementTotal() (int, bool) {
 	if s.hasSplitConfig {
 		if s.splitConfig.ElementTotal != nil {
 			return *s.splitConfig.ElementTotal, true
 		}
 		return 0, false
 	}
-	return s.sp.Len()
+	return s.sp.ElementTotal()
 }
 
 func (s *transformSplit[I, O, S, P]) IsOrdered() bool {

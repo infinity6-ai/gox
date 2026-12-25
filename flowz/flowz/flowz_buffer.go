@@ -74,7 +74,7 @@ func (p *pipeBuffer[T]) SendSplits(ctx context.Context, splits []Split[T]) (int,
 		}
 		sent++
 		count := 1
-		if l, ok := split.Len(); ok && l > 0 {
+		if l, ok := split.ElementTotal(); ok && l > 0 {
 			count = l
 		}
 		p.metrics.ElementsIn.Add(int64(count))
@@ -99,7 +99,7 @@ func (p *pipeBuffer[T]) ReadSplits(ctx context.Context, dst []Split[T]) (int, er
 	if n > 0 {
 		totalItems := 0
 		for i := 0; i < n; i++ {
-			if l, ok := dst[i].Len(); ok && l > 0 {
+			if l, ok := dst[i].ElementTotal(); ok && l > 0 {
 				totalItems += l
 			} else {
 				totalItems++

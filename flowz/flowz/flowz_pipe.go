@@ -37,8 +37,8 @@ type BufferOptions struct {
 
 // SplitInfo provides read-only structural metadata and ordering constraints about a Split.
 type SplitInfo interface {
-	// Len returns total element count if known, and a boolean indicating if known.
-	Len() (int, bool)
+	// ElementTotal returns total element count if known, and a boolean indicating if known.
+	ElementTotal() (int, bool)
 
 	// IsOrdered indicates whether elements must be consumed in strict sequential order.
 	IsOrdered() bool

@@ -165,7 +165,7 @@ func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out, max int) (
 	return written, nil
 }
 
-func (s *FlatMapSplit[In, Out]) Len() (int, bool) {
+func (s *FlatMapSplit[In, Out]) ElementTotal() (int, bool) {
 	return 0, false
 }
 

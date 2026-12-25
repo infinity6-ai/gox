@@ -129,8 +129,8 @@ func (s *TapSplit[T]) Read(ctx context.Context, out []T, max int) (int, error) {
 	return n, err
 }
 
-func (s *TapSplit[T]) Len() (int, bool) {
-	return s.sp.Len()
+func (s *TapSplit[T]) ElementTotal() (int, bool) {
+	return s.sp.ElementTotal()
 }
 
 func (s *TapSplit[T]) IsOrdered() bool {
@@ -148,7 +148,7 @@ func (s *TapSplit[T]) ByteSize() int {
 	if sizer, ok := s.sp.(element.Sizer); ok {
 		return sizer.ByteSize()
 	}
-	rem, _ := s.sp.Len()
+	rem, _ := s.sp.ElementTotal()
 	if rem <= 0 {
 		rem = 1
 	}

@@ -100,7 +100,7 @@ func TestUnitMapSplit(t *testing.T) {
 		}()
 
 		require.True(t, mappedSplit.IsOrdered())
-		l, ok := mappedSplit.Len()
+		l, ok := mappedSplit.ElementTotal()
 		require.True(t, ok)
 		require.Equal(t, len(s.items), l)
 

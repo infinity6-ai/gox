@@ -21,7 +21,7 @@ func TestUnitSliceSplit(t *testing.T) {
 		split := NewSliceSplit(items, true)
 
 		require.True(t, split.IsOrdered())
-		total, ok := split.Len()
+		total, ok := split.ElementTotal()
 		require.True(t, ok)
 		require.Equal(t, 5, total)
 
@@ -46,7 +46,7 @@ func TestUnitSliceSplit(t *testing.T) {
 
 		// Close releases slice
 		require.NoError(t, split.Close())
-		rem, ok := split.Len()
+		rem, ok := split.ElementTotal()
 		require.True(t, ok)
 		require.Equal(t, 0, rem)
 	}

@@ -269,7 +269,7 @@ func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 		require.Equal(t, s.elementsOrdered, outPipe.IsElementsOrdered())
 		require.Equal(t, s.elementsOrdered, sp.IsOrdered())
 
-		elemCount, elemOk := sp.Len()
+		elemCount, elemOk := sp.ElementTotal()
 		require.Equal(t, s.wantElementTotalKnown, elemOk)
 		if s.wantElementTotalKnown {
 			require.Equal(t, *s.elementTotalOverride, elemCount)

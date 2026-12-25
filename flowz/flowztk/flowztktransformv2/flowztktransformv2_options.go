@@ -76,7 +76,7 @@ type PipeConfig[P any] struct {
 
 // SplitConfig specifies split-scoped configuration overrides and state S returned by BeginSplits.
 type SplitConfig[S any] struct {
-	// ElementTotal specifies the total element count for this split, or nil if unknown (Len returns 0, false).
+	// ElementTotal specifies the total element count for this split, or nil if unknown (ElementTotal returns 0, false).
 	ElementTotal *int
 
 	// State holds the split-local state initialized for this split.

@@ -144,8 +144,8 @@ func (s *MapSplit[In, Out]) Read(ctx context.Context, out []Out, max int) (int, 
 	return 0, err
 }
 
-func (s *MapSplit[In, Out]) Len() (int, bool) {
-	return s.sp.Len()
+func (s *MapSplit[In, Out]) ElementTotal() (int, bool) {
+	return s.sp.ElementTotal()
 }
 
 func (s *MapSplit[In, Out]) IsOrdered() bool {
@@ -164,7 +164,7 @@ func (s *MapSplit[In, Out]) ByteSize() int {
 	if sizer, ok := s.sp.(element.Sizer); ok {
 		return sizer.ByteSize()
 	}
-	rem, _ := s.sp.Len()
+	rem, _ := s.sp.ElementTotal()
 	if rem <= 0 {
 		rem = 1
 	}

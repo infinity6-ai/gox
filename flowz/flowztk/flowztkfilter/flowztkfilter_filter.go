@@ -142,7 +142,7 @@ func (s *FilterSplit[T]) fetch(ctx context.Context, out []T, max int) (int, erro
 	return n, nil
 }
 
-func (s *FilterSplit[T]) Len() (int, bool) {
+func (s *FilterSplit[T]) ElementTotal() (int, bool) {
 	return 0, false
 }
 
