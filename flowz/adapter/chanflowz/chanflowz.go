@@ -7,6 +7,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 )
@@ -151,15 +152,15 @@ func (p *fromChanPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) 
 	return splitsRead, nil
 }
 
-func (p *fromChanPipe[T]) GetSplitTotal() (int, bool) {
+func (p *fromChanPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.checkClosed()
 	if p.closed && len(p.pending) == 0 {
-		return 0, true
+		return optionalz.Present(0)
 	}
-	return 0, false
+	return optionalz.Empty[int]()
 }
 
 func (p *fromChanPipe[T]) IsSplitsOrdered() bool {

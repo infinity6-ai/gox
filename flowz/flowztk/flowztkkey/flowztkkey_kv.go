@@ -1,6 +1,7 @@
 package flowztkkey
 
 import (
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
@@ -24,5 +25,19 @@ func KeyBy[T any, K comparable](in flowz.Pipe[T], keyFn func(T) K) flowz.Pipe[KV
 			Key:   keyFn(item),
 			Value: item,
 		}
+	})
+}
+
+// KeyByOptional conditially attaches an extracted key to each element yielding a Pipe[KV[K, T]].
+// Elements where keyFn returns an empty optional are silently filtered out without being allocated as KV pairs.
+func KeyByOptional[T any, K comparable](in flowz.Pipe[T], keyFn func(T) optionalz.Optional[K]) flowz.Pipe[KV[K, T]] {
+	return flowztkmap.MapOptional(in, func(item T) optionalz.Optional[KV[K, T]] {
+		if k, ok := keyFn(item).Get(); ok {
+			return optionalz.Present(KV[K, T]{
+				Key:   k,
+				Value: item,
+			})
+		}
+		return optionalz.Empty[KV[K, T]]()
 	})
 }

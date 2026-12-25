@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/stretchr/testify/require"
 )
@@ -213,10 +214,10 @@ func TestUnitTransformV2EndSplit(t *testing.T) {
 func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 	type testScenario struct {
 		name                 string
-		splitTotalOverride   *int
+		splitTotalOverride   optionalz.Optional[int]
 		splitsOrdered        bool
 		elementsOrdered      bool
-		elementTotalOverride *int
+		elementTotalOverride optionalz.Optional[int]
 		wantSplitTotalKnown  bool
 		wantElementTotalKnown bool
 	}
@@ -259,33 +260,30 @@ func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 		sp := splitBuf[0]
 		defer sp.Close()
 
-		total, ok := outPipe.GetSplitTotal()
+		total, ok := outPipe.GetSplitTotal().Get()
 		require.Equal(t, s.wantSplitTotalKnown, ok)
 		if s.wantSplitTotalKnown {
-			require.Equal(t, *s.splitTotalOverride, total)
+			require.Equal(t, s.splitTotalOverride.Must(), total)
 		}
 
 		require.Equal(t, s.splitsOrdered, outPipe.IsSplitsOrdered())
 		require.Equal(t, s.elementsOrdered, outPipe.IsElementsOrdered())
 		require.Equal(t, s.elementsOrdered, sp.IsOrdered())
 
-		elemCount, elemOk := sp.ElementTotal()
+		elemCount, elemOk := sp.ElementTotal().Get()
 		require.Equal(t, s.wantElementTotalKnown, elemOk)
 		if s.wantElementTotalKnown {
-			require.Equal(t, *s.elementTotalOverride, elemCount)
+			require.Equal(t, s.elementTotalOverride.Must(), elemCount)
 		}
 	}
-
-	totalSplits := 42
-	elemTotal := 100
 
 	t.Run("Scenario_KnownTotalsAndOrdered", func(t *testing.T) {
 		check(t, testScenario{
 			name:                  "Known totals and true ordering",
-			splitTotalOverride:    &totalSplits,
+			splitTotalOverride:    optionalz.Present(42),
 			splitsOrdered:         true,
 			elementsOrdered:       true,
-			elementTotalOverride:  &elemTotal,
+			elementTotalOverride:  optionalz.Present(100),
 			wantSplitTotalKnown:   true,
 			wantElementTotalKnown: true,
 		})
@@ -294,10 +292,10 @@ func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 	t.Run("Scenario_UnknownTotalsAndUnordered", func(t *testing.T) {
 		check(t, testScenario{
 			name:                  "Nil totals mean unknown and false ordering",
-			splitTotalOverride:    nil,
+			splitTotalOverride:    optionalz.Empty[int](),
 			splitsOrdered:         false,
 			elementsOrdered:       false,
-			elementTotalOverride:  nil,
+			elementTotalOverride:  optionalz.Empty[int](),
 			wantSplitTotalKnown:   false,
 			wantElementTotalKnown: false,
 		})

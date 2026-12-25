@@ -90,7 +90,7 @@ func NewTask[In, Out any](taskName string, inPipe flowz.Pipe[In], opts TaskOptio
 		active := c.ActiveRoutines()
 		ready := c.inPipe.IsReadyNewSplits()
 		if ready <= 0 {
-		if count, known := c.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
+		if count, known := c.inPipe.GetSplitTotal().Get(); known && count == 0 && active == 0 {
 			return 1 // Request 1 worker to consume EOF
 		}
 		return 0

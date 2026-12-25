@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -37,8 +38,8 @@ type BufferOptions struct {
 
 // SplitInfo provides read-only structural metadata and ordering constraints about a Split.
 type SplitInfo interface {
-	// ElementTotal returns total element count if known, and a boolean indicating if known.
-	ElementTotal() (int, bool)
+	// ElementTotal returns total element count if known.
+	ElementTotal() optionalz.Optional[int]
 
 	// IsOrdered indicates whether elements must be consumed in strict sequential order.
 	IsOrdered() bool
@@ -78,7 +79,7 @@ type PipeInfo interface {
 	GetName() string
 
 	// GetSplitTotal returns total splits if known.
-	GetSplitTotal() (int, bool)
+	GetSplitTotal() optionalz.Optional[int]
 
 	// IsSplitsOrdered indicates whether splits must be processed or merged sequentially.
 	IsSplitsOrdered() bool

@@ -51,7 +51,7 @@ func TestUnitPipeAndSplitInfo(t *testing.T) {
 
 		sp := NewSliceSplit(s.splitItems, s.splitOrdered)
 		var spInfo SplitInfo = sp
-		l, ok := spInfo.ElementTotal()
+		l, ok := spInfo.ElementTotal().Get()
 		require.True(t, ok)
 		require.Equal(t, s.expectedSplitLen, l)
 		require.Equal(t, s.expectedSplitOrdered, spInfo.IsOrdered())

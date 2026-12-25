@@ -4,19 +4,21 @@ import (
 	"context"
 	"io"
 	"strconv"
+
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 )
 
 // ErrStop signals that a consumer has requested early termination of stream reading.
 // It carries Written indicating how many items were committed before stopping.
 type ErrStop struct {
-	Written *int
+	Written optionalz.Optional[int]
 }
 
 func (e *ErrStop) Error() string {
-	if e == nil || e.Written == nil {
+	if e == nil || !e.Written.IsPresent() {
 		return "stop without written"
 	}
-	return "stop at " + strconv.FormatInt(int64(*e.Written), 10)
+	return "stop at " + strconv.Itoa(e.Written.Must())
 }
 
 // Source is a pull-based element generator that fills values with up to len(values) items.

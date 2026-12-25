@@ -7,6 +7,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -56,7 +57,7 @@ func (t *TapPipe[T]) GetName() string {
 	return fmt.Sprintf("tapped(%s)", t.in.GetName())
 }
 
-func (t *TapPipe[T]) GetSplitTotal() (int, bool) {
+func (t *TapPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	return t.in.GetSplitTotal()
 }
 
@@ -129,7 +130,7 @@ func (s *TapSplit[T]) Read(ctx context.Context, out []T, max int) (int, error) {
 	return n, err
 }
 
-func (s *TapSplit[T]) ElementTotal() (int, bool) {
+func (s *TapSplit[T]) ElementTotal() optionalz.Optional[int] {
 	return s.sp.ElementTotal()
 }
 
@@ -148,7 +149,7 @@ func (s *TapSplit[T]) ByteSize() int {
 	if sizer, ok := s.sp.(element.Sizer); ok {
 		return sizer.ByteSize()
 	}
-	rem, _ := s.sp.ElementTotal()
+	rem, _ := s.sp.ElementTotal().Get()
 	if rem <= 0 {
 		rem = 1
 	}

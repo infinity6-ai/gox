@@ -6,10 +6,10 @@ import (
 	"io"
 	"testing"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/stretchr/testify/require"
 )
-
 type userRow struct {
 	ID    int    `csv:"id"`
 	Name  string `csv:"name"`
@@ -79,7 +79,7 @@ func TestUnitCsvRoundTrip(t *testing.T) {
 	t.Run("TSV tab-delimited round trip", func(t *testing.T) {
 		check(t, testScenario{
 			name: "TSV tab-delimited round trip",
-			opts: Options{Comma: '\t'},
+			opts: Options{Comma: optionalz.Present[rune]('\t')},
 			items: []userRow{
 				{ID: 10, Name: "Charlie", Email: "charlie@example.com"},
 			},
@@ -135,7 +135,7 @@ func TestUnitCsvErrStop(t *testing.T) {
 			collected = append(collected, values...)
 			if len(collected) >= s.stopAfter {
 				written := len(collected)
-				return &flowziospec.ErrStop{Written: &written}
+				return &flowziospec.ErrStop{Written: optionalz.Present(written)}
 			}
 			return nil
 		}
@@ -197,7 +197,7 @@ func TestUnitCsvContextCancellation(t *testing.T) {
 }
 
 func TestUnitNewCoder(t *testing.T) {
-	coder := NewCoder[userRow](Options{Comma: ','})
+	coder := NewCoder[userRow](Options{Comma: optionalz.Present[rune](',')})
 	require.NotNil(t, coder)
 	require.NotNil(t, coder.Encoder)
 	require.NotNil(t, coder.Decoder)

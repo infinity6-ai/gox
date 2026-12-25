@@ -6,6 +6,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/element"
 )
 
@@ -75,10 +76,10 @@ func (s *sliceSplit[T]) Read(ctx context.Context, out []T, max int) (int, error)
 	return count, nil
 }
 
-func (s *sliceSplit[T]) ElementTotal() (int, bool) {
+func (s *sliceSplit[T]) ElementTotal() optionalz.Optional[int] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.items) - s.cursor, true
+	return optionalz.Present(len(s.items) - s.cursor)
 }
 
 func (s *sliceSplit[T]) IsOrdered() bool {

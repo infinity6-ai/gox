@@ -7,6 +7,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -58,7 +59,7 @@ func (m *FlatMapPipe[In, Out]) GetName() string {
 	return fmt.Sprintf("flatmapped(%s)", m.in.GetName())
 }
 
-func (m *FlatMapPipe[In, Out]) GetSplitTotal() (int, bool) {
+func (m *FlatMapPipe[In, Out]) GetSplitTotal() optionalz.Optional[int] {
 	return m.in.GetSplitTotal()
 }
 
@@ -165,8 +166,8 @@ func (s *FlatMapSplit[In, Out]) fetch(ctx context.Context, out []Out, max int) (
 	return written, nil
 }
 
-func (s *FlatMapSplit[In, Out]) ElementTotal() (int, bool) {
-	return 0, false
+func (s *FlatMapSplit[In, Out]) ElementTotal() optionalz.Optional[int] {
+	return optionalz.Empty[int]()
 }
 
 func (s *FlatMapSplit[In, Out]) IsOrdered() bool {

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -143,7 +144,7 @@ func (b *BroadcastBranch[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T
 	return b.broadcaster.readSplits(ctx, b.branchID, dst)
 }
 
-func (b *BroadcastBranch[T]) GetSplitTotal() (int, bool) {
+func (b *BroadcastBranch[T]) GetSplitTotal() optionalz.Optional[int] {
 	return b.broadcaster.in.GetSplitTotal()
 }
 

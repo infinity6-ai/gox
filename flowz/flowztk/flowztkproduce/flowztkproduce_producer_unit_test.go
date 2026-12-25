@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/internal/mockstate"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
@@ -57,15 +58,15 @@ func TestUnitProducer(t *testing.T) {
 				st.beginCall.Add(1)
 				return st, Control{}, nil
 			},
-			NextSplit: func(ctx context.Context, params PipeParams, src *SourceState) ([]int, bool, error) {
+			NextSplit: func(ctx context.Context, params PipeParams, src *SourceState) (optionalz.Optional[[]int], error) {
 				src.mu.Lock()
 				defer src.mu.Unlock()
 				if src.cursor >= len(src.descriptors) {
-					return nil, false, nil
+					return optionalz.Empty[[]int](), nil
 				}
 				item := src.descriptors[src.cursor]
 				src.cursor++
-				return item, true, nil
+				return optionalz.Present(item), nil
 			},
 			Produce: func(ctx context.Context, params SplitParams, desc []int, emit func([]int) error) error {
 				if len(desc) > 0 {
@@ -190,7 +191,7 @@ func TestUnitProducerBackpressure(t *testing.T) {
 			SplitsOrdered:    true,
 		},
 		BeginProduce: func(ctx context.Context) (*int, Control, error) { return new(int), Control{}, nil },
-		NextSplit:    func(ctx context.Context, params PipeParams, src *int) (int, bool, error) { return 1, true, nil },
+		NextSplit:    func(ctx context.Context, params PipeParams, src *int) (optionalz.Optional[int], error) { return optionalz.Present(1), nil },
 		Produce:      func(ctx context.Context, params SplitParams, desc int, emit func([]int) error) error { return nil },
 	}
 
@@ -258,15 +259,15 @@ func TestUnitProducerErrors(t *testing.T) {
 				}
 				return new(int), Control{}, nil
 			},
-			NextSplit: func(ctx context.Context, params PipeParams, src *int) (int, bool, error) {
+			NextSplit: func(ctx context.Context, params PipeParams, src *int) (optionalz.Optional[int], error) {
 				if s.hookToFail == "NextSplit" {
-					return 0, false, fmt.Errorf("injected NextSplit err")
+					return optionalz.Empty[int](), fmt.Errorf("injected NextSplit err")
 				}
 				if calledCount > 0 {
-					return 0, false, nil
+					return optionalz.Empty[int](), nil
 				}
 				calledCount++
-				return 42, true, nil
+				return optionalz.Present(42), nil
 			},
 			Produce: func(ctx context.Context, params SplitParams, desc int, emit func([]int) error) error {
 				if s.hookToFail == "Produce" {
@@ -348,13 +349,13 @@ func TestUnitProducerLifecycleManual(t *testing.T) {
 		BeginProduce: func(ctx context.Context) (*int, Control, error) {
 			return new(int), Control{SplitsOrdered: true}, nil
 		},
-		NextSplit: func(ctx context.Context, params PipeParams, src *int) ([]int, bool, error) {
+		NextSplit: func(ctx context.Context, params PipeParams, src *int) (optionalz.Optional[[]int], error) {
 			if cursor >= len(descriptors) {
-				return nil, false, nil
+				return optionalz.Empty[[]int](), nil
 			}
 			val := descriptors[cursor]
 			cursor++
-			return val, true, nil
+			return optionalz.Present(val), nil
 		},
 		Produce: func(ctx context.Context, params SplitParams, desc []int, emit func([]int) error) error {
 			return emit(desc)

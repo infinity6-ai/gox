@@ -8,6 +8,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/dynchan"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -79,11 +80,11 @@ func (b *BufferPipe[T]) GetName() string {
 	return fmt.Sprintf("buffered(%s)", b.in.GetName())
 }
 
-func (b *BufferPipe[T]) GetSplitTotal() (int, bool) {
+func (b *BufferPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.upstreamEOF {
-		return b.ch.Len(), true
+		return optionalz.Present(b.ch.Len())
 	}
 	return b.in.GetSplitTotal()
 }

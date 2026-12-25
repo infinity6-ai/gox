@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/flowz/metric"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 )
 
@@ -82,15 +83,15 @@ func (p *slicePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 	return n, nil
 }
 
-func (p *slicePipe[T]) GetSplitTotal() (int, bool) {
+func (p *slicePipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	rem := len(p.items) - p.cursor
 	if rem <= 0 {
-		return 0, true
+		return optionalz.Present(0)
 	}
 	splits := (rem + p.batchSize - 1) / p.batchSize
-	return splits, true
+	return optionalz.Present(splits)
 }
 
 func (p *slicePipe[T]) IsSplitsOrdered() bool {

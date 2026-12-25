@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/errorz/must"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziocsv"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziogzip"
@@ -114,7 +115,7 @@ func GetCoderByName[T any](name string) (*flowziospec.Coder[T], error) {
 	case "csv":
 		return flowziocsv.NewCoder[T](flowziocsv.Options{}), nil
 	case "tsv":
-		return flowziocsv.NewCoder[T](flowziocsv.Options{Comma: '\t'}), nil
+		return flowziocsv.NewCoder[T](flowziocsv.Options{Comma: optionalz.Present[rune]('\t')}), nil
 	}
 
 	return nil, fmt.Errorf("coder not found for format %q and type %v", name, typ)

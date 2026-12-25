@@ -38,11 +38,11 @@ func TestUnitChanPipeFromChan(t *testing.T) {
 		require.True(t, p.IsElementsOrdered())
 
 		if len(s.items) > 0 {
-			count, known := p.GetSplitTotal()
+			count, known := p.GetSplitTotal().Get()
 			require.False(t, known)
 			require.Equal(t, 0, count)
 		} else {
-			count, known := p.GetSplitTotal()
+			count, known := p.GetSplitTotal().Get()
 			require.True(t, known)
 			require.Equal(t, 0, count)
 		}

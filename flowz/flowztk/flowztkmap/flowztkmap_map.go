@@ -7,6 +7,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -56,7 +57,7 @@ func (m *MapPipe[In, Out]) GetName() string {
 	return fmt.Sprintf("mapped(%s)", m.in.GetName())
 }
 
-func (m *MapPipe[In, Out]) GetSplitTotal() (int, bool) {
+func (m *MapPipe[In, Out]) GetSplitTotal() optionalz.Optional[int] {
 	return m.in.GetSplitTotal()
 }
 
@@ -144,7 +145,7 @@ func (s *MapSplit[In, Out]) Read(ctx context.Context, out []Out, max int) (int, 
 	return 0, err
 }
 
-func (s *MapSplit[In, Out]) ElementTotal() (int, bool) {
+func (s *MapSplit[In, Out]) ElementTotal() optionalz.Optional[int] {
 	return s.sp.ElementTotal()
 }
 
@@ -164,7 +165,7 @@ func (s *MapSplit[In, Out]) ByteSize() int {
 	if sizer, ok := s.sp.(element.Sizer); ok {
 		return sizer.ByteSize()
 	}
-	rem, _ := s.sp.ElementTotal()
+	rem, _ := s.sp.ElementTotal().Get()
 	if rem <= 0 {
 		rem = 1
 	}

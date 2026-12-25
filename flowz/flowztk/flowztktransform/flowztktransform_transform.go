@@ -258,7 +258,7 @@ func (t *Transform[In, Out, S]) RoutineDemand(ctx context.Context) int {
 	active := t.ActiveRoutines()
 	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal().Get(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF worker
 		}
 		return 0

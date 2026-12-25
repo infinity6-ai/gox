@@ -80,7 +80,7 @@ func (t *reduceByKeyTask[K, V]) RoutineDemand(ctx context.Context) int {
 	active := t.ActiveRoutines()
 	ready := t.in.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.in.GetSplitTotal(); known && count == 0 && active == 0 {
+		if count, known := t.in.GetSplitTotal().Get(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0

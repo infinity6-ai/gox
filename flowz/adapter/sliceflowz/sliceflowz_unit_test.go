@@ -20,7 +20,7 @@ func TestUnitSlicePipeNewSplit(t *testing.T) {
 
 		split := NewSplit([]int{1, 2, 3}, true)
 		require.True(t, split.IsOrdered())
-		total, ok := split.ElementTotal()
+		total, ok := split.ElementTotal().Get()
 		require.True(t, ok)
 		require.Equal(t, 3, total)
 
@@ -65,7 +65,7 @@ func TestUnitSlicePipeNewPipe(t *testing.T) {
 		require.Equal(t, s.itemCount, readyAware.IsReadyToRead())
 		require.False(t, readyAware.IsFull())
 
-		count, exact := p.GetSplitTotal()
+		count, exact := p.GetSplitTotal().Get()
 		require.True(t, exact)
 		require.Equal(t, s.expectedBatches, count)
 

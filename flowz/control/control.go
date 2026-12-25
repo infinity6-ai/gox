@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -12,12 +13,12 @@ type Options struct {
 	InitialConcurrency int           // Starting worker concurrency (default: 4)
 	MinConcurrency     int           // Minimum concurrency floor (default: 1)
 	MaxConcurrency     int           // Maximum concurrency ceiling (default: 64)
-	InitialBufferBytes int64         // Starting buffer limit in bytes (default: 1 MB)
-	MinBufferBytes     int64         // Minimum buffer limit floor (default: 64 KB)
-	MaxBufferBytes     int64         // Maximum buffer limit ceiling (default: 50 MB)
-	LatencyBaseline    time.Duration // Target latency baseline (e.g. 50ms)
-	ErrorThreshold     float64       // Error ratio triggering decrease (default: 0.05)
-	CooldownTicks      int           // Ticks to pause increases after decrease (default: 3)
+	InitialBufferBytes int64                               // Starting buffer limit in bytes (default: 1 MB)
+	MinBufferBytes     int64                               // Minimum buffer limit floor (default: 64 KB)
+	MaxBufferBytes     int64                               // Maximum buffer limit ceiling (default: 50 MB)
+	LatencyBaseline    optionalz.Optional[time.Duration]   // Target latency baseline (e.g. 50ms)
+	ErrorThreshold     float64                             // Error ratio triggering decrease (default: 0.05)
+	CooldownTicks      int                                 // Ticks to pause increases after decrease (default: 3)
 }
 
 // Recommendation captures the output of one evaluation cycle of the controller.
@@ -38,9 +39,8 @@ type AdaptiveController struct {
 	currentConcurrency int
 	currentBufferBytes int64
 
-	prevSnapshot metric.TelemetrySnapshot
+	prevSnapshot optionalz.Optional[metric.TelemetrySnapshot]
 	prevDeltaOut int64
-	hasPrev      bool
 	cooldownRem  int
 }
 
@@ -60,11 +60,11 @@ func (c *AdaptiveController) Evaluate(snap metric.TelemetrySnapshot) Recommendat
 	defer c.mu.Unlock()
 
 	var deltaIn, deltaOut, deltaErrors, deltaLatencyNs int64
-	if c.hasPrev {
-		deltaIn = snap.ElementsIn - c.prevSnapshot.ElementsIn
-		deltaOut = snap.ElementsOut - c.prevSnapshot.ElementsOut
-		deltaErrors = snap.Errors - c.prevSnapshot.Errors
-		deltaLatencyNs = snap.TotalLatencyNs - c.prevSnapshot.TotalLatencyNs
+	if prev, ok := c.prevSnapshot.Get(); ok {
+		deltaIn = snap.ElementsIn - prev.ElementsIn
+		deltaOut = snap.ElementsOut - prev.ElementsOut
+		deltaErrors = snap.Errors - prev.Errors
+		deltaLatencyNs = snap.TotalLatencyNs - prev.TotalLatencyNs
 	} else {
 		deltaIn = snap.ElementsIn
 		deltaOut = snap.ElementsOut
@@ -97,7 +97,10 @@ func (c *AdaptiveController) Evaluate(snap metric.TelemetrySnapshot) Recommendat
 	}
 
 	// 1. Multiplicative Decrease: error ratio exceeds threshold or latency > 2x baseline
-	latencySpiked := c.opts.LatencyBaseline > 0 && avgLatencyNs > 2*c.opts.LatencyBaseline.Nanoseconds()
+	latencySpiked := false
+	if baseline, ok := c.opts.LatencyBaseline.Get(); ok && avgLatencyNs > 2*baseline.Nanoseconds() {
+		latencySpiked = true
+	}
 	errorSpiked := errorRatio > c.opts.ErrorThreshold
 
 	if errorSpiked || latencySpiked {
@@ -115,9 +118,12 @@ func (c *AdaptiveController) Evaluate(snap metric.TelemetrySnapshot) Recommendat
 		c.cooldownRem--
 	} else {
 		// 2. Additive Increase: healthy error ratio, latency <= baseline, saturated workers, throughput rises > 2%
-		latencyHealthy := c.opts.LatencyBaseline <= 0 || avgLatencyNs <= c.opts.LatencyBaseline.Nanoseconds()
+		latencyHealthy := true
+		if baseline, ok := c.opts.LatencyBaseline.Get(); ok && avgLatencyNs > baseline.Nanoseconds() {
+			latencyHealthy = false
+		}
 		workersSaturated := snap.InFlight >= int64(c.currentConcurrency)
-		throughputRising := !c.hasPrev || deltaOut > (c.prevDeltaOut*102)/100
+		throughputRising := !c.prevSnapshot.IsPresent() || deltaOut > (c.prevDeltaOut*102)/100
 
 		if latencyHealthy && workersSaturated && throughputRising {
 			if c.currentConcurrency < c.opts.MaxConcurrency {
@@ -153,9 +159,8 @@ func (c *AdaptiveController) Evaluate(snap metric.TelemetrySnapshot) Recommendat
 		}
 	}
 
-	c.prevSnapshot = snap
+	c.prevSnapshot = optionalz.Present(snap)
 	c.prevDeltaOut = deltaOut
-	c.hasPrev = true
 
 	return rec
 }

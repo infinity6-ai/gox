@@ -1,6 +1,10 @@
 package flowz
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+)
 
 // Concurrency represents an optional stage concurrency ceiling.
 // A value <= 0 represents unconstrained concurrency (deferring to scheduler capacity).
@@ -9,6 +13,14 @@ type Concurrency int
 // IsNull reports whether concurrency was left unspecified or unconstrained (<= 0).
 func (c Concurrency) IsNull() bool {
 	return c <= 0
+}
+
+// Optional returns an optionalz.Optional[int] representation of the concurrency limit.
+func (c Concurrency) Optional() optionalz.Optional[int] {
+	if c <= 0 {
+		return optionalz.Empty[int]()
+	}
+	return optionalz.Present(int(c))
 }
 
 // Get resolves the effective concurrency clamped between [minVal, maxVal].

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -29,7 +30,7 @@ const (
 // Span represents an active distributed trace unit within the pipeline.
 type Span interface {
 	ID() string
-	ParentID() string
+	ParentID() optionalz.Optional[string]
 	Type() SpanType
 	Stage() StageInfo
 
@@ -77,8 +78,11 @@ func (s *localSpan) ID() string {
 	return s.id
 }
 
-func (s *localSpan) ParentID() string {
-	return s.parentID
+func (s *localSpan) ParentID() optionalz.Optional[string] {
+	if s.parentID == "" {
+		return optionalz.Empty[string]()
+	}
+	return optionalz.Present(s.parentID)
 }
 
 func (s *localSpan) Type() SpanType {

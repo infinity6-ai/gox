@@ -301,7 +301,7 @@ func (t *EnricherTask) RoutineDemand(ctx context.Context) int {
 	active := t.ActiveRoutines()
 	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal().Get(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0
@@ -474,7 +474,7 @@ func (t *AggregatorTask) RoutineDemand(ctx context.Context) int {
 	active := t.ActiveRoutines()
 	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal().Get(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0
@@ -649,7 +649,7 @@ func (t *SinkTask) RoutineDemand(ctx context.Context) int {
 	active := t.ActiveRoutines()
 	ready := t.inPipe.IsReadyNewSplits()
 	if ready <= 0 {
-		if count, known := t.inPipe.GetSplitTotal(); known && count == 0 && active == 0 {
+		if count, known := t.inPipe.GetSplitTotal().Get(); known && count == 0 && active == 0 {
 			return 1 // Claim EOF
 		}
 		return 0

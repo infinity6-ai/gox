@@ -4,6 +4,7 @@ package flowztkproduce
 import (
 	"context"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 )
 
@@ -46,8 +47,8 @@ type Options[T any, S any, D any] struct {
 	DeferProduce func(ctx context.Context, params PipeParams, src S)
 
 	// NextSplit peels off the next split descriptor D from source S under synchronization.
-	// Returns (desc, true, nil) on next work unit, or (zero, false, nil) when all splits are exhausted.
-	NextSplit func(ctx context.Context, params PipeParams, src S) (D, bool, error)
+	// Returns an empty optional to signal that all splits are exhausted.
+	NextSplit func(ctx context.Context, params PipeParams, src S) (optionalz.Optional[D], error)
 
 	// Produce generates stream elements for descriptor D using the vectorized emit writer.
 	Produce func(ctx context.Context, params SplitParams, desc D, emit func(batch []T) error) error

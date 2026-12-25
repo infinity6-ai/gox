@@ -8,6 +8,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -133,12 +134,12 @@ func (p *transformPipe[I, O, S, P]) GetName() string {
 	return fmt.Sprintf("transformv2(%s)", p.in.GetName())
 }
 
-func (p *transformPipe[I, O, S, P]) GetSplitTotal() (int, bool) {
+func (p *transformPipe[I, O, S, P]) GetSplitTotal() optionalz.Optional[int] {
 	if p.hasPipeConfig {
-		if p.pipeConfig.SplitTotal != nil {
-			return *p.pipeConfig.SplitTotal, true
+		if p.pipeConfig.SplitTotal.IsPresent() {
+			return p.pipeConfig.SplitTotal
 		}
-		return 0, false
+		return optionalz.Empty[int]()
 	}
 	return p.in.GetSplitTotal()
 }
@@ -321,12 +322,12 @@ func (s *transformSplit[I, O, S, P]) Close() error {
 	return nil
 }
 
-func (s *transformSplit[I, O, S, P]) ElementTotal() (int, bool) {
+func (s *transformSplit[I, O, S, P]) ElementTotal() optionalz.Optional[int] {
 	if s.hasSplitConfig {
-		if s.splitConfig.ElementTotal != nil {
-			return *s.splitConfig.ElementTotal, true
+		if s.splitConfig.ElementTotal.IsPresent() {
+			return s.splitConfig.ElementTotal
 		}
-		return 0, false
+		return optionalz.Empty[int]()
 	}
 	return s.sp.ElementTotal()
 }

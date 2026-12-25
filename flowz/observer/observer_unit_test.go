@@ -27,7 +27,7 @@ func TestUnitSpanLifecycle(t *testing.T) {
 
 		span := NewSpan("span_1", "root", SpanTypeSplit, stage)
 		require.Equal(t, "span_1", span.ID())
-		require.Equal(t, "root", span.ParentID())
+		require.Equal(t, "root", span.ParentID().Must())
 		require.Equal(t, SpanTypeSplit, span.Type())
 		require.Equal(t, stage, span.Stage())
 		require.False(t, span.StartTime().IsZero())

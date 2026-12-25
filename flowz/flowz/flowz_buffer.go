@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/infinity6-ai/gox/flowz/dynchan"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -74,7 +75,7 @@ func (p *pipeBuffer[T]) SendSplits(ctx context.Context, splits []Split[T]) (int,
 		}
 		sent++
 		count := 1
-		if l, ok := split.ElementTotal(); ok && l > 0 {
+		if l, ok := split.ElementTotal().Get(); ok && l > 0 {
 			count = l
 		}
 		p.metrics.ElementsIn.Add(int64(count))
@@ -99,7 +100,7 @@ func (p *pipeBuffer[T]) ReadSplits(ctx context.Context, dst []Split[T]) (int, er
 	if n > 0 {
 		totalItems := 0
 		for i := 0; i < n; i++ {
-			if l, ok := dst[i].ElementTotal(); ok && l > 0 {
+			if l, ok := dst[i].ElementTotal().Get(); ok && l > 0 {
 				totalItems += l
 			} else {
 				totalItems++
@@ -113,11 +114,11 @@ func (p *pipeBuffer[T]) ReadSplits(ctx context.Context, dst []Split[T]) (int, er
 	return n, err
 }
 
-func (p *pipeBuffer[T]) GetSplitTotal() (int, bool) {
+func (p *pipeBuffer[T]) GetSplitTotal() optionalz.Optional[int] {
 	if p.closed.Load() {
-		return p.ch.Len(), true
+		return optionalz.Present(p.ch.Len())
 	}
-	return p.ch.Len(), false
+	return optionalz.Empty[int]()
 }
 
 func (p *pipeBuffer[T]) IsSplitsOrdered() bool {

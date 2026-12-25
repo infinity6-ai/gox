@@ -7,6 +7,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziondjson"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/stretchr/testify/require"
@@ -102,7 +103,7 @@ func TestUnitNDJSONEarlyStop(t *testing.T) {
 				received = append(received, v)
 				written++
 				if written >= s.stopAfter {
-					return &flowziospec.ErrStop{Written: &written}
+					return &flowziospec.ErrStop{Written: optionalz.Present(written)}
 				}
 			}
 			return nil
@@ -115,7 +116,7 @@ func TestUnitNDJSONEarlyStop(t *testing.T) {
 		require.Error(t, err)
 		require.True(t, errors.As(err, &stopErr))
 		require.NotNil(t, stopErr.Written)
-		require.Equal(t, s.stopAfter, *stopErr.Written)
+		require.Equal(t, s.stopAfter, stopErr.Written.Must())
 		require.Equal(t, s.stopAfter, len(received))
 	}
 

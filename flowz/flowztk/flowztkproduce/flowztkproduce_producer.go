@@ -258,10 +258,11 @@ func (p *Producer[T, S, D]) claimNextDescriptor(ctx context.Context) (D, int, Pi
 		return zero, 0, PipeParams{}, Control{}, fmt.Errorf("producer next split: NextSplit is required")
 	}
 
-	desc, hasNext, err := p.opts.NextSplit(ctx, pipeParams, p.source)
+	optDesc, err := p.opts.NextSplit(ctx, pipeParams, p.source)
 	if err != nil {
 		return zero, 0, PipeParams{}, Control{}, fmt.Errorf("producer next split: %w", err)
 	}
+	desc, hasNext := optDesc.Get()
 	if !hasNext {
 		p.exhausted = true
 		return zero, 0, PipeParams{}, Control{}, io.EOF

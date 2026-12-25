@@ -7,6 +7,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -58,7 +59,7 @@ func (f *FilterPipe[T]) GetName() string {
 	return fmt.Sprintf("filtered(%s)", f.in.GetName())
 }
 
-func (f *FilterPipe[T]) GetSplitTotal() (int, bool) {
+func (f *FilterPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	return f.in.GetSplitTotal()
 }
 
@@ -142,8 +143,8 @@ func (s *FilterSplit[T]) fetch(ctx context.Context, out []T, max int) (int, erro
 	return n, nil
 }
 
-func (s *FilterSplit[T]) ElementTotal() (int, bool) {
-	return 0, false
+func (s *FilterSplit[T]) ElementTotal() optionalz.Optional[int] {
+	return optionalz.Empty[int]()
 }
 
 func (s *FilterSplit[T]) IsOrdered() bool {

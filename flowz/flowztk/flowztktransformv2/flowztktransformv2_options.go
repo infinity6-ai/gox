@@ -17,6 +17,7 @@ package flowztktransformv2
 import (
 	"context"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 )
 
@@ -61,8 +62,8 @@ type SplitState[I, S, P any] struct {
 
 // PipeConfig specifies stage-wide configuration overrides and state P returned by BeginPipe.
 type PipeConfig[P any] struct {
-	// SplitTotal specifies the total split count if known, or nil if unknown (GetSplitTotal returns 0, false).
-	SplitTotal *int
+	// SplitTotal specifies the total split count if known, or an empty optional if unknown.
+	SplitTotal optionalz.Optional[int]
 
 	// SplitsOrdered indicates whether splits emitted by this pipe maintain sequential ordering.
 	SplitsOrdered bool
@@ -76,8 +77,8 @@ type PipeConfig[P any] struct {
 
 // SplitConfig specifies split-scoped configuration overrides and state S returned by BeginSplits.
 type SplitConfig[S any] struct {
-	// ElementTotal specifies the total element count for this split, or nil if unknown (ElementTotal returns 0, false).
-	ElementTotal *int
+	// ElementTotal specifies the total element count for this split, or an empty optional if unknown.
+	ElementTotal optionalz.Optional[int]
 
 	// State holds the split-local state initialized for this split.
 	State S

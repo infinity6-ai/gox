@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +27,7 @@ func TestUnitControlMultiplicativeDecrease(t *testing.T) {
 			InitialConcurrency: s.initialConcur,
 			MinConcurrency:     1,
 			MaxConcurrency:     32,
-			LatencyBaseline:    10 * time.Millisecond,
+			LatencyBaseline:    optionalz.Present(10 * time.Millisecond),
 			ErrorThreshold:     0.05,
 		})
 
@@ -79,7 +80,7 @@ func TestUnitControlAdditiveIncrease(t *testing.T) {
 			InitialConcurrency: 4,
 			MinConcurrency:     1,
 			MaxConcurrency:     16,
-			LatencyBaseline:    50 * time.Millisecond,
+			LatencyBaseline:    optionalz.Present(50 * time.Millisecond),
 			ErrorThreshold:     0.05,
 			CooldownTicks:      2,
 		})

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -119,7 +120,7 @@ func (m *MergePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 	return 0, nil
 }
 
-func (m *MergePipe[T]) GetSplitTotal() (int, bool) {
+func (m *MergePipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	total := 0
@@ -127,13 +128,13 @@ func (m *MergePipe[T]) GetSplitTotal() (int, bool) {
 		if m.isEOF[i] {
 			continue
 		}
-		count, ok := in.GetSplitTotal()
+		count, ok := in.GetSplitTotal().Get()
 		if !ok {
-			return 0, false
+			return optionalz.Empty[int]()
 		}
 		total += count
 	}
-	return total, true
+	return optionalz.Present(total)
 }
 
 func (m *MergePipe[T]) IsSplitsOrdered() bool {
@@ -199,7 +200,7 @@ func (EmptyPipe[T]) GetName() string { return "empty" }
 func (EmptyPipe[T]) ReadSplits(context.Context, []flowz.Split[T]) (int, error) {
 	return 0, io.EOF
 }
-func (EmptyPipe[T]) GetSplitTotal() (int, bool)           { return 0, true }
+func (EmptyPipe[T]) GetSplitTotal() optionalz.Optional[int]           { return optionalz.Present(0) }
 func (EmptyPipe[T]) IsSplitsOrdered() bool                { return true }
 func (EmptyPipe[T]) IsElementsOrdered() bool              { return true }
 func (EmptyPipe[T]) GetMetrics() metric.TelemetrySnapshot { return metric.TelemetrySnapshot{} }

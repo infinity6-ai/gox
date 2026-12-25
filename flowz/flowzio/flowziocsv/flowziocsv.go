@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/csvz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 )
@@ -21,11 +22,11 @@ type Options struct {
 	//   - If Headers is empty, headers are derived from RecordHeaderProvider, struct tags, or map keys.
 	Headers []string
 
-	// Comma is the field delimiter. Defaults to ',' if 0 (e.g. '\t' for TSV).
-	Comma rune
+	// Comma is the field delimiter. Defaults to ',' if not present (e.g. '\t' for TSV).
+	Comma optionalz.Optional[rune]
 
-	// Comment, if not 0, is the comment character. Lines beginning with Comment without preceding whitespace are ignored.
-	Comment rune
+	// Comment, if present, is the comment character. Lines beginning with Comment without preceding whitespace are ignored.
+	Comment optionalz.Optional[rune]
 
 	// LazyQuotes, if true, allows quotes to appear in unquoted fields and non-doubled quotes in quoted fields.
 	LazyQuotes bool
@@ -33,21 +34,34 @@ type Options struct {
 	// TrimLeadingSpace, if true, trims leading whitespace from fields.
 	TrimLeadingSpace bool
 
-	// FieldsPerRecord is the number of expected fields per record. If 0, behaves leniently.
-	FieldsPerRecord int
+	// FieldsPerRecord is the number of expected fields per record. If not present, behaves leniently.
+	FieldsPerRecord optionalz.Optional[int]
 
 	// UseCRLF, if true, writes \r\n instead of \n as line terminator.
 	UseCRLF bool
 }
 
 func (o Options) toCsvz() csvz.Options {
+	comma := ','
+	if v, ok := o.Comma.Get(); ok {
+		comma = v
+	}
+	var comment rune
+	if v, ok := o.Comment.Get(); ok {
+		comment = v
+	}
+	fpr := 0
+	if v, ok := o.FieldsPerRecord.Get(); ok {
+		fpr = v
+	}
+
 	return csvz.Options{
 		Headers:          o.Headers,
-		Comma:            o.Comma,
-		Comment:          o.Comment,
+		Comma:            comma,
+		Comment:          comment,
 		LazyQuotes:       o.LazyQuotes,
 		TrimLeadingSpace: o.TrimLeadingSpace,
-		FieldsPerRecord:  o.FieldsPerRecord,
+		FieldsPerRecord:  fpr,
 		UseCRLF:          o.UseCRLF,
 	}
 }
