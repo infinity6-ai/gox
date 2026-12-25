@@ -97,7 +97,7 @@ func (b *BroadcastBroadcaster[T]) readSplits(ctx context.Context, branchID int, 
 	return n, nil
 }
 
-func (b *BroadcastBroadcaster[T]) readySplits(branchID int) int {
+func (b *BroadcastBroadcaster[T]) isReadyNewSplits(branchID int) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	queued := len(b.queues[branchID])
@@ -110,7 +110,7 @@ func (b *BroadcastBroadcaster[T]) readySplits(branchID int) int {
 	return b.in.IsReadyNewSplits()
 }
 
-func (b *BroadcastBroadcaster[T]) readyToRead(branchID int) int {
+func (b *BroadcastBroadcaster[T]) isReadyToRead(branchID int) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	queued := len(b.queues[branchID])
@@ -160,11 +160,11 @@ func (b *BroadcastBranch[T]) GetMetrics() metric.TelemetrySnapshot {
 }
 
 func (b *BroadcastBranch[T]) IsReadyNewSplits() int {
-	return b.broadcaster.readySplits(b.branchID)
+	return b.broadcaster.isReadyNewSplits(b.branchID)
 }
 
 func (b *BroadcastBranch[T]) IsReadyToRead() int {
-	return b.broadcaster.readyToRead(b.branchID)
+	return b.broadcaster.isReadyToRead(b.branchID)
 }
 
 func (b *BroadcastBranch[T]) IsFull() bool {

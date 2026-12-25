@@ -232,12 +232,6 @@ func (s *Scheduler) emitTick(entries []taskStateEntry) {
 			snap := np.GetMetrics()
 			snap.ActiveWorkers = activeWorkers
 			stageSnaps = append(stageSnaps, metric.NewStageSnapshotWithWorkers(e.task.Name(), snap, activeWorkers))
-		} else if np, ok := e.task.(interface {
-			Metrics() metric.TelemetrySnapshot
-		}); ok {
-			snap := np.Metrics()
-			snap.ActiveWorkers = activeWorkers
-			stageSnaps = append(stageSnaps, metric.NewStageSnapshotWithWorkers(e.task.Name(), snap, activeWorkers))
 		}
 	}
 	if len(stageSnaps) > 0 {

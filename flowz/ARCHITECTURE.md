@@ -144,9 +144,9 @@ A [`flowz.Split[T]`](flowz/flowz_pipe.go) represents an active or bounded cursor
 
 In alignment with Go's `io.Pipe()` and the Interface Segregation Principle, `flowz` separates the **Consumer** from the **Producer**:
 
-- **[`flowz.Pipe[T]`](flowz/flowz.go):** The read-only consumer interface of a stage. Exposes `ReadSplits(ctx, dst)`, split ordering constraints (`IsSplitsOrdered`, `IsElementsOrdered`), and point-in-time telemetry (`Metrics()`). Pure transforms only implement `Pipe[T]` and never expose dummy write methods.
-- **[`flowz.PipeWriter[T]`](flowz/flowz.go):** The producer interface used to push data into a pipe buffer via `SendSplits(ctx, splits)`. Also exposes runtime progress markers (`SetTotalElements`, `SetTotalWork`, `SetWorkDone`).
-- **[`flowz.ReadinessAware`](flowz/flowz.go):** Core interface embedded into `Pipe[T]` for non-blocking scheduling queries (`ReadyNewSplits()`, `ReadyToRead()`, `IsFull()`).
+- **[`flowz.Pipe[T]`](flowz/flowz.go):** The read-only consumer interface of a stage. Exposes `ReadSplits(ctx, dst)`, split ordering constraints (`IsSplitsOrdered`, `IsElementsOrdered`), total splits query (`GetSplitTotal`), and point-in-time telemetry (`GetMetrics()`). Pure transforms only implement `Pipe[T]` and never expose dummy write methods.
+- **[`flowz.PipeWriter[T]`](flowz/flowz.go):** The producer interface used to push data into a pipe buffer via `SendSplits(ctx, splits)` and retrieve the read-only consumer via `GetPipe()`. Also exposes runtime progress markers (`SetTotalElements`, `SetTotalWork`, `SetWorkDone`).
+- **[`flowz.ReadinessAware`](flowz/flowz.go):** Core interface embedded into `Pipe[T]` for non-blocking scheduling queries (`IsReadyNewSplits()`, `IsReadyToRead()`, `IsFull()`).
 
 ### 4.3 Backpressure & Buffer Drain Semantics
 
@@ -226,12 +226,12 @@ The [`scheduler.Scheduler`](scheduler/scheduler.go) does not manage pipeline top
 The `Scheduler` remains decoupled from DAG structures. Complex fan-in and fan-out topologies manage their own demand semantics through `RoutineDemand()`:
 
 ### 7.1 Fan-In / Merge (Consume from ANY pipe)
-- **Readiness:** Advertises demand whenever `PipeA.ReadyNewSplits() + PipeB.ReadyNewSplits() > 0`.
+- **Readiness:** Advertises demand whenever `PipeA.IsReadyNewSplits() + PipeB.IsReadyNewSplits() > 0`.
 - **Execution:** Worker pulls from whichever pipe currently has ready splits.
 
 ### 7.2 Zip / Join (Consume from ALL pipes in tandem)
 - **Co-Readiness Gate:** Advertises demand if and only if **both** inputs have data:  
-  `PipeA.ReadyNewSplits() > 0 && PipeB.ReadyNewSplits() > 0`.
+  `PipeA.IsReadyNewSplits() > 0 && PipeB.IsReadyNewSplits() > 0`.
 - **Deadlock Immunity:** Prevents a worker from consuming from `PipeA` and hanging indefinitely while waiting for `PipeB` to produce data.
 
 ### 7.3 Fan-Out / Demux & Broadcast (Produce to MULTIPLE pipes)

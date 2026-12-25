@@ -53,7 +53,7 @@ func (m *MergePipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (in
 
 	totalRead := 0
 
-	// Pass 1: Prioritize branches that have ReadyNewSplits() > 0 without blocking
+	// Pass 1: Prioritize branches that have IsReadyNewSplits() > 0 without blocking
 	for i := 0; i < len(m.inputs) && totalRead < len(dst); i++ {
 		idx := (m.nextIdx + i) % len(m.inputs)
 		if m.isEOF[idx] {

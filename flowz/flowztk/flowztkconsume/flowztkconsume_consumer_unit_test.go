@@ -254,7 +254,7 @@ func TestUnitConsumerBackpressure(t *testing.T) {
 		delete(c.pending, 2)
 	}()
 
-	// With an empty pipe and SplitCount not at EOF, RoutineDemand returns 0 splits available
+	// With an empty pipe and GetSplitTotal not at EOF, RoutineDemand returns 0 splits available
 	// But let's add a split and verify demand is positive
 	sp := flowz.NewSliceSplit([]int{1, 2}, true)
 	_, err := pw.SendSplits(ctx, []flowz.Split[int]{sp})
