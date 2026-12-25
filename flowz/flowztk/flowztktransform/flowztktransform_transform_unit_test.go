@@ -1,4 +1,4 @@
-package flowztktransformv2
+package flowztktransform
 
 import (
 	"context"
@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/stretchr/testify/require"
 )
@@ -213,12 +213,12 @@ func TestUnitTransformV2EndSplit(t *testing.T) {
 
 func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 	type testScenario struct {
-		name                 string
-		splitTotalOverride   optionalz.Optional[int]
-		splitsOrdered        bool
-		elementsOrdered      bool
-		elementTotalOverride optionalz.Optional[int]
-		wantSplitTotalKnown  bool
+		name                  string
+		splitTotalOverride    optionalz.Optional[int]
+		splitsOrdered         bool
+		elementsOrdered       bool
+		elementTotalOverride  optionalz.Optional[int]
+		wantSplitTotalKnown   bool
 		wantElementTotalKnown bool
 	}
 

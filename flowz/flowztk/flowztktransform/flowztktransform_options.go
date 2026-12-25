@@ -12,7 +12,7 @@
 //   - EndSplit: Executed CONCURRENTLY across worker goroutines as different splits reach upstream EOF.
 //   - DeferSplit: Executed CONCURRENTLY across worker goroutines as different splits are closed.
 //   - DeferPipe: Executed once, non-concurrently, when the pipe reaches EOF or is closed.
-package flowztktransformv2
+package flowztktransform
 
 import (
 	"context"
