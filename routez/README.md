@@ -220,7 +220,7 @@ The `apiclientz` package provides a way to generate type-safe client functions f
 Here's how you can use `apiclientz.Get()` to create and use an API client:
 
 ```go
-// From schemazsamplefraction_test.go
+// From schemazsamplefraction_unit_test.go
 // Assuming 'c' is an httpzclient.Client instance configured to reach your server
 // and routezsamplefraction.Api() returns the apiz.Api definition for your endpoint.
 
