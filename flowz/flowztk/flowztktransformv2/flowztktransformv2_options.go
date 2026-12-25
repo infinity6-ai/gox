@@ -30,8 +30,8 @@ type SplitState[I, S, P any] struct {
 // PipeConfig specifies stage-wide configuration overrides and state P returned by BeginPipe.
 type PipeConfig[P any] struct {
 	SplitTotal      *int
-	SplitsOrdered   *bool
-	ElementsOrdered *bool
+	SplitsOrdered   bool
+	ElementsOrdered bool
 	State           P
 }
 

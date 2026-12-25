@@ -40,7 +40,9 @@ func TestUnitTransformV2(t *testing.T) {
 				require.NotNil(t, params.OutputPipe)
 				multiplier := s.multiplier
 				return PipeConfig[*int]{
-					State: &multiplier,
+					SplitsOrdered:   true,
+					ElementsOrdered: true,
+					State:           &multiplier,
 				}, nil
 			},
 			DeferPipe: func(ctx context.Context, state PipeState[*int]) {
@@ -212,9 +214,11 @@ func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 	type testScenario struct {
 		name                 string
 		splitTotalOverride   *int
-		splitsOrdered        *bool
-		elementsOrdered      *bool
+		splitsOrdered        bool
+		elementsOrdered      bool
 		elementTotalOverride *int
+		wantSplitTotalKnown  bool
+		wantElementTotalKnown bool
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -255,37 +259,47 @@ func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 		sp := splitBuf[0]
 		defer sp.Close()
 
-		if s.splitTotalOverride != nil {
-			total, ok := outPipe.GetSplitTotal()
-			require.True(t, ok)
+		total, ok := outPipe.GetSplitTotal()
+		require.Equal(t, s.wantSplitTotalKnown, ok)
+		if s.wantSplitTotalKnown {
 			require.Equal(t, *s.splitTotalOverride, total)
 		}
-		if s.splitsOrdered != nil {
-			require.Equal(t, *s.splitsOrdered, outPipe.IsSplitsOrdered())
-		}
-		if s.elementsOrdered != nil {
-			require.Equal(t, *s.elementsOrdered, outPipe.IsElementsOrdered())
-			require.Equal(t, *s.elementsOrdered, sp.IsOrdered())
-		}
-		if s.elementTotalOverride != nil {
-			count, ok := sp.Len()
-			require.True(t, ok)
-			require.Equal(t, *s.elementTotalOverride, count)
+
+		require.Equal(t, s.splitsOrdered, outPipe.IsSplitsOrdered())
+		require.Equal(t, s.elementsOrdered, outPipe.IsElementsOrdered())
+		require.Equal(t, s.elementsOrdered, sp.IsOrdered())
+
+		elemCount, elemOk := sp.Len()
+		require.Equal(t, s.wantElementTotalKnown, elemOk)
+		if s.wantElementTotalKnown {
+			require.Equal(t, *s.elementTotalOverride, elemCount)
 		}
 	}
 
 	totalSplits := 42
-	splitsOrdered := false
-	elementsOrdered := true
 	elemTotal := 100
 
-	t.Run("Scenario_ConfigOverrides", func(t *testing.T) {
+	t.Run("Scenario_KnownTotalsAndOrdered", func(t *testing.T) {
 		check(t, testScenario{
-			name:                 "Overrides applied correctly",
-			splitTotalOverride:   &totalSplits,
-			splitsOrdered:        &splitsOrdered,
-			elementsOrdered:      &elementsOrdered,
-			elementTotalOverride: &elemTotal,
+			name:                  "Known totals and true ordering",
+			splitTotalOverride:    &totalSplits,
+			splitsOrdered:         true,
+			elementsOrdered:       true,
+			elementTotalOverride:  &elemTotal,
+			wantSplitTotalKnown:   true,
+			wantElementTotalKnown: true,
+		})
+	})
+
+	t.Run("Scenario_UnknownTotalsAndUnordered", func(t *testing.T) {
+		check(t, testScenario{
+			name:                  "Nil totals mean unknown and false ordering",
+			splitTotalOverride:    nil,
+			splitsOrdered:         false,
+			elementsOrdered:       false,
+			elementTotalOverride:  nil,
+			wantSplitTotalKnown:   false,
+			wantElementTotalKnown: false,
 		})
 	})
 }

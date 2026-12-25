@@ -25,15 +25,16 @@ func Transform[I, O, S, P any](in flowz.Pipe[I], opts Options[I, O, S, P]) flowz
 }
 
 type transformPipe[I, O, S, P any] struct {
-	mu         sync.Mutex
-	in         flowz.Pipe[I]
-	opts       Options[I, O, S, P]
-	initOnce   sync.Once
-	initErr    error
-	pipeConfig PipeConfig[P]
-	pipeState  P
-	pipeClosed bool
-	metrics    metric.AtomicMetrics
+	mu            sync.Mutex
+	in            flowz.Pipe[I]
+	opts          Options[I, O, S, P]
+	initOnce      sync.Once
+	initErr       error
+	hasPipeConfig bool
+	pipeConfig    PipeConfig[P]
+	pipeState     P
+	pipeClosed    bool
+	metrics       metric.AtomicMetrics
 }
 
 func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.Split[O]) (int, error) {
@@ -48,7 +49,10 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 				OutputPipe: p,
 			}
 			p.pipeConfig, p.initErr = p.opts.BeginPipe(ctx, params)
-			p.pipeState = p.pipeConfig.State
+			if p.initErr == nil {
+				p.hasPipeConfig = true
+				p.pipeState = p.pipeConfig.State
+			}
 		}
 	})
 	if p.initErr != nil {
@@ -77,6 +81,7 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 		State: p.pipeState,
 	}
 
+	hasSplitConfig := false
 	if p.opts.BeginSplits != nil {
 		infos := make([]flowz.SplitInfo, n)
 		for i := 0; i < n; i++ {
@@ -89,10 +94,11 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 			}
 			return 0, fmt.Errorf("transform pipe begin splits: %w", err)
 		}
+		hasSplitConfig = true
 	}
 
 	for i := 0; i < n; i++ {
-		dst[i] = newTransformSplit(inSplits[i], p.opts, pipeState, splitConfigs[i])
+		dst[i] = newTransformSplit(inSplits[i], p.opts, pipeState, hasSplitConfig, splitConfigs[i])
 		p.metrics.ElementsOut.Add(1)
 	}
 
@@ -128,22 +134,25 @@ func (p *transformPipe[I, O, S, P]) GetName() string {
 }
 
 func (p *transformPipe[I, O, S, P]) GetSplitTotal() (int, bool) {
-	if p.pipeConfig.SplitTotal != nil {
-		return *p.pipeConfig.SplitTotal, true
+	if p.hasPipeConfig {
+		if p.pipeConfig.SplitTotal != nil {
+			return *p.pipeConfig.SplitTotal, true
+		}
+		return 0, false
 	}
 	return p.in.GetSplitTotal()
 }
 
 func (p *transformPipe[I, O, S, P]) IsSplitsOrdered() bool {
-	if p.pipeConfig.SplitsOrdered != nil {
-		return *p.pipeConfig.SplitsOrdered
+	if p.hasPipeConfig {
+		return p.pipeConfig.SplitsOrdered
 	}
 	return p.in.IsSplitsOrdered()
 }
 
 func (p *transformPipe[I, O, S, P]) IsElementsOrdered() bool {
-	if p.pipeConfig.ElementsOrdered != nil {
-		return *p.pipeConfig.ElementsOrdered
+	if p.hasPipeConfig {
+		return p.pipeConfig.ElementsOrdered
 	}
 	return p.in.IsElementsOrdered()
 }
@@ -166,27 +175,30 @@ func (p *transformPipe[I, O, S, P]) IsFull() bool {
 
 type transformSplit[I, O, S, P any] struct {
 	flowz.MemoryFetcher[O]
-	sp          flowz.Split[I]
-	opts        Options[I, O, S, P]
-	pipeState   PipeState[P]
-	splitConfig SplitConfig[S]
-	mu          sync.Mutex
-	upstreamEOF bool
-	ended       bool
-	closed      bool
+	sp             flowz.Split[I]
+	opts           Options[I, O, S, P]
+	pipeState      PipeState[P]
+	hasSplitConfig bool
+	splitConfig    SplitConfig[S]
+	mu             sync.Mutex
+	upstreamEOF    bool
+	ended          bool
+	closed         bool
 }
 
 func newTransformSplit[I, O, S, P any](
 	sp flowz.Split[I],
 	opts Options[I, O, S, P],
 	pipeState PipeState[P],
+	hasSplitConfig bool,
 	splitConfig SplitConfig[S],
 ) flowz.Split[O] {
 	s := &transformSplit[I, O, S, P]{
-		sp:          sp,
-		opts:        opts,
-		pipeState:   pipeState,
-		splitConfig: splitConfig,
+		sp:             sp,
+		opts:           opts,
+		pipeState:      pipeState,
+		hasSplitConfig: hasSplitConfig,
+		splitConfig:    splitConfig,
 	}
 	s.MemoryFetcher.FetchFn = s.fetch
 	return s
@@ -310,8 +322,11 @@ func (s *transformSplit[I, O, S, P]) Close() error {
 }
 
 func (s *transformSplit[I, O, S, P]) Len() (int, bool) {
-	if s.splitConfig.ElementTotal != nil {
-		return *s.splitConfig.ElementTotal, true
+	if s.hasSplitConfig {
+		if s.splitConfig.ElementTotal != nil {
+			return *s.splitConfig.ElementTotal, true
+		}
+		return 0, false
 	}
 	return s.sp.Len()
 }
