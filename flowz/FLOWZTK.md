@@ -27,11 +27,11 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztksort`** | `KWayMerge` | **`flowztktransformn.New`** | $O(N \log K)$ streaming external merge of $K$ pre-sorted streams using an internal min-heap |
-| **`flowztkmap`** | `Map`, `MapOptional` | Custom `MapPipe` / `MapSplit` | 1-to-1 element projection and optional filtering |
-| **`flowztkfilter`** | `Filter` | Custom `FilterPipe` / `FilterSplit` | Lazy predicate-based element filtering |
-| **`flowztkflatmap`** | `FlatMap` | Custom `FlatMapPipe` / `FlatMapSplit` | 1-to-N element flattening |
-| **`flowztktap`** | `Tap` | Custom `TapPipe` / `TapSplit` | Transparent side-effect inspector on element streams |
-| **`flowztkmerge`** | `Merge` | Custom `MergePipe` | Round-robin non-blocking multiplexer for homogeneous streams |
+| **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
+| **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
+| **`flowztkflatmap`** | `FlatMap` | **`flowztktransform.New`** | 1-to-N element flattening |
+| **`flowztktap`** | `Tap` | **`flowztktransform.New`** | Transparent side-effect inspector on element streams |
+| **`flowztkmerge`** | `Merge` | Custom `MergePipe` | Round-robin non-blocking multiplexer for homogeneous streams (split pointer routing) |
 | **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
 | **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
 
@@ -62,6 +62,7 @@ These stages manage active background worker routines registered with and schedu
    If a pull source performs slow I/O (e.g. disk or network) and downstream processing is CPU-bound, insert `flowztkbuffer.Buffer(...)` to allow pre-fetching up to `MaxBytes` without turning the stage into a complex `task.Task`.
 3. **Deadlock Immunity via Co-Readiness (`ReadinessAll`):**
    Multi-input stages that require lockstep correlation (`Zip`, `KWayMerge`) must use `ReadinessAll` so `IsReadyNewSplits()` returns 0 if any active branch is empty, preventing worker threads from blocking and deadlocking single-threaded runs (`MaxRoutines = 1`).
-4. **Refactoring Opportunities:**
-   - `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` can be simplified into ~15-line factory functions delegating to `flowztktransform.New`, eliminating redundant `Pipe` and `Split` struct boilerplate.
-   - `flowztkfold` can be implemented as an active aggregation stage using `task.Base`.
+4. **Refactoring History:**
+   - `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` have been consolidated onto `flowztktransform.New`, eliminating over 600 lines of duplicate struct and interface boilerplate while retaining 100% API and behavioral compatibility.
+   - `flowztkmerge` retains custom split-level pointer routing for maximum throughput without opening splits.
+   - `flowztkfold` remains the only pending active aggregation stub.
