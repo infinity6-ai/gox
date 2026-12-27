@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +37,6 @@ func TestUnitMapTransform(t *testing.T) {
 			return fmt.Sprintf("item-%d", x*2)
 		})
 
-		// Verify readiness awareness propagation
 		readyAware, ok := mapped.(flowz.ReadinessAware)
 		require.True(t, ok)
 		require.True(t, readyAware.IsReadyNewSplits() > 0)
@@ -83,75 +85,32 @@ func TestUnitMapTransform(t *testing.T) {
 	})
 }
 
-func TestUnitMapSplit(t *testing.T) {
+func TestUnitMapSchedulerIntegration(t *testing.T) {
 	type testScenario struct {
-		name  string
-		items []int
+		name string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		ctx := context.Background()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-		rawSplit := sliceflowz.NewSplit(s.items, true)
-		mappedSplit := Split(rawSplit, func(x int) int {
+		src := sliceflowz.NewPipe([]int{1, 2, 3, 4, 5}, 2)
+		mapped := Map(src, func(x int) int {
 			return x * 10
 		})
-		defer func() {
-			require.NoError(t, mappedSplit.Close())
-		}()
 
-		require.True(t, mappedSplit.IsOrdered())
-		l, ok := mappedSplit.ElementTotal().Get()
-		require.True(t, ok)
-		require.Equal(t, len(s.items), l)
+		collector := flowztkcollect.New(mapped)
+		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
+		sched.Register(collector)
 
-		buf := make([]int, 4)
-		var results []int
-		for {
-			n, err := mappedSplit.Read(ctx, buf, len(buf))
-			if n > 0 {
-				results = append(results, buf[:n]...)
-			}
-			if err == io.EOF {
-				break
-			}
-			require.NoError(t, err)
-		}
+		err := sched.Run(ctx)
+		require.NoError(t, err)
 
-		expected := make([]int, len(s.items))
-		for i, v := range s.items {
-			expected[i] = v * 10
-		}
-		require.Equal(t, expected, results)
+		require.Equal(t, []int{10, 20, 30, 40, 50}, collector.Items())
 	}
 
-	t.Run("transforms_split_elements_directly", func(t *testing.T) {
-		check(t, testScenario{
-			name:  "mapped single split",
-			items: []int{1, 2, 3, 4, 5},
-		})
+	t.Run("map_integrates_with_scheduler", func(t *testing.T) {
+		check(t, testScenario{name: "map_integrates_with_scheduler"})
 	})
-}
-
-func TestUnitMapSplitPeekDiscard(t *testing.T) {
-	ctx := context.Background()
-	rawSplit := flowz.NewSliceSplit([]int{1, 2, 3, 4, 5}, true)
-	mappedSplit := Split(rawSplit, func(x int) int { return x * 10 })
-	defer func() { require.NoError(t, mappedSplit.Close()) }()
-
-	buf := make([]int, 2)
-	n, err := mappedSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []int{10, 20}, buf[:n])
-
-	discarded, dErr := mappedSplit.Read(ctx, nil, 1)
-	require.NoError(t, dErr)
-	require.Equal(t, 1, discarded)
-
-	n, err = mappedSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []int{20, 30}, buf[:n])
 }

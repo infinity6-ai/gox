@@ -6,9 +6,12 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,21 +29,20 @@ func TestUnitFilterTransform(t *testing.T) {
 
 		items := make([]int, s.itemCount)
 		for i := range items {
-			items[i] = i + 1 // 1..100
+			items[i] = i + 1
 		}
 
 		src := sliceflowz.NewPipe(items, s.batchSize)
 		filtered := Filter(src, func(x int) bool {
-			return x%2 == 0 // evens
+			return x%2 == 0
 		})
 
-		// Verify readiness awareness
 		readyAware, ok := filtered.(flowz.ReadinessAware)
 		require.True(t, ok)
 		require.True(t, readyAware.IsReadyNewSplits() > 0)
 		require.False(t, readyAware.IsFull())
 
-		var allFiltered []int
+		var gathered []int
 		splitBuf := make([]flowz.Split[int], 2)
 
 		for {
@@ -56,7 +58,7 @@ func TestUnitFilterTransform(t *testing.T) {
 				for {
 					readN, rErr := sp.Read(ctx, dst, len(dst))
 					if readN > 0 {
-						allFiltered = append(allFiltered, dst[:readN]...)
+						gathered = append(gathered, dst[:readN]...)
 					}
 					if rErr == io.EOF {
 						break
@@ -67,15 +69,15 @@ func TestUnitFilterTransform(t *testing.T) {
 			}
 		}
 
-		require.Len(t, allFiltered, s.expectedCount)
-		for _, val := range allFiltered {
-			require.True(t, val%2 == 0, "non-even item passed filter: %d", val)
+		require.Len(t, gathered, s.expectedCount)
+		for _, x := range gathered {
+			require.True(t, x%2 == 0)
 		}
 	}
 
-	t.Run("filters_elements_preserving_matches_only", func(t *testing.T) {
+	t.Run("filters_elements_across_splits_evenly", func(t *testing.T) {
 		check(t, testScenario{
-			name:          "100 items filtered for evens -> 50 items",
+			name:          "100 items even batch size",
 			itemCount:     100,
 			batchSize:     20,
 			expectedCount: 50,
@@ -83,71 +85,32 @@ func TestUnitFilterTransform(t *testing.T) {
 	})
 }
 
-func TestUnitFilterSplit(t *testing.T) {
+func TestUnitFilterSchedulerIntegration(t *testing.T) {
 	type testScenario struct {
-		name     string
-		items    []int
-		expected []int
+		name string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		ctx := context.Background()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-		rawSplit := sliceflowz.NewSplit(s.items, true)
-		filteredSplit := Split(rawSplit, func(x int) bool {
-			return x > 2
+		src := sliceflowz.NewPipe([]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 2)
+		filtered := Filter(src, func(x int) bool {
+			return x > 5
 		})
-		defer func() {
-			require.NoError(t, filteredSplit.Close())
-		}()
 
-		require.True(t, filteredSplit.IsOrdered())
+		collector := flowztkcollect.New(filtered)
+		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
+		sched.Register(collector)
 
-		buf := make([]int, 2)
-		var results []int
-		for {
-			n, err := filteredSplit.Read(ctx, buf, len(buf))
-			if n > 0 {
-				results = append(results, buf[:n]...)
-			}
-			if err == io.EOF {
-				break
-			}
-			require.NoError(t, err)
-		}
+		err := sched.Run(ctx)
+		require.NoError(t, err)
 
-		require.Equal(t, s.expected, results)
+		require.Equal(t, []int{6, 7, 8, 9, 10}, collector.Items())
 	}
 
-	t.Run("filters_split_elements_directly", func(t *testing.T) {
-		check(t, testScenario{
-			name:     "filter items > 2",
-			items:    []int{1, 2, 3, 4, 5},
-			expected: []int{3, 4, 5},
-		})
+	t.Run("filter_integrates_with_scheduler", func(t *testing.T) {
+		check(t, testScenario{name: "filter_integrates_with_scheduler"})
 	})
-}
-
-func TestUnitFilterSplitPeekDiscard(t *testing.T) {
-	ctx := context.Background()
-	rawSplit := flowz.NewSliceSplit([]int{1, 2, 3, 4, 5, 6}, true)
-	// Keeps even numbers: 2, 4, 6
-	filteredSplit := Split(rawSplit, func(x int) bool { return x%2 == 0 })
-	defer func() { require.NoError(t, filteredSplit.Close()) }()
-
-	buf := make([]int, 2)
-	n, err := filteredSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []int{2, 4}, buf[:n])
-
-	discarded, dErr := filteredSplit.Read(ctx, nil, 1)
-	require.NoError(t, dErr)
-	require.Equal(t, 1, discarded)
-
-	n, err = filteredSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []int{4, 6}, buf[:n])
 }

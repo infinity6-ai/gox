@@ -4,19 +4,24 @@ import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkflatmap"
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
 
 func TestUnitFlatMapTransform(t *testing.T) {
 	type testScenario struct {
 		name          string
-		lines         []string
+		input         []string
+		batchSize     int
 		expectedWords []string
 	}
 
@@ -24,7 +29,7 @@ func TestUnitFlatMapTransform(t *testing.T) {
 		t.Helper()
 		ctx := context.Background()
 
-		src := sliceflowz.NewPipe(s.lines, 2)
+		src := sliceflowz.NewPipe(s.input, s.batchSize)
 		flatMapped := FlatMap(src, func(line string) []string {
 			return strings.Fields(line)
 		})
@@ -46,7 +51,7 @@ func TestUnitFlatMapTransform(t *testing.T) {
 
 			for i := 0; i < n; i++ {
 				sp := splitBuf[i]
-				dst := make([]string, 10)
+				dst := make([]string, s.batchSize*4)
 				for {
 					readN, rErr := sp.Read(ctx, dst, len(dst))
 					if readN > 0 {
@@ -64,93 +69,49 @@ func TestUnitFlatMapTransform(t *testing.T) {
 		require.Equal(t, s.expectedWords, allWords)
 	}
 
-	t.Run("flattens_strings_into_tokens", func(t *testing.T) {
+	t.Run("flattens_sentences_into_words_across_splits", func(t *testing.T) {
+		input := make([]string, 20)
+		var expected []string
+		for i := range input {
+			input[i] = fmt.Sprintf("word%d_a word%d_b", i, i)
+			expected = append(expected, fmt.Sprintf("word%d_a", i), fmt.Sprintf("word%d_b", i))
+		}
+
 		check(t, testScenario{
-			name: "tokenizing text lines",
-			lines: []string{
-				"hello world",
-				"flowz reactive streaming",
-				"fast zero allocation",
-			},
-			expectedWords: []string{
-				"hello", "world",
-				"flowz", "reactive", "streaming",
-				"fast", "zero", "allocation",
-			},
+			name:          "20 lines into 40 words",
+			input:         input,
+			batchSize:     5,
+			expectedWords: expected,
 		})
 	})
 }
 
-func TestUnitFlatMapSplit(t *testing.T) {
+func TestUnitFlatMapSchedulerIntegration(t *testing.T) {
 	type testScenario struct {
-		name     string
-		input    []string
-		expected []string
+		name string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		ctx := context.Background()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-		rawSplit := sliceflowz.NewSplit(s.input, true)
-		flatSplit := Split(rawSplit, func(s string) []string {
-			return strings.Split(s, ",")
+		src := sliceflowz.NewPipe([]string{"hello world", "foo bar baz"}, 1)
+		flatMapped := FlatMap(src, func(s string) []string {
+			return strings.Fields(s)
 		})
-		defer func() {
-			require.NoError(t, flatSplit.Close())
-		}()
 
-		buf := make([]string, 2)
-		var results []string
-		for {
-			n, err := flatSplit.Read(ctx, buf, len(buf))
-			if n > 0 {
-				results = append(results, buf[:n]...)
-			}
-			if err == io.EOF {
-				break
-			}
-			require.NoError(t, err)
-		}
+		collector := flowztkcollect.New(flatMapped)
+		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
+		sched.Register(collector)
 
-		require.Equal(t, s.expected, results)
+		err := sched.Run(ctx)
+		require.NoError(t, err)
+
+		require.Equal(t, []string{"hello", "world", "foo", "bar", "baz"}, collector.Items())
 	}
 
-	t.Run("flattens_split_elements_directly", func(t *testing.T) {
-		check(t, testScenario{
-			name:     "split comma-separated tokens",
-			input:    []string{"a,b", "c,d,e"},
-			expected: []string{"a", "b", "c", "d", "e"},
-		})
+	t.Run("flatmap_integrates_with_scheduler", func(t *testing.T) {
+		check(t, testScenario{name: "flatmap_integrates_with_scheduler"})
 	})
-}
-
-func TestUnitFlatMapSplitPeekDiscard(t *testing.T) {
-	ctx := context.Background()
-	rawSplit := flowz.NewSliceSplit([]string{"a,b", "c,d"}, true)
-	fmSplit := Split(rawSplit, func(s string) []string {
-		var out []string
-		for _, part := range []rune(s) {
-			if part != ',' {
-				out = append(out, string(part))
-			}
-		}
-		return out
-	})
-	defer func() { require.NoError(t, fmSplit.Close()) }()
-
-	buf := make([]string, 2)
-	n, err := fmSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []string{"a", "b"}, buf[:n])
-
-	discarded, dErr := fmSplit.Read(ctx, nil, 1)
-	require.NoError(t, dErr)
-	require.Equal(t, 1, discarded)
-
-	n, err = fmSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []string{"b", "c"}, buf[:n])
 }

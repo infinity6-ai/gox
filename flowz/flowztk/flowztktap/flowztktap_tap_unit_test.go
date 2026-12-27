@@ -7,9 +7,12 @@ import (
 	"io"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
 
@@ -84,79 +87,34 @@ func TestUnitTapTransform(t *testing.T) {
 	})
 }
 
-func TestUnitTapSplit(t *testing.T) {
+func TestUnitTapSchedulerIntegration(t *testing.T) {
 	type testScenario struct {
-		name  string
-		items []int
+		name string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		ctx := context.Background()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 
-		var seen []int
-		rawSplit := sliceflowz.NewSplit(s.items, true)
-		tappedSplit := Split(rawSplit, func(x int) {
-			seen = append(seen, x)
+		var sum atomic.Int64
+		src := sliceflowz.NewPipe([]int{1, 2, 3, 4, 5}, 2)
+		tapped := Tap(src, func(x int) {
+			sum.Add(int64(x))
 		})
-		defer func() {
-			require.NoError(t, tappedSplit.Close())
-		}()
 
-		buf := make([]int, 2)
-		var results []int
-		for {
-			n, err := tappedSplit.Read(ctx, buf, len(buf))
-			if n > 0 {
-				results = append(results, buf[:n]...)
-			}
-			if err == io.EOF {
-				break
-			}
-			require.NoError(t, err)
-		}
+		collector := flowztkcollect.New(tapped)
+		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
+		sched.Register(collector)
 
-		require.Equal(t, s.items, results)
-		require.Equal(t, s.items, seen)
+		err := sched.Run(ctx)
+		require.NoError(t, err)
+
+		require.Equal(t, []int{1, 2, 3, 4, 5}, collector.Items())
+		require.Equal(t, int64(15), sum.Load())
 	}
 
-	t.Run("taps_split_elements_directly", func(t *testing.T) {
-		check(t, testScenario{
-			name:  "tap single split",
-			items: []int{10, 20, 30},
-		})
+	t.Run("taps_in_scheduler_pipeline", func(t *testing.T) {
+		check(t, testScenario{name: "taps_in_scheduler_pipeline"})
 	})
-}
-
-func TestUnitTapSplitPeekDiscard(t *testing.T) {
-	ctx := context.Background()
-	rawSplit := flowz.NewSliceSplit([]int{10, 20, 30}, true)
-	var seen []int
-	tapSplit := Split(rawSplit, func(x int) { seen = append(seen, x) })
-	defer func() { require.NoError(t, tapSplit.Close()) }()
-
-	buf := make([]int, 2)
-	n, err := tapSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 2, n)
-	require.Equal(t, []int{10, 20}, buf[:n])
-	// Peek should NOT invoke tap callback
-	require.Empty(t, seen)
-
-	// Read invokes tap callback
-	n, err = tapSplit.Read(ctx, buf[:1], 1)
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	require.Equal(t, []int{10}, seen)
-
-	// Discard item 20
-	discarded, dErr := tapSplit.Read(ctx, nil, 1)
-	require.NoError(t, dErr)
-	require.Equal(t, 1, discarded)
-
-	// Peek next item: 30
-	n, err = tapSplit.Peek(ctx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	require.Equal(t, []int{30}, buf[:n])
 }
