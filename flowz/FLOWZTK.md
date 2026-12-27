@@ -49,7 +49,6 @@ These stages manage active background worker routines registered with and schedu
 | **`flowztkio`** | `FromLines` | `task.Base` + `PipeWriter` | Background I/O scanner pushing lines into an asynchronous buffered pipe |
 | **`flowztkcluster`** | `NewTask` | `task.Base` + Frame IO | Distributes work splits over network frames to remote cluster workers |
 | **`flowztkcloudrun`** | `NewTask` | `task.Base` + HTTP/2 | Dispatches work splits over HTTP to Google Cloud Run instances |
-| **`flowztkfold`** | `Fold` | *Stub* | Global aggregation and reduction task (pending implementation) |
 
 ---
 
@@ -66,4 +65,3 @@ These stages manage active background worker routines registered with and schedu
    - **Multi-Input Coordination on `flowztktransformn`:** `flowztkzip` (`Zip2`, `Zip3`, `Zip`) and `flowztksort.KWayMerge` are built on top of `flowztktransformn.New`, enforcing deadlock-free barrier co-readiness.
    - **Pure Pull-Based I/O on `genflowz`:** `flowztkio.Lines` provides a synchronous pull generator on `genflowz.FromFunc`, requiring 0 background goroutines and 0 channel buffers.
    - **Split-Level Pointer Routing:** `flowztkmerge` explicitly retains custom split-level pointer routing for maximum throughput without opening splits.
-   - **Pending Roadmap:** `flowztkfold` remains the only pending active aggregation stub.
