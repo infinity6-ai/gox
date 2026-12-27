@@ -68,3 +68,51 @@ func TestUnitLineScanner(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitLinesPull(t *testing.T) {
+	type testScenario struct {
+		name          string
+		input         string
+		batchSize     int
+		expectedLines []string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		reader := strings.NewReader(s.input)
+		pipe := Lines(reader, s.batchSize)
+		collector := flowztkcollect.New(pipe)
+
+		sched := scheduler.New(scheduler.Options{
+			MaxRoutines: 2,
+		})
+		// Notice: Only collector is registered, no producer task!
+		sched.Register(collector)
+
+		err := sched.Run(ctx)
+		require.NoError(t, err)
+
+		require.Equal(t, s.expectedLines, collector.Items())
+	}
+
+	t.Run("Scenario_Lines_Pull_Stream", func(t *testing.T) {
+		check(t, testScenario{
+			name:          "pull stream lines without task",
+			input:         "apple\nbanana\ncherry\ndate",
+			batchSize:     2,
+			expectedLines: []string{"apple", "banana", "cherry", "date"},
+		})
+	})
+
+	t.Run("Scenario_Lines_Pull_Empty", func(t *testing.T) {
+		check(t, testScenario{
+			name:          "pull stream empty",
+			input:         "",
+			batchSize:     2,
+			expectedLines: []string{},
+		})
+	})
+}
