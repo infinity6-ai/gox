@@ -25,7 +25,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | :--- | :--- | :---: | :--- |
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
-| **`flowztksort`** | `KWayMerge` | **`flowztktransformn.New`** | $O(N \log K)$ streaming external merge of $K$ pre-sorted streams using an internal min-heap |
+| **`flowztksortkway`** | `Merge`, `KWayMerge` | **`flowztktransformn.New`** | $O(N \log K)$ streaming external merge of $K$ pre-sorted streams using an internal min-heap |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
 | **`flowztkflatmap`** | `FlatMap` | **`flowztktransform.New`** | 1-to-N element flattening |
@@ -62,6 +62,6 @@ These stages manage active background worker routines registered with and schedu
    Multi-input stages that require lockstep correlation (`Zip`, `KWayMerge`) must use `ReadinessAll` so `IsReadyNewSplits()` returns 0 if any active branch is empty, preventing worker threads from blocking and deadlocking single-threaded runs (`MaxRoutines = 1`).
 4. **Refactoring History & Design Invariants:**
    - **Unary Transforms Purely on `flowztktransform` (Option B Complete):** `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` now purely operate at the `flowz.Pipe[T]` abstraction via `flowztktransform.New`. All legacy standalone `Split` functions and redundant custom structs (`MapSplit`, `MapOptSplit`, `FilterSplit`, `FlatMapSplit`, `TapSplit`) have been completely deleted, eliminating over 800 lines of boilerplate with zero duplicated `MemoryFetcher` logic.
-   - **Multi-Input Coordination on `flowztktransformn`:** `flowztkzip` (`Zip2`, `Zip3`, `Zip`) and `flowztksort.KWayMerge` are built on top of `flowztktransformn.New`, enforcing deadlock-free barrier co-readiness.
+   - **Multi-Input Coordination on `flowztktransformn`:** `flowztkzip` (`Zip2`, `Zip3`, `Zip`) and `flowztksortkway.Merge` are built on top of `flowztktransformn.New`, enforcing deadlock-free barrier co-readiness.
    - **Pure Pull-Based I/O on `genflowz`:** `flowztkio.Lines` provides a synchronous pull generator on `genflowz.FromFunc`, requiring 0 background goroutines and 0 channel buffers.
    - **Split-Level Pointer Routing:** `flowztkmerge` explicitly retains custom split-level pointer routing for maximum throughput without opening splits.
