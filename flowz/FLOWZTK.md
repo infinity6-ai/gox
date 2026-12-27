@@ -1,0 +1,67 @@
+# `flowztk` Architecture & Stage Inventory
+
+`flowztk` provides a rich toolkit of stream operators, adapters, I/O bridges, and runnable tasks built on top of `flowz` core abstractions.
+
+---
+
+## 1. Foundational Engines (Low-Level Primitives)
+
+These core engines form the structural foundation of the pipeline algebra:
+
+| Engine Package | Abstraction | Topological Role | Concurrency & Execution Model |
+| :--- | :--- | :--- | :--- |
+| **`adapter/genflowz`** | `flowz.Pipe[O]` | **0-to-1 Origin:** Creates pull pipes from scratch (closures, iterators, I/O streams) | Synchronous pull on caller stack (0 background goroutines, 0 channel buffers) |
+| **`flowztk/flowztktransform`** | `flowz.Pipe[O]` | **1-to-1 Unary Decorator:** Decorates an upstream pipe with lazy split & element hooks | Synchronous pull with vectorized zero-allocation lookahead buffering |
+| **`flowztk/flowztktransformn`** | `flowz.Pipe[O]` | **N-to-1 Multi-Input:** Coordinated multi-stream lockstep (`ReadinessAll`) and fan-in (`ReadinessAny`) | Barrier and arbitrated co-readiness pull engine |
+| **`flowz/task` (`task.Base`)** | `task.Task` | **Active Scheduled Task:** Background worker routines orchestrated by `scheduler.Scheduler` | Multi-goroutine worker pool with backpressure via `dynchan.DynChan` |
+
+---
+
+## 2. Pull Transforms & Stage Adapters (Zero-Goroutine Pipes)
+
+These stages are pull-based and execute directly on the consumer's call stack without spawning uncoordinated goroutines or allocating channel buffers:
+
+| Package | Key Functions | Underlying Engine | Description |
+| :--- | :--- | :---: | :--- |
+| **`flowztkstep`** | `Step`, `Transform` | **`flowztktransform.New`** | Custom stateful and batch element processing via push `emit` closures |
+| **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
+| **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
+| **`flowztksort`** | `KWayMerge` | **`flowztktransformn.New`** | $O(N \log K)$ streaming external merge of $K$ pre-sorted streams using an internal min-heap |
+| **`flowztkmap`** | `Map`, `MapOptional` | Custom `MapPipe` / `MapSplit` | 1-to-1 element projection and optional filtering |
+| **`flowztkfilter`** | `Filter` | Custom `FilterPipe` / `FilterSplit` | Lazy predicate-based element filtering |
+| **`flowztkflatmap`** | `FlatMap` | Custom `FlatMapPipe` / `FlatMapSplit` | 1-to-N element flattening |
+| **`flowztktap`** | `Tap` | Custom `TapPipe` / `TapSplit` | Transparent side-effect inspector on element streams |
+| **`flowztkmerge`** | `Merge` | Custom `MergePipe` | Round-robin non-blocking multiplexer for homogeneous streams |
+| **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
+| **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
+
+---
+
+## 3. Active Sinks & Scheduled Tasks (`task.Task` + `task.Base`)
+
+These stages manage active background worker routines registered with and scheduled by `scheduler.Scheduler`:
+
+| Package | Key Functions | Underlying Primitives | Description |
+| :--- | :--- | :---: | :--- |
+| **`flowztkcollect`** | `New` (`Collector`), `First` | `task.Base` | Drains upstream pipe into an in-memory slice or extracts the first element |
+| **`flowztkkey`** | `Reduce` | `task.Base` + `PipeWriter` | Key-partitioned aggregation and stateful reductions |
+| **`flowztksort`** | `TopN` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
+| **`flowztkchan`** | `ToChan` | `task.Base` | Drains pipe elements into native Go receive channels (`chan<- T`) |
+| **`flowztkio`** | `FromLines` | `task.Base` + `PipeWriter` | Background I/O scanner pushing lines into an asynchronous buffered pipe |
+| **`flowztkcluster`** | `NewTask` | `task.Base` + Frame IO | Distributes work splits over network frames to remote cluster workers |
+| **`flowztkcloudrun`** | `NewTask` | `task.Base` + HTTP/2 | Dispatches work splits over HTTP to Google Cloud Run instances |
+| **`flowztkfold`** | `Fold` | *Stub* | Global aggregation and reduction task (pending implementation) |
+
+---
+
+## 4. Architectural Patterns & Best Practices
+
+1. **Pull-First Default:**
+   Always prefer pull-based decorators (`genflowz`, `flowztktransform`, `flowztktransformn`) over active `task.Task` stages when data can be processed on the caller's stack. Pull stages require zero scheduler overhead, allocate no background goroutines, and provide natural synchronous backpressure.
+2. **Buffer When Decoupling I/O and CPU:**
+   If a pull source performs slow I/O (e.g. disk or network) and downstream processing is CPU-bound, insert `flowztkbuffer.Buffer(...)` to allow pre-fetching up to `MaxBytes` without turning the stage into a complex `task.Task`.
+3. **Deadlock Immunity via Co-Readiness (`ReadinessAll`):**
+   Multi-input stages that require lockstep correlation (`Zip`, `KWayMerge`) must use `ReadinessAll` so `IsReadyNewSplits()` returns 0 if any active branch is empty, preventing worker threads from blocking and deadlocking single-threaded runs (`MaxRoutines = 1`).
+4. **Refactoring Opportunities:**
+   - `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` can be simplified into ~15-line factory functions delegating to `flowztktransform.New`, eliminating redundant `Pipe` and `Split` struct boilerplate.
+   - `flowztkfold` can be implemented as an active aggregation stage using `task.Base`.
