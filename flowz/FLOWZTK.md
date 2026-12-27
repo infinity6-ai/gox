@@ -62,7 +62,9 @@ These stages manage active background worker routines registered with and schedu
    If a pull source performs slow I/O (e.g. disk or network) and downstream processing is CPU-bound, insert `flowztkbuffer.Buffer(...)` to allow pre-fetching up to `MaxBytes` without turning the stage into a complex `task.Task`.
 3. **Deadlock Immunity via Co-Readiness (`ReadinessAll`):**
    Multi-input stages that require lockstep correlation (`Zip`, `KWayMerge`) must use `ReadinessAll` so `IsReadyNewSplits()` returns 0 if any active branch is empty, preventing worker threads from blocking and deadlocking single-threaded runs (`MaxRoutines = 1`).
-4. **Refactoring History:**
-   - `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` have been consolidated onto `flowztktransform.New`, eliminating over 600 lines of duplicate struct and interface boilerplate while retaining 100% API and behavioral compatibility.
-   - `flowztkmerge` retains custom split-level pointer routing for maximum throughput without opening splits.
-   - `flowztkfold` remains the only pending active aggregation stub.
+4. **Refactoring History & Design Invariants:**
+   - **Unary Transforms Purely on `flowztktransform` (Option B Complete):** `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` now purely operate at the `flowz.Pipe[T]` abstraction via `flowztktransform.New`. All legacy standalone `Split` functions and redundant custom structs (`MapSplit`, `MapOptSplit`, `FilterSplit`, `FlatMapSplit`, `TapSplit`) have been completely deleted, eliminating over 800 lines of boilerplate with zero duplicated `MemoryFetcher` logic.
+   - **Multi-Input Coordination on `flowztktransformn`:** `flowztkzip` (`Zip2`, `Zip3`, `Zip`) and `flowztksort.KWayMerge` are built on top of `flowztktransformn.New`, enforcing deadlock-free barrier co-readiness.
+   - **Pure Pull-Based I/O on `genflowz`:** `flowztkio.Lines` provides a synchronous pull generator on `genflowz.FromFunc`, requiring 0 background goroutines and 0 channel buffers.
+   - **Split-Level Pointer Routing:** `flowztkmerge` explicitly retains custom split-level pointer routing for maximum throughput without opening splits.
+   - **Pending Roadmap:** `flowztkfold` remains the only pending active aggregation stub.
