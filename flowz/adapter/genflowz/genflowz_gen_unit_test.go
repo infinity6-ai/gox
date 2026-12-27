@@ -120,7 +120,7 @@ func TestUnitGenPipeLifecycleHooks(t *testing.T) {
 			BeginSplits: func(ctx context.Context, state genflowz.PipeState[string], out []genflowz.SplitConfig[*int]) (int, error) {
 				beginSplitsCalls.Add(1)
 				require.Equal(t, "global-state", state.State)
-				
+
 				count := min(s.splitCount, len(out))
 				for i := 0; i < count; i++ {
 					v := 0
@@ -161,7 +161,7 @@ func TestUnitGenPipeLifecycleHooks(t *testing.T) {
 
 		pipe := genflowz.New(opts)
 		require.False(t, pipe.IsSplitsOrdered())
-		
+
 		totalOpt := pipe.GetSplitTotal()
 		require.True(t, totalOpt.IsPresent())
 		require.Equal(t, 2, totalOpt.Must())
@@ -170,7 +170,7 @@ func TestUnitGenPipeLifecycleHooks(t *testing.T) {
 		for {
 			var dst [5]flowz.Split[string]
 			n, err := pipe.ReadSplits(ctx, dst[:])
-			
+
 			for i := 0; i < n; i++ {
 				sp := dst[i]
 				for {
@@ -193,7 +193,7 @@ func TestUnitGenPipeLifecycleHooks(t *testing.T) {
 
 		require.Equal(t, int32(1), beginPipeCalls.Load())
 		require.Equal(t, int32(1), closePipeCalls.Load())
-		
+
 		// 2 splits * (3 items + 1 trailer)
 		require.Len(t, allItems, 8)
 	}
@@ -209,7 +209,7 @@ func TestUnitGenPipeLifecycleHooks(t *testing.T) {
 
 func TestUnitGenPipeIntegration(t *testing.T) {
 	type testScenario struct {
-		name       string
+		name string
 	}
 
 	check := func(t *testing.T, s testScenario) {
