@@ -1,6 +1,4 @@
-package flowztksort_test
-
-import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztksort"
+package flowztktopn_test
 
 import (
 	"context"
@@ -9,6 +7,7 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	. "github.com/infinity6-ai/gox/flowz/flowztk/flowztktopn"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +26,7 @@ func TestUnitTopN(t *testing.T) {
 		defer cancel()
 
 		srcPipe := sliceflowz.NewPipe(s.input, 2)
-		topTask, outPipe := TopN(srcPipe, TopNOptions[int]{
+		topTask, outPipe := TopN(srcPipe, Options[int]{
 			N: s.n,
 			Less: func(a, b int) bool {
 				return a > b // descending order (largest first)

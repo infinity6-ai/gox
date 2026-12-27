@@ -1,5 +1,5 @@
-// Package flowztksort provides sorting and top-N ranking operations for flowz pipelines.
-package flowztksort
+// Package flowztktopn provides top-N ranking operations for flowz pipelines.
+package flowztktopn
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"github.com/infinity6-ai/gox/flowz/task"
 )
 
-// TopNOptions configures streaming TopN ranking.
-type TopNOptions[T any] struct {
+// Options configures streaming TopN ranking.
+type Options[T any] struct {
 	// N limits the output to the top N items.
 	N int
 
@@ -35,6 +35,9 @@ type TopNOptions[T any] struct {
 	BufferMaxBytes int64
 }
 
+// TopNOptions is an alias for Options to maintain naming consistency.
+type TopNOptions[T any] = Options[T]
+
 type topNTask[T any] struct {
 	task.Base
 	in             flowz.Pipe[T]
@@ -49,7 +52,7 @@ type topNTask[T any] struct {
 }
 
 // TopN consumes in, keeps the top N elements according to less, and emits them into an output Pipe.
-func TopN[T any](in flowz.Pipe[T], opts TopNOptions[T]) (task.Task, flowz.Pipe[T]) {
+func TopN[T any](in flowz.Pipe[T], opts Options[T]) (task.Task, flowz.Pipe[T]) {
 	n := opts.N
 	if n <= 0 {
 		n = 10
@@ -83,6 +86,11 @@ func TopN[T any](in flowz.Pipe[T], opts TopNOptions[T]) (task.Task, flowz.Pipe[T
 	}
 
 	return t, pw.GetPipe()
+}
+
+// New is an alias for TopN.
+func New[T any](in flowz.Pipe[T], opts Options[T]) (task.Task, flowz.Pipe[T]) {
+	return TopN(in, opts)
 }
 
 func (t *topNTask[T]) RoutineDemand(ctx context.Context) int {

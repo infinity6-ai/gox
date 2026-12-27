@@ -22,7 +22,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmerge"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztksort"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktopn"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/flowz/task"
 	"github.com/stretchr/testify/require"
@@ -328,7 +328,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 					return a + b
 				})
 
-				topTask, topPipe := flowztksort.TopN(countPipe, flowztksort.TopNOptions[flowztkkey.KV[string, int]]{
+				topTask, topPipe := flowztktopn.TopN(countPipe, flowztktopn.Options[flowztkkey.KV[string, int]]{
 					N: 3,
 					Less: func(a, b flowztkkey.KV[string, int]) bool {
 						if a.Value != b.Value {
@@ -398,7 +398,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 					},
 				}
 
-				topTask, topPipe := flowztksort.TopN(countPipe, flowztksort.TopNOptions[flowztkkey.KV[string, int]]{
+				topTask, topPipe := flowztktopn.TopN(countPipe, flowztktopn.Options[flowztkkey.KV[string, int]]{
 					N: 3,
 					Less: func(a, b flowztkkey.KV[string, int]) bool {
 						return a.Value > b.Value

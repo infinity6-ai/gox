@@ -33,7 +33,7 @@ Always pass options as a direct struct argument: `opts Options` (never varargs l
 
 ### Task & File Naming Conventions
 
-Every task, stage, or transform must be implemented in its own isolated file following the `[package]_[task].go` naming pattern (e.g. `flowztkkey_reduce.go`, `flowztksort_topn.go`, `flowztkio_lines.go`).
+Every task, stage, or transform must be implemented in its own isolated file following the `[package]_[task].go` naming pattern (e.g. `flowztkkey_reduce.go`, `flowztktopn_topn.go`, `flowztkio_lines.go`).
 Each task file must have a corresponding test file matching `[package]_[task]_[type]_test.go` (e.g. `flowztkkey_reduce_unit_test.go`).
 Never bundle multiple task implementations or unrelated transforms into a single monolithic package file.
 

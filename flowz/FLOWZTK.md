@@ -44,7 +44,7 @@ These stages manage active background worker routines registered with and schedu
 | :--- | :--- | :---: | :--- |
 | **`flowztkcollect`** | `New` (`Collector`), `First` | `task.Base` | Drains upstream pipe into an in-memory slice or extracts the first element |
 | **`flowztkkey`** | `Reduce` | `task.Base` + `PipeWriter` | Key-partitioned aggregation and stateful reductions |
-| **`flowztksort`** | `TopN` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
+| **`flowztktopn`** | `TopN`, `New` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
 | **`flowztkchan`** | `ToChan` | `task.Base` | Drains pipe elements into native Go receive channels (`chan<- T`) |
 | **`flowztkio`** | `FromLines` | `task.Base` + `PipeWriter` | Background I/O scanner pushing lines into an asynchronous buffered pipe |
 | **`flowztkcluster`** | `NewTask` | `task.Base` + Frame IO | Distributes work splits over network frames to remote cluster workers |
