@@ -23,7 +23,6 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 
 | Package | Key Functions | Underlying Engine | Description |
 | :--- | :--- | :---: | :--- |
-| **`flowztkstep`** | `Step`, `Transform` | **`flowztktransform.New`** | Custom stateful and batch element processing via push `emit` closures |
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztksort`** | `KWayMerge` | **`flowztktransformn.New`** | $O(N \log K)$ streaming external merge of $K$ pre-sorted streams using an internal min-heap |
