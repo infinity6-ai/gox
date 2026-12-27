@@ -1,4 +1,4 @@
-package flowztksort_test
+package flowztksortkway_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
-	. "github.com/infinity6-ai/gox/flowz/flowztk/flowztksort"
+	. "github.com/infinity6-ai/gox/flowz/flowztk/flowztksortkway"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +30,7 @@ func TestUnitKWayMerge(t *testing.T) {
 			pipes[i] = sliceflowz.NewPipe(b, len(b))
 		}
 
-		merged := KWayMerge(pipes, KWayMergeOptions[int]{
+		merged := KWayMerge(pipes, Options[int]{
 			Less: func(a, b int) bool {
 				return a < b
 			},
@@ -82,7 +82,7 @@ func TestUnitKWayMergeSingleBranch(t *testing.T) {
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		p := sliceflowz.NewPipe(s.input, 2)
-		merged := KWayMerge([]flowz.Pipe[int]{p}, KWayMergeOptions[int]{
+		merged := KWayMerge([]flowz.Pipe[int]{p}, Options[int]{
 			Less: func(a, b int) bool { return a < b },
 		})
 		require.Equal(t, p, merged)

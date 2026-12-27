@@ -1,4 +1,4 @@
-package flowztksort
+package flowztksortkway
 
 import (
 	"container/heap"
@@ -10,8 +10,8 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransformn"
 )
 
-// KWayMergeOptions configures streaming K-Way merge of pre-sorted streams.
-type KWayMergeOptions[T any] struct {
+// Options configures streaming K-Way merge of pre-sorted streams.
+type Options[T any] struct {
 	// Name specifies an optional human-readable stage identifier.
 	Name string
 
@@ -22,6 +22,9 @@ type KWayMergeOptions[T any] struct {
 	// Defaults to 64 if <= 0.
 	BatchSize int
 }
+
+// KWayMergeOptions is an alias for Options to maintain naming consistency.
+type KWayMergeOptions[T any] = Options[T]
 
 type heapEntry[T any] struct {
 	val    T
@@ -88,9 +91,9 @@ func (s *kWaySplitState[T]) nextBranchItem(ctx context.Context, fetch flowz.Fetc
 	return zero, false, nil
 }
 
-// KWayMerge merges multiple pre-sorted input pipes into a single globally sorted Pipe
+// Merge merges multiple pre-sorted input pipes into a single globally sorted Pipe
 // using a min-heap in O(N log K) time and O(K * batchSize) memory.
-func KWayMerge[T any](inputs []flowz.Pipe[T], opts KWayMergeOptions[T]) flowz.Pipe[T] {
+func Merge[T any](inputs []flowz.Pipe[T], opts Options[T]) flowz.Pipe[T] {
 	if len(inputs) == 0 {
 		return flowztktransformn.New([]flowz.Pipe[T]{}, flowztktransformn.Options[T, T, any, any]{
 			Name: opts.Name,
@@ -182,4 +185,9 @@ func KWayMerge[T any](inputs []flowz.Pipe[T], opts KWayMergeOptions[T]) flowz.Pi
 	}
 
 	return flowztktransformn.New(inputs, transformOpts)
+}
+
+// KWayMerge is an alias for Merge.
+func KWayMerge[T any](inputs []flowz.Pipe[T], opts Options[T]) flowz.Pipe[T] {
+	return Merge(inputs, opts)
 }
