@@ -141,11 +141,25 @@ func (m *MergePipe[T]) IsSplitsOrdered() bool {
 	return false // Merged streams interleave
 }
 
+func (m *MergePipe[T]) IsSplitsStatic() bool {
+	for _, in := range m.inputs {
+		if !in.IsSplitsStatic() {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *MergePipe[T]) GetName() string {
 	return "merged"
 }
 
 func (m *MergePipe[T]) IsElementsOrdered() bool {
+	for _, in := range m.inputs {
+		if !in.IsElementsOrdered() {
+			return false
+		}
+	}
 	return true
 }
 
@@ -202,6 +216,7 @@ func (EmptyPipe[T]) ReadSplits(context.Context, []flowz.Split[T]) (int, error) {
 }
 func (EmptyPipe[T]) GetSplitTotal() optionalz.Optional[int]           { return optionalz.Present(0) }
 func (EmptyPipe[T]) IsSplitsOrdered() bool                { return true }
+func (EmptyPipe[T]) IsSplitsStatic() bool                 { return true }
 func (EmptyPipe[T]) IsElementsOrdered() bool              { return true }
 func (EmptyPipe[T]) GetMetrics() metric.TelemetrySnapshot { return metric.TelemetrySnapshot{} }
 func (EmptyPipe[T]) IsReadyNewSplits() int               { return 0 }

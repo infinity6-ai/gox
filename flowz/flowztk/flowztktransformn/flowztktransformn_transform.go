@@ -357,6 +357,19 @@ func (p *transformNPipe[I, O, S, P]) IsSplitsOrdered() bool {
 	return true
 }
 
+func (p *transformNPipe[I, O, S, P]) IsSplitsStatic() bool {
+	p.ensureInit(context.Background())
+	if p.hasPipeConfig && p.pipeConfig.SplitsStatic.IsPresent() {
+		return p.pipeConfig.SplitsStatic.Must()
+	}
+	for _, in := range p.inputs {
+		if !in.IsSplitsStatic() {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *transformNPipe[I, O, S, P]) IsElementsOrdered() bool {
 	p.ensureInit(context.Background())
 	if p.hasPipeConfig {

@@ -25,7 +25,6 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | :--- | :--- | :---: | :--- |
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
-| **`flowztksortkway`** | `Merge`, `KWayMerge` | **`flowztktransformn.New`** | $O(N \log K)$ streaming external merge of $K$ pre-sorted streams using an internal min-heap |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
 | **`flowztkflatmap`** | `FlatMap` | **`flowztktransform.New`** | 1-to-N element flattening |
@@ -36,6 +35,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
 | **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
 | **`flowztkreconfig`** | `Reconfig` | Custom `reconfigPipe` | Reconfigures pipe and split metadata (ordering guarantees, split count, element totals) without element transformation overhead |
+| **`flowztkkway`** | `KWay`, `KWayN` | Custom `kwayPipe` + `kwaySplit` | Merges all splits of a pipe (`KWay`) or multiple pipes (`KWayN`) into 1 globally sorted split via min-heap |
 
 ---
 
@@ -63,9 +63,10 @@ These stages manage active background worker routines registered with and schedu
 2. **Buffer When Decoupling I/O and CPU:**
    If a pull source performs slow I/O (e.g. disk or network) and downstream processing is CPU-bound, insert `flowztkbuffer.Buffer(...)` to allow pre-fetching up to `MaxBytes` without turning the stage into a complex `task.Task`.
 3. **Deadlock Immunity via Co-Readiness (`ReadinessAll`):**
-   Multi-input stages that require lockstep correlation (`Zip`, `KWayMerge`) must use `ReadinessAll` so `IsReadyNewSplits()` returns 0 if any active branch is empty, preventing worker threads from blocking and deadlocking single-threaded runs (`MaxRoutines = 1`).
+   Multi-input stages that require lockstep correlation (`Zip`) must use `ReadinessAll` so `IsReadyNewSplits()` returns 0 if any active branch is empty, preventing worker threads from blocking and deadlocking single-threaded runs (`MaxRoutines = 1`).
 4. **Refactoring History & Design Invariants:**
    - **Unary Transforms Purely on `flowztktransform` (Option B Complete):** `flowztkmap`, `flowztkfilter`, `flowztkflatmap`, and `flowztktap` now purely operate at the `flowz.Pipe[T]` abstraction via `flowztktransform.New`. All legacy standalone `Split` functions and redundant custom structs (`MapSplit`, `MapOptSplit`, `FilterSplit`, `FlatMapSplit`, `TapSplit`) have been completely deleted, eliminating over 800 lines of boilerplate with zero duplicated `MemoryFetcher` logic.
-   - **Multi-Input Coordination on `flowztktransformn`:** `flowztkzip` (`Zip2`, `Zip3`, `Zip`) and `flowztksortkway.Merge` are built on top of `flowztktransformn.New`, enforcing deadlock-free barrier co-readiness.
+   - **Multi-Input Coordination on `flowztktransformn`:** `flowztkzip` (`Zip2`, `Zip3`, `Zip`) is built on top of `flowztktransformn.New`, enforcing deadlock-free barrier co-readiness.
+   - **Global External Sort via `flowztkkway`:** `flowztkkway` (`KWay`, `KWayN`) provides true external stream sorting across arbitrary split topologies and multi-pipe inputs with $O(K \times \text{batchSize})$ memory, completely replacing legacy lockstep K-way merge.
    - **Pure Pull-Based I/O on `genflowz`:** `flowztkio.Lines` provides a synchronous pull generator on `genflowz.FromFunc`, requiring 0 background goroutines and 0 channel buffers.
    - **Split-Level Pointer Routing:** `flowztkmerge` explicitly retains custom split-level pointer routing for maximum throughput without opening splits.

@@ -59,6 +59,7 @@ func TestUnitSlicePipeNewPipe(t *testing.T) {
 
 		p := NewPipe(items, s.batchSize)
 		require.True(t, p.IsSplitsOrdered())
+		require.True(t, p.IsSplitsStatic())
 		require.True(t, p.IsElementsOrdered())
 
 		readyAware, ok := p.(flowz.ReadinessAware)

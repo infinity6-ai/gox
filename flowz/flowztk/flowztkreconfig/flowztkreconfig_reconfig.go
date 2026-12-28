@@ -35,6 +35,9 @@ type Options struct {
 	// SplitsOrdered specifies split ordering constraint override, or empty optional to preserve upstream.
 	SplitsOrdered optionalz.Optional[bool]
 
+	// SplitsStatic specifies static splits constraint override, or empty optional to preserve upstream.
+	SplitsStatic optionalz.Optional[bool]
+
 	// ElementsOrdered specifies element ordering constraint override, or empty optional to preserve upstream.
 	ElementsOrdered optionalz.Optional[bool]
 
@@ -82,6 +85,13 @@ func (p *reconfigPipe[T]) IsSplitsOrdered() bool {
 		return p.opts.SplitsOrdered.Must()
 	}
 	return p.in.IsSplitsOrdered()
+}
+
+func (p *reconfigPipe[T]) IsSplitsStatic() bool {
+	if p.opts.SplitsStatic.IsPresent() {
+		return p.opts.SplitsStatic.Must()
+	}
+	return p.in.IsSplitsStatic()
 }
 
 func (p *reconfigPipe[T]) IsElementsOrdered() bool {

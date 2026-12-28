@@ -69,6 +69,16 @@ func (p *SinglePipe[T]) IsSplitsOrdered() bool {
 	return len(p.inputs) == 1 && p.inputs[0].IsSplitsOrdered()
 }
 
+// IsSplitsStatic reports true if all input pipes have IsSplitsStatic true (or if no pipes were provided).
+func (p *SinglePipe[T]) IsSplitsStatic() bool {
+	for _, in := range p.inputs {
+		if !in.IsSplitsStatic() {
+			return false
+		}
+	}
+	return true
+}
+
 // IsElementsOrdered reports true if all input pipes have IsElementsOrdered true (or if no pipes were provided).
 func (p *SinglePipe[T]) IsElementsOrdered() bool {
 	for _, in := range p.inputs {

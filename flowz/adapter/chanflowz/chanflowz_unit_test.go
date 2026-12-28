@@ -37,6 +37,7 @@ func TestUnitChanPipeFromChan(t *testing.T) {
 		})
 
 		require.True(t, p.IsSplitsOrdered())
+		require.False(t, p.IsSplitsStatic())
 		require.True(t, p.IsElementsOrdered())
 
 		if len(s.items) > 0 {

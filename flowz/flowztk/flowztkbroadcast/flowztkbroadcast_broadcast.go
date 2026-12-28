@@ -152,6 +152,10 @@ func (b *BroadcastBranch[T]) IsSplitsOrdered() bool {
 	return b.broadcaster.in.IsSplitsOrdered()
 }
 
+func (b *BroadcastBranch[T]) IsSplitsStatic() bool {
+	return b.broadcaster.in.IsSplitsStatic()
+}
+
 func (b *BroadcastBranch[T]) IsElementsOrdered() bool {
 	return b.broadcaster.in.IsElementsOrdered()
 }

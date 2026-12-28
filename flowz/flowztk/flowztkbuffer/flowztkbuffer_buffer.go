@@ -93,6 +93,10 @@ func (b *BufferPipe[T]) IsSplitsOrdered() bool {
 	return b.in.IsSplitsOrdered()
 }
 
+func (b *BufferPipe[T]) IsSplitsStatic() bool {
+	return b.in.IsSplitsStatic()
+}
+
 func (b *BufferPipe[T]) IsElementsOrdered() bool {
 	return b.in.IsElementsOrdered()
 }

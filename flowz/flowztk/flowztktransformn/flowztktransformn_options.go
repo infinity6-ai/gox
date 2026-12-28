@@ -46,6 +46,9 @@ type PipeConfig[P any] struct {
 	// SplitsOrdered indicates whether splits emitted by this pipe maintain sequential ordering.
 	SplitsOrdered bool
 
+	// SplitsStatic specifies static splits constraint override, or empty optional to preserve upstream.
+	SplitsStatic optionalz.Optional[bool]
+
 	// ElementsOrdered indicates whether elements within each split maintain sequential ordering.
 	ElementsOrdered bool
 

@@ -84,6 +84,9 @@ type PipeInfo interface {
 	// IsSplitsOrdered indicates whether splits must be processed or merged sequentially.
 	IsSplitsOrdered() bool
 
+	// IsSplitsStatic indicates whether all splits are static and co-present (true) or dynamically rolling/streaming (false).
+	IsSplitsStatic() bool
+
 	// IsElementsOrdered indicates whether elements within each split must maintain sequential order.
 	IsElementsOrdered() bool
 }

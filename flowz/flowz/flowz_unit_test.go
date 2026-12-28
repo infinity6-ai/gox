@@ -63,6 +63,7 @@ func TestUnitPipeAndSplitInfo(t *testing.T) {
 		var pInfo PipeInfo = pipe
 		require.Equal(t, s.pipeName, pInfo.GetName())
 		require.True(t, pInfo.IsSplitsOrdered())
+		require.False(t, pInfo.IsSplitsStatic())
 		require.True(t, pInfo.IsElementsOrdered())
 	}
 

@@ -167,6 +167,10 @@ func (p *fromChanPipe[T]) IsSplitsOrdered() bool {
 	return p.splitsOrdered
 }
 
+func (p *fromChanPipe[T]) IsSplitsStatic() bool {
+	return false
+}
+
 func (p *fromChanPipe[T]) IsElementsOrdered() bool {
 	return p.elementsOrdered
 }

@@ -151,6 +151,13 @@ func (p *transformPipe[I, O, S, P]) IsSplitsOrdered() bool {
 	return p.in.IsSplitsOrdered()
 }
 
+func (p *transformPipe[I, O, S, P]) IsSplitsStatic() bool {
+	if p.hasPipeConfig && p.pipeConfig.SplitsStatic.IsPresent() {
+		return p.pipeConfig.SplitsStatic.Must()
+	}
+	return p.in.IsSplitsStatic()
+}
+
 func (p *transformPipe[I, O, S, P]) IsElementsOrdered() bool {
 	if p.hasPipeConfig {
 		return p.pipeConfig.ElementsOrdered
