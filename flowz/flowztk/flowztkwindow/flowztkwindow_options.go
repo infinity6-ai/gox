@@ -48,10 +48,10 @@ type Options[I, O, S any] struct {
 	//     emit any returned []O downstream and call Begin to initialize a fresh state for subsequent elements.
 	//   - []O: slice of output elements to emit downstream (can be nil/empty, single, or multiple).
 	//   - error: any non-nil error halts split execution and propagates downstream.
-	Acc func(ctx context.Context, element I, state S) (optionalz.Optional[S], []O, error)
+	Acc func(ctx context.Context, info Info, element I, state S) (optionalz.Optional[S], []O, error)
 
 	// End flushes any remaining buffered items or partial window state when the upstream split reaches io.EOF.
 	//
 	// If nil, any un-emitted state remaining at EOF is discarded.
-	End func(ctx context.Context, state S) ([]O, error)
+	End func(ctx context.Context, info Info, state S) ([]O, error)
 }
