@@ -64,7 +64,7 @@ func Print(ctx context.Context, reader io.Reader, w io.Writer) error {
 	return nil
 }
 
-// runPipeline defines the declarative Flowz pipeline: FlatMap -> ReduceByKey -> Map -> Collect.
+// runPipeline defines the declarative Flowz pipeline: FlatMap -> ReduceByKeyInMemory -> Map -> Collect.
 func runPipeline(ctx context.Context, srcTask task.Task, in flowz.Pipe[string]) ([]WordCount, error) {
 	// 1. FlatMap: tokenize lines into (word, 1) KV pairs
 	kvPipe := flowztkflatmap.FlatMap(in, func(line string) []flowztkkey.KV[string, int] {
@@ -78,7 +78,7 @@ func runPipeline(ctx context.Context, srcTask task.Task, in flowz.Pipe[string]) 
 	})
 
 	// 2. Reduce: sum word counts in parallel
-	reduceTask, countPipe := flowztkkey.ReduceByKey(kvPipe, flowztkkey.ReduceOptions{
+	reduceTask, countPipe := flowztkkey.ReduceByKeyInMemory(kvPipe, flowztkkey.ReduceInMemoryOptions{
 		BatchSize:      batchSize,
 		MaxConcurrency: maxConcurrency,
 	}, func(a, b int) int {

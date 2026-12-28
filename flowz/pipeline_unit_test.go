@@ -321,7 +321,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 					return flowztkkey.KV[string, int]{Key: w, Value: 1}
 				})
 
-				reduceTask, countPipe := flowztkkey.ReduceByKey(kvPipe, flowztkkey.ReduceOptions{
+				reduceTask, countPipe := flowztkkey.ReduceByKeyInMemory(kvPipe, flowztkkey.ReduceInMemoryOptions{
 					BatchSize:      10,
 					MaxConcurrency: 2,
 				}, func(a, b int) int {
@@ -383,7 +383,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 					return flowztkkey.KV[string, int]{Key: w, Value: 1}
 				})
 
-				reduceTask, countPipe := flowztkkey.ReduceByKey(kvPipe, flowztkkey.ReduceOptions{
+				reduceTask, countPipe := flowztkkey.ReduceByKeyInMemory(kvPipe, flowztkkey.ReduceInMemoryOptions{
 					BatchSize:      10,
 					MaxConcurrency: 2,
 				}, func(a, b int) int {

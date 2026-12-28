@@ -11,8 +11,8 @@ import (
 	"github.com/infinity6-ai/gox/flowz/task"
 )
 
-// ReduceOptions configures the keyed reduction stage.
-type ReduceOptions struct {
+// ReduceInMemoryOptions configures the keyed reduction stage.
+type ReduceInMemoryOptions struct {
 	// BatchSize specifies the maximum elements packed into a single emitted split. Defaults to 100 if <= 0.
 	BatchSize int
 
@@ -27,7 +27,7 @@ type ReduceOptions struct {
 	BufferMaxBytes int64
 }
 
-type reduceByKeyTask[K comparable, V any] struct {
+type reduceByKeyInMemoryTask[K comparable, V any] struct {
 	task.Base
 	in             flowz.Pipe[KV[K, V]]
 	reduceFn       func(V, V) V
@@ -39,8 +39,8 @@ type reduceByKeyTask[K comparable, V any] struct {
 	global         map[K]V
 }
 
-// ReduceByKey aggregates values by key using an associative reduceFn and returns a runnable Task and output Pipe.
-func ReduceByKey[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceOptions, reduceFn func(V, V) V) (task.Task, flowz.Pipe[KV[K, V]]) {
+// ReduceByKeyInMemory aggregates values by key using an associative reduceFn and returns a runnable Task and output Pipe.
+func ReduceByKeyInMemory[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceInMemoryOptions, reduceFn func(V, V) V) (task.Task, flowz.Pipe[KV[K, V]]) {
 	batchSize := opts.BatchSize
 	if batchSize <= 0 {
 		batchSize = 100
@@ -59,7 +59,7 @@ func ReduceByKey[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceOption
 		MaxBytes: maxBytes,
 	})
 
-	t := &reduceByKeyTask[K, V]{
+	t := &reduceByKeyInMemoryTask[K, V]{
 		in:             in,
 		reduceFn:       reduceFn,
 		batchSize:      batchSize,
@@ -72,7 +72,7 @@ func ReduceByKey[K comparable, V any](in flowz.Pipe[KV[K, V]], opts ReduceOption
 	return t, pw.GetPipe()
 }
 
-func (t *reduceByKeyTask[K, V]) RoutineDemand(ctx context.Context) int {
+func (t *reduceByKeyInMemoryTask[K, V]) RoutineDemand(ctx context.Context) int {
 	if ctx.Err() != nil || t.in == nil || t.outWriter.IsFull() {
 		return 0
 	}
@@ -93,7 +93,7 @@ func (t *reduceByKeyTask[K, V]) RoutineDemand(ctx context.Context) int {
 	return demand
 }
 
-func (t *reduceByKeyTask[K, V]) RunOne(ctx context.Context) error {
+func (t *reduceByKeyInMemoryTask[K, V]) RunOne(ctx context.Context) error {
 	if t.in == nil {
 		return io.EOF
 	}
@@ -104,7 +104,7 @@ func (t *reduceByKeyTask[K, V]) RunOne(ctx context.Context) error {
 		return io.EOF
 	}
 	if err != nil && err != io.EOF {
-		return fmt.Errorf("reduceByKey read splits: %w", err)
+		return fmt.Errorf("reduceByKeyInMemory read splits: %w", err)
 	}
 	if n == 0 {
 		return nil
@@ -130,7 +130,7 @@ func (t *reduceByKeyTask[K, V]) RunOne(ctx context.Context) error {
 			break
 		}
 		if rErr != nil {
-			return fmt.Errorf("reduceByKey read split elements: %w", rErr)
+			return fmt.Errorf("reduceByKeyInMemory read split elements: %w", rErr)
 		}
 	}
 
@@ -141,7 +141,7 @@ func (t *reduceByKeyTask[K, V]) RunOne(ctx context.Context) error {
 	return err
 }
 
-func (t *reduceByKeyTask[K, V]) mergeGlobal(localMap map[K]V) {
+func (t *reduceByKeyInMemoryTask[K, V]) mergeGlobal(localMap map[K]V) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for k, v := range localMap {
@@ -153,7 +153,7 @@ func (t *reduceByKeyTask[K, V]) mergeGlobal(localMap map[K]V) {
 	}
 }
 
-func (t *reduceByKeyTask[K, V]) snapshotGlobal() []KV[K, V] {
+func (t *reduceByKeyInMemoryTask[K, V]) snapshotGlobal() []KV[K, V] {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	items := make([]KV[K, V], 0, len(t.global))
@@ -163,13 +163,13 @@ func (t *reduceByKeyTask[K, V]) snapshotGlobal() []KV[K, V] {
 	return items
 }
 
-func (t *reduceByKeyTask[K, V]) globalCount() int {
+func (t *reduceByKeyInMemoryTask[K, V]) globalCount() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return len(t.global)
 }
 
-func (t *reduceByKeyTask[K, V]) RunFinalize(ctx context.Context) error {
+func (t *reduceByKeyInMemoryTask[K, V]) RunFinalize(ctx context.Context) error {
 	items := t.snapshotGlobal()
 
 	for cursor := 0; cursor < len(items); cursor += t.batchSize {
@@ -180,18 +180,18 @@ func (t *reduceByKeyTask[K, V]) RunFinalize(ctx context.Context) error {
 		batch := items[cursor:end]
 		sp := flowz.NewSliceSplit(batch, true)
 		if _, err := t.outWriter.SendSplits(ctx, []flowz.Split[KV[K, V]]{sp}); err != nil {
-			return fmt.Errorf("reduceByKey send splits: %w", err)
+			return fmt.Errorf("reduceByKeyInMemory send splits: %w", err)
 		}
 	}
 
 	if err := t.outWriter.Close(); err != nil {
-		return fmt.Errorf("reduceByKey close writer: %w", err)
+		return fmt.Errorf("reduceByKeyInMemory close writer: %w", err)
 	}
 	return nil
 }
 
-func (t *reduceByKeyTask[K, V]) StageSnapshot() metric.StageSnapshot {
+func (t *reduceByKeyInMemoryTask[K, V]) StageSnapshot() metric.StageSnapshot {
 	snap := t.outPipe.GetMetrics()
 	snap.ElementsOut = int64(t.globalCount())
-	return metric.NewStageSnapshot("reduce_by_key", snap)
+	return metric.NewStageSnapshot("reduce_by_key_in_memory", snap)
 }

@@ -26,7 +26,7 @@ func TestUnitKey(t *testing.T) {
 		defer cancel()
 
 		srcPipe := sliceflowz.NewPipe(s.input, 2)
-		reduceTask, outPipe := ReduceByKey(srcPipe, ReduceOptions{
+		reduceTask, outPipe := ReduceByKeyInMemory(srcPipe, ReduceInMemoryOptions{
 			BatchSize:      2,
 			MaxConcurrency: 2,
 		}, func(a, b int) int {
@@ -72,7 +72,7 @@ func TestUnitKey(t *testing.T) {
 		require.Equal(t, "elephant", items[1].Value)
 	})
 
-	t.Run("Scenario_ReduceByKey_Sum", func(t *testing.T) {
+	t.Run("Scenario_ReduceByKeyInMemory_Sum", func(t *testing.T) {
 		check(t, testScenario{
 			name: "summing values by key across splits",
 			input: []KV[string, int]{
