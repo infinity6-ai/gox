@@ -124,6 +124,6 @@ To ensure fairness and eliminate unfair JVM/driver initialization penalties:
   - Wire `DependsOn(updatePipe)` to `runPipe`.
 
 ### Phase 5: Verification & Initial Run
-- [ ] **Step 5.1:** Execute `./build.sh comp flowz benchmark update` and verify image build and dataset creation.
-- [ ] **Step 5.2:** Execute `./build.sh comp flowz benchmark run` and capture baseline metrics.
-- [ ] **Step 5.3:** Document baseline results and memory usage in `flowz/BENCHMARK_RESULTS.md`.
+- [x] **Step 5.1:** Execute `./build.sh comp flowz benchmark update` and verify image build and dataset creation.
+- [x] **Step 5.2:** Execute `./build.sh comp flowz benchmark run` and capture baseline metrics.
+- [x] **Step 5.3:** Document baseline results and memory usage in `flowz/BENCHMARK_RESULTS.md`.
