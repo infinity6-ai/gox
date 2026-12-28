@@ -117,6 +117,38 @@ func TestUnitCompsHasTestScript(t *testing.T) {
 	})
 }
 
+func TestUnitCompsHasBenchmark(t *testing.T) {
+	root := repoRoot(t)
+
+	type testScenario struct {
+		name      string
+		compName  string
+		wantExist bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		got := HasBenchmark(root, s.compName)
+		require.Equal(t, s.wantExist, got)
+	}
+
+	t.Run("flowz has Dockerfile.benchmark", func(t *testing.T) {
+		check(t, testScenario{
+			name:      "flowz has Dockerfile.benchmark",
+			compName:  "flowz",
+			wantExist: true,
+		})
+	})
+
+	t.Run("commonz does not have Dockerfile.benchmark", func(t *testing.T) {
+		check(t, testScenario{
+			name:      "commonz does not have Dockerfile.benchmark",
+			compName:  "commonz",
+			wantExist: false,
+		})
+	})
+}
+
 func TestUnitCompsValidateGraph(t *testing.T) {
 	type testScenario struct {
 		name    string
