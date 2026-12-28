@@ -36,6 +36,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
 | **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
 | **`flowztkreconfig`** | `Reconfig` | Custom `reconfigPipe` | Reconfigures pipe and split metadata (ordering guarantees, split count, element totals) without element transformation overhead |
+| **`flowztkkway`** | `KWay`, `KWayN` | Custom `kwayPipe` + `kwaySplit` | Merges all splits of a pipe (`KWay`) or multiple pipes (`KWayN`) into 1 globally sorted split via min-heap |
 
 ---
 

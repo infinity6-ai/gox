@@ -146,6 +146,11 @@ func (m *MergePipe[T]) GetName() string {
 }
 
 func (m *MergePipe[T]) IsElementsOrdered() bool {
+	for _, in := range m.inputs {
+		if !in.IsElementsOrdered() {
+			return false
+		}
+	}
 	return true
 }
 
