@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/element"
@@ -18,18 +17,6 @@ var (
 	_ element.Sizer    = (*reconfigSplit[any])(nil)
 )
 
-// PipeConfig specifies stage-wide configuration overrides.
-type PipeConfig struct {
-	// SplitTotal specifies total split count override, or empty optional to preserve upstream.
-	SplitTotal optionalz.Optional[int]
-
-	// SplitsOrdered specifies split ordering constraint override, or empty optional to preserve upstream.
-	SplitsOrdered optionalz.Optional[bool]
-
-	// ElementsOrdered specifies element ordering constraint override, or empty optional to preserve upstream.
-	ElementsOrdered optionalz.Optional[bool]
-}
-
 // SplitConfig specifies split-scoped configuration overrides.
 type SplitConfig struct {
 	// ElementTotal specifies element count override for this split, or empty optional to preserve upstream.
@@ -42,18 +29,17 @@ type Options struct {
 	// If omitted, defaults to "reconfig(<upstream>)".
 	Name string
 
-	// Pipe provides static pipe configuration overrides.
-	Pipe PipeConfig
+	// SplitTotal specifies total split count override, or empty optional to preserve upstream.
+	SplitTotal optionalz.Optional[int]
 
-	// Split provides static split configuration overrides.
-	Split SplitConfig
+	// SplitsOrdered specifies split ordering constraint override, or empty optional to preserve upstream.
+	SplitsOrdered optionalz.Optional[bool]
 
-	// BeforePipe dynamically produces pipe configuration overrides at stage initialization.
-	// Dynamic overrides take precedence over static Pipe configuration for fields that are present.
-	BeforePipe func(ctx context.Context, pipe flowz.PipeInfo) PipeConfig
+	// ElementsOrdered specifies element ordering constraint override, or empty optional to preserve upstream.
+	ElementsOrdered optionalz.Optional[bool]
 
 	// BeforeSplit dynamically produces split configuration overrides as splits are read.
-	// Dynamic overrides take precedence over static Split configuration for fields that are present.
+	// When nil and ElementsOrdered is unset, splits pass through directly from upstream without wrapping overhead.
 	BeforeSplit func(ctx context.Context, pipe flowz.PipeInfo, split flowz.SplitInfo) SplitConfig
 }
 
@@ -64,123 +50,77 @@ func New[T any](in flowz.Pipe[T], opts Options) flowz.Pipe[T] {
 
 // Reconfig creates a reconfigured Pipe wrapping in with the provided options.
 func Reconfig[T any](in flowz.Pipe[T], opts Options) flowz.Pipe[T] {
+	name := opts.Name
+	if name == "" {
+		name = fmt.Sprintf("reconfig(%s)", in.GetName())
+	}
 	return &reconfigPipe[T]{
-		in:   in,
-		opts: opts,
+		name:           name,
+		in:             in,
+		opts:           opts,
+		needsSplitWrap: opts.BeforeSplit != nil || opts.ElementsOrdered.IsPresent(),
 	}
 }
 
 type reconfigPipe[T any] struct {
-	in         flowz.Pipe[T]
-	opts       Options
-	initOnce   sync.Once
-	hasDynamic bool
-	pipeConfig PipeConfig
-	metrics    metric.AtomicMetrics
+	name           string
+	in             flowz.Pipe[T]
+	opts           Options
+	needsSplitWrap bool
 }
 
-func (p *reconfigPipe[T]) ensurePipeConfig(ctx context.Context) {
-	p.initOnce.Do(func() {
-		if p.opts.BeforePipe != nil {
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			p.pipeConfig = p.opts.BeforePipe(ctx, p.in)
-			p.hasDynamic = true
-		}
-	})
-}
-
-func (p *reconfigPipe[T]) GetName() string {
-	if p.opts.Name != "" {
-		return p.opts.Name
-	}
-	return fmt.Sprintf("reconfig(%s)", p.in.GetName())
-}
+func (p *reconfigPipe[T]) GetName() string                       { return p.name }
+func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot { return p.in.GetMetrics() }
+func (p *reconfigPipe[T]) IsReadyNewSplits() int                { return p.in.IsReadyNewSplits() }
+func (p *reconfigPipe[T]) IsReadyToRead() int                   { return p.in.IsReadyToRead() }
+func (p *reconfigPipe[T]) IsFull() bool                         { return p.in.IsFull() }
 
 func (p *reconfigPipe[T]) GetSplitTotal() optionalz.Optional[int] {
-	p.ensurePipeConfig(nil)
-	if p.hasDynamic && p.pipeConfig.SplitTotal.IsPresent() {
-		return p.pipeConfig.SplitTotal
-	}
-	if p.opts.Pipe.SplitTotal.IsPresent() {
-		return p.opts.Pipe.SplitTotal
+	if p.opts.SplitTotal.IsPresent() {
+		return p.opts.SplitTotal
 	}
 	return p.in.GetSplitTotal()
 }
 
 func (p *reconfigPipe[T]) IsSplitsOrdered() bool {
-	p.ensurePipeConfig(nil)
-	if p.hasDynamic && p.pipeConfig.SplitsOrdered.IsPresent() {
-		return p.pipeConfig.SplitsOrdered.Must()
-	}
-	if p.opts.Pipe.SplitsOrdered.IsPresent() {
-		return p.opts.Pipe.SplitsOrdered.Must()
+	if p.opts.SplitsOrdered.IsPresent() {
+		return p.opts.SplitsOrdered.Must()
 	}
 	return p.in.IsSplitsOrdered()
 }
 
 func (p *reconfigPipe[T]) IsElementsOrdered() bool {
-	p.ensurePipeConfig(nil)
-	if p.hasDynamic && p.pipeConfig.ElementsOrdered.IsPresent() {
-		return p.pipeConfig.ElementsOrdered.Must()
-	}
-	if p.opts.Pipe.ElementsOrdered.IsPresent() {
-		return p.opts.Pipe.ElementsOrdered.Must()
+	if p.opts.ElementsOrdered.IsPresent() {
+		return p.opts.ElementsOrdered.Must()
 	}
 	return p.in.IsElementsOrdered()
-}
-
-func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot {
-	return p.metrics.Snapshot()
-}
-
-func (p *reconfigPipe[T]) IsReadyNewSplits() int {
-	return p.in.IsReadyNewSplits()
-}
-
-func (p *reconfigPipe[T]) IsReadyToRead() int {
-	return p.in.IsReadyToRead()
-}
-
-func (p *reconfigPipe[T]) IsFull() bool {
-	return p.in.IsFull()
 }
 
 func (p *reconfigPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
 	}
-	p.ensurePipeConfig(ctx)
 
-	inSplits := make([]flowz.Split[T], len(dst))
-	n, inErr := p.in.ReadSplits(ctx, inSplits)
+	n, inErr := p.in.ReadSplits(ctx, dst)
 	if inErr != nil && inErr != io.EOF {
-		return 0, fmt.Errorf("reconfig pipe read upstream: %w", inErr)
+		return n, fmt.Errorf("reconfig pipe read upstream: %w", inErr)
 	}
 
-	for i := 0; i < n; i++ {
-		dst[i] = p.wrapSplit(ctx, inSplits[i])
-		p.metrics.ElementsIn.Add(1)
-		p.metrics.ElementsOut.Add(1)
+	if p.needsSplitWrap {
+		for i := 0; i < n; i++ {
+			var cfg SplitConfig
+			if p.opts.BeforeSplit != nil {
+				cfg = p.opts.BeforeSplit(ctx, p, dst[i])
+			}
+			dst[i] = &reconfigSplit[T]{
+				pipe:   p,
+				sp:     dst[i],
+				config: cfg,
+			}
+		}
 	}
 
 	return n, inErr
-}
-
-func (p *reconfigPipe[T]) wrapSplit(ctx context.Context, sp flowz.Split[T]) flowz.Split[T] {
-	var cfg SplitConfig
-	if p.opts.BeforeSplit != nil {
-		cfg = p.opts.BeforeSplit(ctx, p, sp)
-	}
-	if !cfg.ElementTotal.IsPresent() && p.opts.Split.ElementTotal.IsPresent() {
-		cfg.ElementTotal = p.opts.Split.ElementTotal
-	}
-	return &reconfigSplit[T]{
-		pipe:   p,
-		sp:     sp,
-		config: cfg,
-	}
 }
 
 type reconfigSplit[T any] struct {

@@ -139,16 +139,14 @@ func TestUnitReconfig(t *testing.T) {
 		})
 	})
 
-	t.Run("Static pipe config overrides split total and ordering", func(t *testing.T) {
+	t.Run("Flat pipe config overrides split total and ordering", func(t *testing.T) {
 		check(t, testScenario{
 			inputItems: []int{1, 2, 3},
 			batchSize:  1,
 			opts: flowztkreconfig.Options{
-				Pipe: flowztkreconfig.PipeConfig{
-					SplitTotal:      optionalz.Present(100),
-					SplitsOrdered:   optionalz.Present(false),
-					ElementsOrdered: optionalz.Present(false),
-				},
+				SplitTotal:      optionalz.Present(100),
+				SplitsOrdered:   optionalz.Present(false),
+				ElementsOrdered: optionalz.Present(false),
 			},
 			wantName:           "reconfig(slice_pipe[int])",
 			wantSplitTotal:     optionalz.Present(100),
@@ -159,59 +157,11 @@ func TestUnitReconfig(t *testing.T) {
 		})
 	})
 
-	t.Run("Dynamic BeforePipe takes precedence over static config", func(t *testing.T) {
-		check(t, testScenario{
-			inputItems: []int{7, 8, 9},
-			batchSize:  2,
-			opts: flowztkreconfig.Options{
-				Pipe: flowztkreconfig.PipeConfig{
-					SplitTotal:      optionalz.Present(10),
-					SplitsOrdered:   optionalz.Present(true),
-					ElementsOrdered: optionalz.Present(true),
-				},
-				BeforePipe: func(ctx context.Context, pipe flowz.PipeInfo) flowztkreconfig.PipeConfig {
-					return flowztkreconfig.PipeConfig{
-						SplitTotal:      optionalz.Present(42),
-						SplitsOrdered:   optionalz.Present(false),
-						ElementsOrdered: optionalz.Present(false),
-					}
-				},
-			},
-			wantName:           "reconfig(slice_pipe[int])",
-			wantSplitTotal:     optionalz.Present(42),
-			wantSplitsOrdered:  false,
-			wantElemOrdered:    false,
-			wantFirstSplitElem: optionalz.Present(2),
-			wantItems:          []int{7, 8, 9},
-		})
-	})
-
-	t.Run("Static split config overrides element total", func(t *testing.T) {
-		check(t, testScenario{
-			inputItems: []int{100, 200},
-			batchSize:  2,
-			opts: flowztkreconfig.Options{
-				Split: flowztkreconfig.SplitConfig{
-					ElementTotal: optionalz.Present(999),
-				},
-			},
-			wantName:           "reconfig(slice_pipe[int])",
-			wantSplitTotal:     optionalz.Present(1),
-			wantSplitsOrdered:  true,
-			wantElemOrdered:    true,
-			wantFirstSplitElem: optionalz.Present(999),
-			wantItems:          []int{100, 200},
-		})
-	})
-
-	t.Run("Dynamic BeforeSplit takes precedence over static split config", func(t *testing.T) {
+	t.Run("Dynamic BeforeSplit overrides element total", func(t *testing.T) {
 		check(t, testScenario{
 			inputItems: []int{1, 2, 3, 4},
 			batchSize:  2,
 			opts: flowztkreconfig.Options{
-				Split: flowztkreconfig.SplitConfig{
-					ElementTotal: optionalz.Present(111),
-				},
 				BeforeSplit: func(ctx context.Context, pipe flowz.PipeInfo, split flowz.SplitInfo) flowztkreconfig.SplitConfig {
 					rawCount := split.ElementTotal().Must()
 					return flowztkreconfig.SplitConfig{
