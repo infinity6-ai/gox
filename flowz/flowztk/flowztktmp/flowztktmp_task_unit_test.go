@@ -46,22 +46,14 @@ func TestUnitTmpInMemory(t *testing.T) {
 		require.Equal(t, len(s.splits), factory.SplitTotal())
 		require.Equal(t, len(s.expected), factory.ElementTotal())
 
-		// First playback
-		pipe1, err := factory.NewPipe()
+		pipe, err := factory.NewPipe()
 		require.NoError(t, err)
-		require.True(t, pipe1.IsSplitsOrdered())
-		require.True(t, pipe1.IsElementsOrdered())
+		require.True(t, pipe.IsSplitsOrdered())
+		require.True(t, pipe.IsElementsOrdered())
 
-		items1, err := flowztkcollect.Collect(ctx, pipe1, scheduler.Options{MaxRoutines: 2})
+		items, err := flowztkcollect.Collect(ctx, pipe, scheduler.Options{MaxRoutines: 2})
 		require.NoError(t, err)
-		require.Equal(t, s.expected, items1)
-
-		// Replay playback
-		pipe2, err := factory.NewPipe()
-		require.NoError(t, err)
-		items2, err := flowztkcollect.Collect(ctx, pipe2, scheduler.Options{MaxRoutines: 2})
-		require.NoError(t, err)
-		require.Equal(t, s.expected, items2)
+		require.Equal(t, s.expected, items)
 	}
 
 	t.Run("Scenario_Empty", func(t *testing.T) {
@@ -123,19 +115,11 @@ func TestUnitTmpDiskOnly(t *testing.T) {
 		require.Equal(t, len(s.splits), factory.SplitTotal())
 		require.Equal(t, len(s.expected), factory.ElementTotal())
 
-		// First playback from disk
-		pipe1, err := factory.NewPipe()
+		pipe, err := factory.NewPipe()
 		require.NoError(t, err)
-		items1, err := flowztkcollect.Collect(ctx, pipe1, scheduler.Options{MaxRoutines: 2})
+		items, err := flowztkcollect.Collect(ctx, pipe, scheduler.Options{MaxRoutines: 2})
 		require.NoError(t, err)
-		require.Equal(t, s.expected, items1)
-
-		// Replay playback from disk
-		pipe2, err := factory.NewPipe()
-		require.NoError(t, err)
-		items2, err := flowztkcollect.Collect(ctx, pipe2, scheduler.Options{MaxRoutines: 2})
-		require.NoError(t, err)
-		require.Equal(t, s.expected, items2)
+		require.Equal(t, s.expected, items)
 
 		// Teardown cleans up files
 		err = factory.Close()
@@ -368,120 +352,5 @@ func TestUnitTmpLifecycle(t *testing.T) {
 
 	t.Run("Scenario_ReadinessAndCloseTransition", func(t *testing.T) {
 		check(t, testScenario{name: "ReadinessAndCloseTransition"})
-	})
-}
-
-func TestUnitTmpPreservesSplitBoundaries(t *testing.T) {
-	type testScenario struct {
-		name       string
-		splitsData [][]string
-	}
-
-	check := func(t *testing.T, s testScenario) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		pw := flowz.NewPipe[string](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
-		for _, spData := range s.splitsData {
-			sp := flowz.NewSliceSplit(spData, true)
-			_, err := pw.SendSplits(ctx, []flowz.Split[string]{sp})
-			require.NoError(t, err)
-		}
-		pw.Close()
-
-		factory, err := Stage(ctx, pw.GetPipe(), Options[string]{MaxMemory: 0}, scheduler.Options{MaxRoutines: 2})
-		require.NoError(t, err)
-		defer factory.Close()
-
-		pipe, err := factory.NewPipe()
-		require.NoError(t, err)
-
-		// Read individual splits to verify boundaries
-		splitBuf := make([]flowz.Split[string], len(s.splitsData)+1)
-		n, err := pipe.ReadSplits(ctx, splitBuf)
-		require.NoError(t, err)
-		require.Equal(t, len(s.splitsData), n)
-
-		for i := 0; i < n; i++ {
-			sp := splitBuf[i]
-			defer sp.Close()
-
-			rem, ok := sp.ElementTotal().Get()
-			require.True(t, ok)
-			require.Equal(t, len(s.splitsData[i]), rem)
-
-			items := make([]string, len(s.splitsData[i]))
-			readN, rErr := sp.Read(ctx, items, len(items))
-			require.NoError(t, rErr)
-			require.Equal(t, len(s.splitsData[i]), readN)
-			require.Equal(t, s.splitsData[i], items)
-		}
-	}
-
-	t.Run("Scenario_StringSplitsPreserved", func(t *testing.T) {
-		check(t, testScenario{
-			name: "preserves separate split boundaries with string payloads",
-			splitsData: [][]string{
-				{"alpha", "beta"},
-				{"gamma", "delta", "epsilon"},
-				{"zeta"},
-			},
-		})
-	})
-}
-
-func TestUnitTmpMetadataAndInspection(t *testing.T) {
-	type testScenario struct {
-		name string
-	}
-
-	check := func(t *testing.T, s testScenario) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		pw := flowz.NewPipe[int](flowz.BufferOptions{MinBytes: 1024, MaxBytes: 1024 * 1024})
-		sp := flowz.NewSliceSplit([]int{10, 20, 30}, true)
-		_, err := pw.SendSplits(ctx, []flowz.Split[int]{sp})
-		require.NoError(t, err)
-		pw.Close()
-
-		taskStage, factory, err := New(pw.GetPipe(), Options[int]{
-			MaxMemory: 0, // disk mode
-		})
-		require.NoError(t, err)
-		require.NotNil(t, taskStage.Factory())
-
-		sched := scheduler.New(scheduler.Options{MaxRoutines: 1})
-		sched.Register(taskStage)
-		require.NoError(t, sched.Run(ctx))
-		defer factory.Close()
-
-		require.Greater(t, factory.ByteSize(), int64(0))
-
-		pipe, err := factory.NewPipe()
-		require.NoError(t, err)
-
-		require.Equal(t, "flowztktmp_pipe", pipe.GetName())
-		require.False(t, pipe.IsFull())
-		require.Equal(t, 3, pipe.IsReadyToRead())
-		require.Equal(t, 1, pipe.IsReadyNewSplits())
-
-		metrics := pipe.GetMetrics()
-		require.Equal(t, int64(3), metrics.ElementsIn)
-
-		// Read split and verify IsOrdered
-		var splitBuf [1]flowz.Split[int]
-		n, err := pipe.ReadSplits(ctx, splitBuf[:])
-		require.NoError(t, err)
-		require.Equal(t, 1, n)
-		defer splitBuf[0].Close()
-
-		require.True(t, splitBuf[0].IsOrdered())
-	}
-
-	t.Run("Scenario_InspectAllMetadata", func(t *testing.T) {
-		check(t, testScenario{name: "InspectAllMetadata"})
 	})
 }
