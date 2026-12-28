@@ -88,7 +88,7 @@ func TestUnitKeyReduceChunk(t *testing.T) {
 	})
 }
 
-func TestUnitKeyReduceChunkCustom(t *testing.T) {
+func TestUnitKeyReduceChunkCustomKey(t *testing.T) {
 	type complexKey struct {
 		Category string
 		Sub      string
@@ -106,7 +106,7 @@ func TestUnitKeyReduceChunkCustom(t *testing.T) {
 		defer cancel()
 
 		srcPipe := sliceflowz.NewPipe(s.input, 10)
-		chunkPipe, err := flowztkkeyreducechunk.ChunkCustom(
+		chunkPipe, err := flowztkkeyreducechunk.New(
 			srcPipe,
 			flowztkkeyreducechunk.Options[complexKey, int]{
 				LessKey: func(a, b complexKey) bool {
@@ -162,7 +162,11 @@ func TestUnitKeyReduceChunkCustom(t *testing.T) {
 }
 
 func TestUnitKeyReduceChunkValidation(t *testing.T) {
+	type customKey struct {
+		ID int
+	}
 	srcPipe := sliceflowz.NewPipe([]flowztkkey.KV[string, int]{{Key: "a", Value: 1}}, 10)
+	customPipe := sliceflowz.NewPipe([]flowztkkey.KV[customKey, int]{{Key: customKey{ID: 1}, Value: 1}}, 10)
 
 	t.Run("Scenario_NilPipe", func(t *testing.T) {
 		_, err := flowztkkeyreducechunk.New[string, int](nil, flowztkkeyreducechunk.Options[string, int]{}, func(a, b int) int { return a + b })
@@ -176,8 +180,8 @@ func TestUnitKeyReduceChunkValidation(t *testing.T) {
 		require.Contains(t, err.Error(), "reduce function is required")
 	})
 
-	t.Run("Scenario_NilLessKeyCustom", func(t *testing.T) {
-		_, err := flowztkkeyreducechunk.NewCustom(srcPipe, flowztkkeyreducechunk.Options[string, int]{}, func(a, b int) int { return a + b })
+	t.Run("Scenario_MissingLessKeyForNonOrderedKey", func(t *testing.T) {
+		_, err := flowztkkeyreducechunk.New(customPipe, flowztkkeyreducechunk.Options[customKey, int]{}, func(a, b int) int { return a + b })
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "LessKey function is required")
 	})

@@ -38,7 +38,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkreconfig`** | `Reconfig` | Custom `reconfigPipe` | Reconfigures pipe and split metadata (ordering guarantees, split count, element totals) without element transformation overhead |
 | **`flowztksortchunk`** | `New` | Custom `sortchunkPipe` | Slices input splits into `MaxMemory` in-memory sorted chunk splits |
 | **`flowztkreducechunk`** | `New` | Custom `reducechunkPipe` | Slices input splits into `MaxMemory` in-memory sorted and locally pre-reduced chunk splits |
-| **`flowztkkeyreducechunk`** | `New`, `Chunk`, `NewCustom`, `ChunkCustom` | **`flowztkreducechunk.New`** | Bounded-memory sorted and pre-reduced chunking for `KV[K, V]` pairs |
+| **`flowztkkeyreducechunk`** | `New` | **`flowztkreducechunk.New`** | Bounded-memory sorted and pre-reduced chunking for `KV[K, V]` pairs |
 | **`flowztkkway`** | `KWay`, `KWayN` | Custom `kwayPipe` + `kwaySplit` | Merges all splits of a pipe (`KWay`) or multiple pipes (`KWayN`) into 1 globally sorted split via min-heap |
 
 ---
@@ -53,7 +53,7 @@ These stages manage active background worker routines registered with and schedu
 | **`flowztktmp`** | `New`, `Stage` | `task.Base` + `Factory` | Drains pipe into temporary memory/disk storage and returns a replayable split-preserving Factory |
 | **`flowztksort`** | `New` | Composite (`sortchunk` + `tmp` + `kway`) | End-to-end bounded-memory external sort spilling to disk and K-way merging into 1 sorted pipe |
 | **`flowztkreduce`** | `New` | Composite (`reducechunk` + `tmp` + `kway`) | End-to-end bounded-memory external reduction spilling to disk and K-way merging with Phase 2 streaming reduction |
-| **`flowztkkeyreduce`** | `New`, `Reduce`, `NewCustom`, `ReduceCustom` | **`flowztkreduce.New`** | Bounded-memory external key-value reduction spilling to disk for `KV[K, V]` pairs |
+| **`flowztkkeyreduce`** | `New` | **`flowztkreduce.New`** | Bounded-memory external key-value reduction spilling to disk for `KV[K, V]` pairs |
 | **`flowztkkeygroupmem`** | `Group`, `Reduce` | `task.Base` + `PipeWriter` | In-memory key-partitioned grouping and stateful reductions |
 | **`flowztkresplit`** | `Resplit`, `ResplitHash`, `ResplitBalance`, `ResplitRandom` | `task.Base` + `PipeWriter` | Re-partitions stream elements into $N$ output splits via hash, round-robin, or custom routing |
 | **`flowztktopn`** | `TopN`, `New` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |

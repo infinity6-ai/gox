@@ -53,7 +53,7 @@ func TestUnitKeyReduceBasic(t *testing.T) {
 		defer cancel()
 
 		srcPipe := sliceflowz.NewPipe(s.input, 10)
-		reduceTask, reducedPipe, err := flowztkkeyreduce.Reduce(
+		reduceTask, reducedPipe, err := flowztkkeyreduce.New(
 			srcPipe,
 			flowztkkeyreduce.Options[string, int]{
 				MaxMemory: 1024 * 1024,
@@ -147,7 +147,7 @@ func TestUnitKeyReduceDiskSpill(t *testing.T) {
 	})
 }
 
-func TestUnitKeyReduceCustom(t *testing.T) {
+func TestUnitKeyReduceCustomKey(t *testing.T) {
 	type customID struct {
 		Tenant string
 		ID     int
@@ -165,7 +165,7 @@ func TestUnitKeyReduceCustom(t *testing.T) {
 		defer cancel()
 
 		srcPipe := sliceflowz.NewPipe(s.input, 4)
-		reduceTask, reducedPipe, err := flowztkkeyreduce.ReduceCustom(
+		reduceTask, reducedPipe, err := flowztkkeyreduce.New(
 			srcPipe,
 			flowztkkeyreduce.Options[customID, int]{
 				LessKey: func(a, b customID) bool {
@@ -203,7 +203,11 @@ func TestUnitKeyReduceCustom(t *testing.T) {
 }
 
 func TestUnitKeyReduceValidation(t *testing.T) {
+	type customKey struct {
+		ID int
+	}
 	srcPipe := sliceflowz.NewPipe([]flowztkkey.KV[string, int]{{Key: "a", Value: 1}}, 10)
+	customPipe := sliceflowz.NewPipe([]flowztkkey.KV[customKey, int]{{Key: customKey{ID: 1}, Value: 1}}, 10)
 
 	t.Run("Scenario_NilPipe", func(t *testing.T) {
 		_, _, err := flowztkkeyreduce.New[string, int](nil, flowztkkeyreduce.Options[string, int]{}, func(a, b int) int { return a + b })
@@ -217,8 +221,8 @@ func TestUnitKeyReduceValidation(t *testing.T) {
 		require.Contains(t, err.Error(), "reduce function is required")
 	})
 
-	t.Run("Scenario_NilLessKeyCustom", func(t *testing.T) {
-		_, _, err := flowztkkeyreduce.NewCustom(srcPipe, flowztkkeyreduce.Options[string, int]{}, func(a, b int) int { return a + b })
+	t.Run("Scenario_MissingLessKeyForNonOrderedKey", func(t *testing.T) {
+		_, _, err := flowztkkeyreduce.New(customPipe, flowztkkeyreduce.Options[customKey, int]{}, func(a, b int) int { return a + b })
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "LessKey function is required")
 	})
