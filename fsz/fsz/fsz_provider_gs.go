@@ -43,11 +43,26 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
 		return nil, fmt.Errorf("failed to get gcs object attrs for gs://%s/%s: %w", bucket, object, err)
 	}
 
+	isDir := strings.HasSuffix(attrs.Name, "/")
+	typ := TypFile
+	size := uint64(attrs.Size)
+	statUrl := url
+	if isDir {
+		typ = TypDir
+		size = 0
+		if !statUrl.Path.HasEndingSlash() {
+			cloned := statUrl.Clone()
+			cloned.Path = cloned.Path.SetEndingSlash(true)
+			statUrl = cloned
+		}
+	}
+
 	return &FileStat{
-		Url:         url,
+		Typ:         typ,
+		Url:         statUrl,
 		ContentType: attrs.ContentType,
 		Md5:         string(attrs.MD5),
-		Size:        uint64(attrs.Size),
+		Size:        size,
 		Etag:        attrs.Etag,
 		CreatedAt:   &attrs.Created,
 		UpdatedAt:   &attrs.Updated,
@@ -128,6 +143,48 @@ func (gf *gsFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) err
 	return gf.runGsWalker(ctx, bucket, q, true, walker)
 }
 
+func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, bool, error) {
+	if attrs.Prefix != "" {
+		prefixStr := attrs.Prefix
+		if !strings.HasSuffix(prefixStr, "/") {
+			prefixStr += "/"
+		}
+		u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, prefixStr))
+		if err != nil {
+			return nil, true, fmt.Errorf("failed to parse prefix URL: %w", err)
+		}
+		return &FileStat{
+			Typ: TypDir,
+			Url: u,
+		}, true, nil
+	}
+
+	isDir := strings.HasSuffix(attrs.Name, "/")
+	u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, attrs.Name))
+	if err != nil {
+		return nil, isDir, fmt.Errorf("failed to parse object URL: %w", err)
+	}
+
+	typ := TypFile
+	size := uint64(attrs.Size)
+	if isDir {
+		typ = TypDir
+		size = 0
+	}
+
+	stat := &FileStat{
+		Typ:         typ,
+		Url:         u,
+		ContentType: attrs.ContentType,
+		Md5:         string(attrs.MD5),
+		Size:        size,
+		Etag:        attrs.Etag,
+		CreatedAt:   &attrs.Created,
+		UpdatedAt:   &attrs.Updated,
+	}
+	return stat, isDir, nil
+}
+
 func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query, isFind bool, walker Walker) error {
 	if walker.Pager == nil {
 		return nil
@@ -160,59 +217,14 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 
 		page := make([]*FileStat, 0, len(items))
 		for _, attrs := range items {
-			if attrs.Prefix != "" {
-				if isFind {
-					continue
-				}
-
-				prefixStr := attrs.Prefix
-				if !strings.HasSuffix(prefixStr, "/") {
-					prefixStr += "/"
-				}
-
-				u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, prefixStr))
-				if err != nil {
-					return fmt.Errorf("failed to parse prefix URL: %w", err)
-				}
-
-				page = append(page, &FileStat{
-					Url: u,
-				})
-
-				continue
-			}
-
-			if strings.HasSuffix(attrs.Name, "/") {
-				if isFind {
-					continue
-				}
-
-				u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, attrs.Name))
-				if err != nil {
-					return fmt.Errorf("failed to parse directory object URL: %w", err)
-				}
-
-				page = append(page, &FileStat{
-					Url: u,
-				})
-
-				continue
-			}
-
-			u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, attrs.Name))
+			stat, isDir, err := newGsFileStat(bucket, attrs)
 			if err != nil {
-				return fmt.Errorf("failed to parse object URL: %w", err)
+				return err
 			}
-
-			page = append(page, &FileStat{
-				Url:         u,
-				ContentType: attrs.ContentType,
-				Md5:         string(attrs.MD5),
-				Size:        uint64(attrs.Size),
-				Etag:        attrs.Etag,
-				CreatedAt:   &attrs.Created,
-				UpdatedAt:   &attrs.Updated,
-			})
+			if isFind && isDir {
+				continue
+			}
+			page = append(page, stat)
 		}
 
 		if len(page) > 0 {
@@ -244,73 +256,11 @@ func (gf *gsFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn
 	}
 	defer client.Close()
 
+	q := &storage.Query{Prefix: path}
 	if !opts.Recursive {
-		q := &storage.Query{Prefix: path, Delimiter: "/"}
-		it := client.Bucket(bucket).Objects(ctx, q)
-		for {
-			if err := ctx.Err(); err != nil {
-				return fmt.Errorf("context error during gcs walk: %w", err)
-			}
-			attrs, err := it.Next()
-			if errors.Is(err, iterator.Done) {
-				break
-			}
-			if err != nil {
-				return fmt.Errorf("failed to retrieve from gcs: %w", err)
-			}
-
-			var stat *FileStat
-			isDir := false
-
-			if attrs.Prefix != "" {
-				isDir = true
-				prefixStr := attrs.Prefix
-				if !strings.HasSuffix(prefixStr, "/") {
-					prefixStr += "/"
-				}
-				u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, prefixStr))
-				if err != nil {
-					return fmt.Errorf("failed to parse prefix URL: %w", err)
-				}
-				stat = &FileStat{Url: u}
-			} else {
-				if strings.HasSuffix(attrs.Name, "/") {
-					isDir = true
-				}
-				u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, attrs.Name))
-				if err != nil {
-					return fmt.Errorf("failed to parse object URL: %w", err)
-				}
-				stat = &FileStat{
-					Url:         u,
-					ContentType: attrs.ContentType,
-					Md5:         string(attrs.MD5),
-					Size:        uint64(attrs.Size),
-					Etag:        attrs.Etag,
-					CreatedAt:   &attrs.Created,
-					UpdatedAt:   &attrs.Updated,
-				}
-				if isDir {
-					stat.Size = 0
-				}
-			}
-
-			err = fn(stat, isDir)
-			if err != nil {
-				if errors.Is(err, ErrStop) {
-					return nil
-				}
-				if isDir && errors.Is(err, ErrSkipDir) {
-					continue
-				}
-				return err
-			}
-		}
-		return nil
+		q.Delimiter = "/"
 	}
 
-	// Recursive walk
-	q := &storage.Query{Prefix: path}
 	it := client.Bucket(bucket).Objects(ctx, q)
 	var skippedPrefix string
 
@@ -333,23 +283,9 @@ func (gf *gsFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn
 			skippedPrefix = ""
 		}
 
-		isDir := strings.HasSuffix(attrs.Name, "/")
-		u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, attrs.Name))
+		stat, isDir, err := newGsFileStat(bucket, attrs)
 		if err != nil {
-			return fmt.Errorf("failed to parse object URL: %w", err)
-		}
-
-		stat := &FileStat{
-			Url:         u,
-			ContentType: attrs.ContentType,
-			Md5:         string(attrs.MD5),
-			Size:        uint64(attrs.Size),
-			Etag:        attrs.Etag,
-			CreatedAt:   &attrs.Created,
-			UpdatedAt:   &attrs.Updated,
-		}
-		if isDir {
-			stat.Size = 0
+			return err
 		}
 
 		err = fn(stat, isDir)
@@ -358,7 +294,9 @@ func (gf *gsFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn
 				return nil
 			}
 			if isDir && errors.Is(err, ErrSkipDir) {
-				skippedPrefix = attrs.Name
+				if opts.Recursive {
+					skippedPrefix = attrs.Name
+				}
 				continue
 			}
 			return err

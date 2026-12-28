@@ -30,9 +30,24 @@ func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
 		return nil, nil
 	}
 
+	isDir := info.IsDir()
+	typ := TypFile
+	size := uint64(info.Size())
+	statUrl := url
+	if isDir {
+		typ = TypDir
+		size = 0
+		if !statUrl.Path.HasEndingSlash() {
+			cloned := statUrl.Clone()
+			cloned.Path = cloned.Path.SetEndingSlash(true)
+			statUrl = cloned
+		}
+	}
+
 	return &FileStat{
-		Url:       url,
-		Size:      uint64(info.Size()),
+		Typ:       typ,
+		Url:       statUrl,
+		Size:      size,
 		CreatedAt: filez.GetCreatedAt(p),
 		UpdatedAt: filez.GetUpdatedAt(p),
 	}, nil
@@ -73,14 +88,89 @@ func (ff *fileFs) Delete(ctx context.Context, url *urlz.Url) error {
 	return filez.Remove(p)
 }
 
+func newLocalFileStat(path string, isDir bool, size uint64) (*FileStat, error) {
+	urlStr := "file://" + filepath.ToSlash(path)
+	typ := TypFile
+	if isDir {
+		typ = TypDir
+		urlStr += "/"
+		size = 0
+	}
+	u, err := urlz.Parse(urlStr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse url for %s: %w", path, err)
+	}
+	return &FileStat{
+		Typ:       typ,
+		Url:       u,
+		Size:      size,
+		UpdatedAt: filez.GetUpdatedAt(path),
+		CreatedAt: filez.GetCreatedAt(path),
+	}, nil
+}
+
+type filePageCollector struct {
+	baseDir  string
+	pageSize int
+	pager    func(page []*FileStat, nextCursor string) error
+	page     []*FileStat
+	stopped  bool
+}
+
+func newFilePageCollector(baseDir string, walker Walker) *filePageCollector {
+	pageSize := walker.PageSize
+	if pageSize <= 0 {
+		pageSize = 1000
+	}
+	return &filePageCollector{
+		baseDir:  baseDir,
+		pageSize: pageSize,
+		pager:    walker.Pager,
+		page:     make([]*FileStat, 0, pageSize),
+	}
+}
+
+func (c *filePageCollector) Add(stat *FileStat) error {
+	if len(c.page) == c.pageSize {
+		if err := c.flush(false); err != nil {
+			return err
+		}
+	}
+	c.page = append(c.page, stat)
+	return nil
+}
+
+func (c *filePageCollector) flush(isEnd bool) error {
+	if len(c.page) == 0 || c.stopped {
+		return nil
+	}
+	var nextCursor string
+	if !isEnd {
+		lastPath := c.page[len(c.page)-1].Url.Path.String()
+		rel, err := filepath.Rel(c.baseDir, lastPath)
+		if err == nil {
+			nextCursor = encodeCursor(filepath.ToSlash(rel))
+		} else {
+			nextCursor = encodeCursor(filepath.ToSlash(lastPath))
+		}
+	}
+	pageToSend := c.page
+	c.page = make([]*FileStat, 0, c.pageSize)
+	err := c.pager(pageToSend, nextCursor)
+	if errors.Is(err, ErrStop) {
+		c.stopped = true
+	}
+	return err
+}
+
+func (c *filePageCollector) Finish() error {
+	return c.flush(true)
+}
+
 // Lister implements real performant directory listing
 func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) error {
 	if walker.Pager == nil {
 		return nil
-	}
-	pageSize := walker.PageSize
-	if pageSize <= 0 {
-		pageSize = 1000
 	}
 
 	dirPath := filepath.Clean(prefix.Path.String())
@@ -94,7 +184,7 @@ func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) e
 		return fmt.Errorf("failed to read directory %s: %w", dirPath, err)
 	}
 
-	var currentPage []*FileStat
+	collector := newFilePageCollector(dirPath, walker)
 
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -106,26 +196,6 @@ func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) e
 			continue
 		}
 
-		if len(currentPage) == pageSize {
-			lastPath := currentPage[len(currentPage)-1].Url.Path.String()
-			rel, err := filepath.Rel(dirPath, lastPath)
-			var nextCursor string
-			if err == nil {
-				nextCursor = encodeCursor(filepath.ToSlash(rel))
-			} else {
-				nextCursor = encodeCursor(filepath.ToSlash(lastPath))
-			}
-
-			err = walker.Pager(currentPage, nextCursor)
-			if err != nil {
-				if errors.Is(err, ErrStop) {
-					return nil
-				}
-				return err
-			}
-			currentPage = make([]*FileStat, 0, pageSize)
-		}
-
 		path := filepath.Join(dirPath, name)
 		info, err := entry.Info()
 		if err != nil {
@@ -135,36 +205,22 @@ func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) e
 			return fmt.Errorf("failed to get file info for %s: %w", path, err)
 		}
 
-		urlStr := "file://" + filepath.ToSlash(path)
-		if info.IsDir() {
-			urlStr += "/"
-		}
-
-		u, err := urlz.Parse(urlStr)
+		stat, err := newLocalFileStat(path, info.IsDir(), uint64(info.Size()))
 		if err != nil {
-			return fmt.Errorf("failed to parse url for %s: %w", path, err)
+			return err
 		}
 
-		stat := &FileStat{
-			Url:       u,
-			Size:      uint64(info.Size()),
-			UpdatedAt: filez.GetUpdatedAt(path),
-			CreatedAt: filez.GetCreatedAt(path),
-		}
-		if info.IsDir() {
-			stat.Size = 0
-		}
-
-		currentPage = append(currentPage, stat)
-	}
-
-	if len(currentPage) > 0 {
-		err = walker.Pager(currentPage, "")
-		if err != nil && !errors.Is(err, ErrStop) {
+		if err := collector.Add(stat); err != nil {
+			if errors.Is(err, ErrStop) {
+				return nil
+			}
 			return err
 		}
 	}
 
+	if err := collector.Finish(); err != nil && !errors.Is(err, ErrStop) {
+		return err
+	}
 	return nil
 }
 
@@ -173,16 +229,11 @@ func (ff *fileFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) e
 	if walker.Pager == nil {
 		return nil
 	}
-	pageSize := walker.PageSize
-	if pageSize <= 0 {
-		pageSize = 1000
-	}
 
 	dirPath := filepath.Clean(prefix.Path.String())
 	cursor := cleanCursor(dirPath, walker.StartCursor)
 
-	var currentPage []*FileStat
-	stopped := false
+	collector := newFilePageCollector(dirPath, walker)
 
 	err := filepath.WalkDir(dirPath, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -225,58 +276,30 @@ func (ff *fileFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) e
 			return nil
 		}
 
-		if len(currentPage) == pageSize {
-			lastPath := currentPage[len(currentPage)-1].Url.Path.String()
-			rel, err := filepath.Rel(dirPath, lastPath)
-			var nextCursor string
-			if err == nil {
-				nextCursor = encodeCursor(filepath.ToSlash(rel))
-			} else {
-				nextCursor = encodeCursor(filepath.ToSlash(lastPath))
-			}
-
-			pageToSend := currentPage
-			currentPage = make([]*FileStat, 0, pageSize)
-
-			pagerErr := walker.Pager(pageToSend, nextCursor)
-			if pagerErr != nil {
-				if errors.Is(pagerErr, ErrStop) {
-					stopped = true
-					return filepath.SkipAll
-				}
-				return pagerErr
-			}
-		}
-
-		u, err := urlz.Parse("file://" + filepath.ToSlash(path))
+		stat, err := newLocalFileStat(path, false, uint64(info.Size()))
 		if err != nil {
-			return fmt.Errorf("failed to parse url for %s: %w", path, err)
+			return err
 		}
 
-		currentPage = append(currentPage, &FileStat{
-			Url:       u,
-			Size:      uint64(info.Size()),
-			UpdatedAt: filez.GetUpdatedAt(path),
-			CreatedAt: filez.GetCreatedAt(path),
-		})
-
+		if err := collector.Add(stat); err != nil {
+			if errors.Is(err, ErrStop) {
+				return filepath.SkipAll
+			}
+			return err
+		}
 		return nil
 	})
 
 	if err != nil {
-		if os.IsNotExist(err) || errors.Is(err, ErrStop) {
+		if os.IsNotExist(err) || errors.Is(err, filepath.SkipAll) {
 			return nil
 		}
 		return fmt.Errorf("failed to walk directory %s: %w", dirPath, err)
 	}
 
-	if !stopped && len(currentPage) > 0 {
-		pagerErr := walker.Pager(currentPage, "")
-		if pagerErr != nil && !errors.Is(pagerErr, ErrStop) {
-			return pagerErr
-		}
+	if err := collector.Finish(); err != nil && !errors.Is(err, ErrStop) {
+		return err
 	}
-
 	return nil
 }
 
@@ -396,8 +419,7 @@ func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, 
 				return fmt.Errorf("context error during walk: %w", err)
 			}
 
-			name := entry.Name()
-			path := filepath.Join(dirPath, name)
+			path := filepath.Join(dirPath, entry.Name())
 			info, err := entry.Info()
 			if err != nil {
 				if os.IsNotExist(err) {
@@ -406,25 +428,10 @@ func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, 
 				return fmt.Errorf("failed to get file info for %s: %w", path, err)
 			}
 
-			urlStr := "file://" + filepath.ToSlash(path)
 			isDir := info.IsDir()
-			if isDir {
-				urlStr += "/"
-			}
-
-			u, err := urlz.Parse(urlStr)
+			stat, err := newLocalFileStat(path, isDir, uint64(info.Size()))
 			if err != nil {
-				return fmt.Errorf("failed to parse url for %s: %w", path, err)
-			}
-
-			stat := &FileStat{
-				Url:       u,
-				Size:      uint64(info.Size()),
-				UpdatedAt: filez.GetUpdatedAt(path),
-				CreatedAt: filez.GetCreatedAt(path),
-			}
-			if isDir {
-				stat.Size = 0
+				return err
 			}
 
 			err = fn(stat, isDir)
@@ -462,24 +469,9 @@ func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, 
 		}
 
 		isDir := d.IsDir()
-		urlStr := "file://" + filepath.ToSlash(path)
-		if isDir {
-			urlStr += "/"
-		}
-
-		u, err := urlz.Parse(urlStr)
+		stat, err := newLocalFileStat(path, isDir, uint64(info.Size()))
 		if err != nil {
-			return fmt.Errorf("failed to parse url for %s: %w", path, err)
-		}
-
-		stat := &FileStat{
-			Url:       u,
-			Size:      uint64(info.Size()),
-			UpdatedAt: filez.GetUpdatedAt(path),
-			CreatedAt: filez.GetCreatedAt(path),
-		}
-		if isDir {
-			stat.Size = 0
+			return err
 		}
 
 		err = fn(stat, isDir)

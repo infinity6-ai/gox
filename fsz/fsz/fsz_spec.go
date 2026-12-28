@@ -16,14 +16,22 @@ var ErrUnsupportedOperation = errors.New("unsupported operation")
 var ErrStop = errors.New("Stop")
 var ErrSkipDir = errors.New("SkipDir")
 
+type FileStatType string
+
+const (
+	TypFile FileStatType = "file"
+	TypDir  FileStatType = "dir"
+)
+
 type FileStat struct {
-	Url         *urlz.Url  `json:"url"`
-	ContentType string     `json:"content_type"`
-	Md5         string     `json:"md5"`
-	Size        uint64     `json:"size"`
-	Etag        string     `json:"etag"`
-	CreatedAt   *time.Time `json:"created_at"`
-	UpdatedAt   *time.Time `json:"updated_at"`
+	Typ         FileStatType `json:"typ,omitempty"`
+	Url         *urlz.Url    `json:"url"`
+	ContentType string       `json:"content_type"`
+	Md5         string       `json:"md5"`
+	Size        uint64       `json:"size"`
+	Etag        string       `json:"etag"`
+	CreatedAt   *time.Time   `json:"created_at"`
+	UpdatedAt   *time.Time   `json:"updated_at"`
 }
 
 type Walker struct {

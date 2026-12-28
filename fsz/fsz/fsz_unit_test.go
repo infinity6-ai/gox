@@ -683,15 +683,19 @@ func TestUnitFszLsAndFindDirectoryEndingSlash(t *testing.T) {
 
 		require.Contains(t, statMap, "dir1")
 		require.True(t, statMap["dir1"].Url.Path.HasEndingSlash(), "dir1 must have ending slash")
+		require.Equal(t, fsz.TypDir, statMap["dir1"].Typ)
 
 		require.Contains(t, statMap, "dir2")
 		require.True(t, statMap["dir2"].Url.Path.HasEndingSlash(), "dir2 must have ending slash")
+		require.Equal(t, fsz.TypDir, statMap["dir2"].Typ)
 
 		require.Contains(t, statMap, "file1.txt")
 		require.False(t, statMap["file1.txt"].Url.Path.HasEndingSlash(), "file1.txt must not have ending slash")
+		require.Equal(t, fsz.TypFile, statMap["file1.txt"].Typ)
 
 		require.Contains(t, statMap, "file2.txt")
 		require.False(t, statMap["file2.txt"].Url.Path.HasEndingSlash(), "file2.txt must not have ending slash")
+		require.Equal(t, fsz.TypFile, statMap["file2.txt"].Typ)
 	})
 
 	t.Run("Find never returns directories", func(t *testing.T) {
@@ -923,8 +927,12 @@ func TestUnitFszWalk(t *testing.T) {
 			name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
 
 			if isDir {
+				require.Equal(t, fsz.TypDir, stat.Typ)
+				require.True(t, stat.Url.Path.HasEndingSlash())
 				dirs = append(dirs, name)
 			} else {
+				require.Equal(t, fsz.TypFile, stat.Typ)
+				require.False(t, stat.Url.Path.HasEndingSlash())
 				files = append(files, name)
 			}
 
@@ -987,4 +995,25 @@ func TestUnitFszWalk(t *testing.T) {
 			expectedDirs:  []string{},
 		})
 	})
+}
+
+func TestUnitFszStatDirectory(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-stat-dir-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+
+	subDir := filepath.Join(tmpDir, "mysubdir")
+	require.NoError(t, os.MkdirAll(subDir, 0755))
+
+	// Stat without ending slash in URL
+	u, err := urlz.Parse("file://" + filepath.ToSlash(subDir))
+	require.NoError(t, err)
+
+	stat, err := fsz.Stat(ctx, u)
+	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, fsz.TypDir, stat.Typ)
+	require.True(t, stat.Url.Path.HasEndingSlash())
+	require.Equal(t, uint64(0), stat.Size)
 }
