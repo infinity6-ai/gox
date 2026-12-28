@@ -361,12 +361,17 @@ func (t *Task[T]) spillToDiskLocked() error {
 	return nil
 }
 
-func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) error {
+func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) (retErr error) {
 	filePath := filepath.Join(t.tmpDir, fmt.Sprintf("split_%d.tmp", sp.seq))
 	f, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return fmt.Errorf("create flush split file: %w", err)
 	}
+	defer func() {
+		if cErr := f.Close(); cErr != nil && retErr == nil {
+			retErr = fmt.Errorf("close flushed split file: %w", cErr)
+		}
+	}()
 
 	bw := bufio.NewWriter(f)
 	var scratch []byte
@@ -374,7 +379,6 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) error {
 	for _, item := range sp.items {
 		enc, n, wErr := writeElement(bw, t.codec, item, scratch)
 		if wErr != nil {
-			_ = f.Close()
 			return fmt.Errorf("flush write element: %w", wErr)
 		}
 		scratch = enc
@@ -382,11 +386,7 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) error {
 	}
 
 	if err := bw.Flush(); err != nil {
-		_ = f.Close()
 		return fmt.Errorf("flush split writer: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close flushed split file: %w", err)
 	}
 
 	sp.filePath = filePath
@@ -775,6 +775,10 @@ func (p *stagedPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 
 func (p *stagedPipe[T]) IsSplitsOrdered() bool {
 	return p.splitsOrdered
+}
+
+func (p *stagedPipe[T]) IsSplitsStatic() bool {
+	return true
 }
 
 func (p *stagedPipe[T]) IsElementsOrdered() bool {
