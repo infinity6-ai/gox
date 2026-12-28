@@ -32,6 +32,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztktap`** | `Tap` | **`flowztktransform.New`** | Transparent side-effect inspector on element streams |
 | **`flowztkwindow`** | `New`, `Tumbling`, `Sliding` | **`flowztktransform.New`** | Stateful element windowing and accumulator reductions with split-level lifecycle hooks (`BeginSplit`, `AccSplit`, `EndSplit`, `CloseSplit`) |
 | **`flowztkmerge`** | `Merge` | Custom `MergePipe` | Round-robin non-blocking multiplexer for homogeneous streams (split pointer routing) |
+| **`flowztkmergesplit`** | `Single` | Custom `SinglePipe` | Sequentially coalesces all splits across all input pipes into a single Pipe emitting exactly one Split |
 | **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
 | **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
 
