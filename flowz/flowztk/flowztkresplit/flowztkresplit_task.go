@@ -97,12 +97,6 @@ func ResplitRandom[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Ta
 	return New(in, numSplits, opts)
 }
 
-// ResplitRandomWithSeed creates a resplit Task assigning elements across numSplits using a seeded pseudo-random generator.
-func ResplitRandomWithSeed[T any](in flowz.Pipe[T], numSplits int, seed uint64, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
-	opts.Route = randomWithSeedRoute[T](numSplits, seed)
-	return New(in, numSplits, opts)
-}
-
 // ResplitHash creates a resplit Task partitioning elements using HashKey with keyFn.
 func ResplitHash[T any, K any](in flowz.Pipe[T], numSplits int, keyFn func(T) K, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
 	opts.Route = hashKeyRoute(numSplits, keyFn)
@@ -126,17 +120,6 @@ func balanceRoute[T any](numSplits int) RouteFunc[T] {
 func randomRoute[T any](numSplits int) RouteFunc[T] {
 	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
 		return rand.IntN(numSplits), nil
-	}
-}
-
-func randomWithSeedRoute[T any](numSplits int, seed uint64) RouteFunc[T] {
-	var mu sync.Mutex
-	rng := rand.New(rand.NewPCG(seed, seed^0x5555555555555555))
-	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
-		mu.Lock()
-		idx := rng.IntN(numSplits)
-		mu.Unlock()
-		return idx, nil
 	}
 }
 

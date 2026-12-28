@@ -234,53 +234,20 @@ func TestUnitResplitHash(t *testing.T) {
 }
 
 func TestUnitResplitRandom(t *testing.T) {
-	t.Run("Scenario_RandomWithSeedIsDeterministic", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		items := make([]int, 100)
-		for i := range items {
-			items[i] = i
-		}
-
-		runWithSeed := func(seed uint64) [][]int {
-			srcPipe := sliceflowz.NewPipe(items, 10)
-			resplitTask, outPipe := flowztkresplit.ResplitRandomWithSeed(srcPipe, 4, seed, flowztkresplit.Options[int]{})
-
-			sched := scheduler.New(scheduler.Options{MaxRoutines: 1})
-			sched.Register(resplitTask)
-			err := sched.Run(ctx)
-			require.NoError(t, err)
-
-			splits, err := drainSplits(ctx, outPipe)
-			require.NoError(t, err)
-			return splits
-		}
-
-		run1 := runWithSeed(42)
-		run2 := runWithSeed(42)
-		require.Equal(t, run1, run2, "seeded random resplit must produce identical partitions")
-
-		totalCount := 0
-		for _, sp := range run1 {
-			totalCount += len(sp)
-		}
-		require.Equal(t, 100, totalCount)
-	})
-
 	t.Run("Scenario_ResplitRandomDistributesElements", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		items := make([]int, 200)
+		const totalItems = 1000
+		items := make([]int, totalItems)
 		for i := range items {
 			items[i] = i
 		}
 
-		srcPipe := sliceflowz.NewPipe(items, 20)
+		srcPipe := sliceflowz.NewPipe(items, 50)
 		resplitTask, outPipe := flowztkresplit.ResplitRandom(srcPipe, 4, flowztkresplit.Options[int]{})
 
-		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
+		sched := scheduler.New(scheduler.Options{MaxRoutines: 4})
 		sched.Register(resplitTask)
 		err := sched.Run(ctx)
 		require.NoError(t, err)
@@ -292,8 +259,9 @@ func TestUnitResplitRandom(t *testing.T) {
 		total := 0
 		for _, sp := range splits {
 			total += len(sp)
+			require.NotEmpty(t, sp, "each random partition should receive elements")
 		}
-		require.Equal(t, 200, total)
+		require.Equal(t, totalItems, total)
 	})
 }
 
