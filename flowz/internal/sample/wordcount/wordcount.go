@@ -11,9 +11,10 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkflatmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkio"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkflatmap"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkeygroupmem"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/flowz/task"
@@ -64,7 +65,7 @@ func Print(ctx context.Context, reader io.Reader, w io.Writer) error {
 	return nil
 }
 
-// runPipeline defines the declarative Flowz pipeline: FlatMap -> ReduceByKeyInMemory -> Map -> Collect.
+// runPipeline defines the declarative Flowz pipeline: FlatMap -> Reduce -> Map -> Collect.
 func runPipeline(ctx context.Context, srcTask task.Task, in flowz.Pipe[string]) ([]WordCount, error) {
 	// 1. FlatMap: tokenize lines into (word, 1) KV pairs
 	kvPipe := flowztkflatmap.FlatMap(in, func(line string) []flowztkkey.KV[string, int] {
@@ -78,7 +79,7 @@ func runPipeline(ctx context.Context, srcTask task.Task, in flowz.Pipe[string]) 
 	})
 
 	// 2. Reduce: sum word counts in parallel
-	reduceTask, countPipe := flowztkkey.ReduceByKeyInMemory(kvPipe, flowztkkey.ReduceInMemoryOptions{
+	reduceTask, countPipe := flowztkkeygroupmem.Reduce(kvPipe, flowztkkeygroupmem.Options{
 		BatchSize:      batchSize,
 		MaxConcurrency: maxConcurrency,
 	}, func(a, b int) int {

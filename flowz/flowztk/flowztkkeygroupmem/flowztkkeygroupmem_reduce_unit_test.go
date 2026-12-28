@@ -1,6 +1,4 @@
-package flowztkkey_test
-
-import . "github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
+package flowztkkeygroupmem_test
 
 import (
 	"context"
@@ -9,14 +7,16 @@ import (
 
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkeygroupmem"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
 
-func TestUnitKey(t *testing.T) {
+func TestUnitReduce(t *testing.T) {
 	type testScenario struct {
 		name     string
-		input    []KV[string, int]
+		input    []flowztkkey.KV[string, int]
 		expected map[string]int
 	}
 
@@ -26,7 +26,7 @@ func TestUnitKey(t *testing.T) {
 		defer cancel()
 
 		srcPipe := sliceflowz.NewPipe(s.input, 2)
-		reduceTask, outPipe := ReduceByKeyInMemory(srcPipe, ReduceInMemoryOptions{
+		reduceTask, outPipe := flowztkkeygroupmem.Reduce(srcPipe, flowztkkeygroupmem.Options{
 			BatchSize:      2,
 			MaxConcurrency: 2,
 		}, func(a, b int) int {
@@ -51,31 +51,10 @@ func TestUnitKey(t *testing.T) {
 		require.Equal(t, s.expected, resMap)
 	}
 
-	t.Run("Scenario_KeyBy", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-
-		src := sliceflowz.NewPipe([]string{"cat", "elephant"}, 1)
-		keyed := KeyBy(src, func(s string) int { return len(s) })
-		collector := flowztkcollect.New(keyed)
-
-		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
-		sched.Register(collector)
-		err := sched.Run(ctx)
-		require.NoError(t, err)
-
-		items := collector.Items()
-		require.Len(t, items, 2)
-		require.Equal(t, 3, items[0].Key)
-		require.Equal(t, "cat", items[0].Value)
-		require.Equal(t, 8, items[1].Key)
-		require.Equal(t, "elephant", items[1].Value)
-	})
-
-	t.Run("Scenario_ReduceByKeyInMemory_Sum", func(t *testing.T) {
+	t.Run("Scenario_SumValuesAcrossSplits", func(t *testing.T) {
 		check(t, testScenario{
 			name: "summing values by key across splits",
-			input: []KV[string, int]{
+			input: []flowztkkey.KV[string, int]{
 				{Key: "a", Value: 1},
 				{Key: "b", Value: 2},
 				{Key: "a", Value: 10},
@@ -87,6 +66,14 @@ func TestUnitKey(t *testing.T) {
 				"b": 22,
 				"c": 100,
 			},
+		})
+	})
+
+	t.Run("Scenario_EmptyInput", func(t *testing.T) {
+		check(t, testScenario{
+			name:     "empty input yields empty map",
+			input:    []flowztkkey.KV[string, int]{},
+			expected: map[string]int{},
 		})
 	})
 }

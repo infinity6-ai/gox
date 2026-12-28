@@ -20,6 +20,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkflatmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkio"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkeygroupmem"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmerge"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktopn"
@@ -321,7 +322,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 					return flowztkkey.KV[string, int]{Key: w, Value: 1}
 				})
 
-				reduceTask, countPipe := flowztkkey.ReduceByKeyInMemory(kvPipe, flowztkkey.ReduceInMemoryOptions{
+				reduceTask, countPipe := flowztkkeygroupmem.Reduce(kvPipe, flowztkkeygroupmem.Options{
 					BatchSize:      10,
 					MaxConcurrency: 2,
 				}, func(a, b int) int {
@@ -383,7 +384,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 					return flowztkkey.KV[string, int]{Key: w, Value: 1}
 				})
 
-				reduceTask, countPipe := flowztkkey.ReduceByKeyInMemory(kvPipe, flowztkkey.ReduceInMemoryOptions{
+				reduceTask, countPipe := flowztkkeygroupmem.Reduce(kvPipe, flowztkkeygroupmem.Options{
 					BatchSize:      10,
 					MaxConcurrency: 2,
 				}, func(a, b int) int {
