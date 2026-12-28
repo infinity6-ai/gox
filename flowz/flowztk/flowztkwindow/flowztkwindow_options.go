@@ -34,24 +34,30 @@ type Options[I, O, S any] struct {
 	// Defaults to 64 if <= 0.
 	BatchSize int
 
-	// Begin initializes or resets the accumulator state S when a split begins or after a window closes.
+	// BeginSplit initializes or resets the accumulator state S when a split begins or after a window closes.
 	//
 	// If nil, S defaults to its zero value.
-	// Any split or pipe metadata required by Acc can be inspected from info and stored in S.
-	Begin func(ctx context.Context, info Info) (S, error)
+	// Any split or pipe metadata required by AccSplit can be inspected from info and stored in S.
+	BeginSplit func(ctx context.Context, info Info) (S, error)
 
-	// Acc processes an incoming element I alongside the current accumulator state S.
+	// AccSplit processes an incoming element I alongside the current accumulator state S.
 	//
 	// Return Semantics:
 	//   - optionalz.Present(nextState): continues accumulating with nextState.
 	//   - optionalz.Empty[S](): signals that the current window has closed. The engine will
-	//     emit any returned []O downstream and call Begin to initialize a fresh state for subsequent elements.
+	//     emit any returned []O downstream and call BeginSplit to initialize a fresh state for subsequent elements.
 	//   - []O: slice of output elements to emit downstream (can be nil/empty, single, or multiple).
 	//   - error: any non-nil error halts split execution and propagates downstream.
-	Acc func(ctx context.Context, info Info, element I, state S) (optionalz.Optional[S], []O, error)
+	AccSplit func(ctx context.Context, info Info, element I, state S) (optionalz.Optional[S], []O, error)
 
-	// End flushes any remaining buffered items or partial window state when the upstream split reaches io.EOF.
+	// EndSplit flushes any remaining buffered items or partial window state when the upstream split reaches io.EOF.
 	//
 	// If nil, any un-emitted state remaining at EOF is discarded.
-	End func(ctx context.Context, info Info, state S) ([]O, error)
+	EndSplit func(ctx context.Context, info Info, state S) ([]O, error)
+
+	// CloseSplit performs resource cleanup when the split is closed (e.g. releasing buffers or handles).
+	// Executed when the split's Close() method is invoked, even if execution was cancelled or halted by an error.
+	//
+	// If nil, no additional cleanup is performed.
+	CloseSplit func(ctx context.Context, info Info, state S)
 }
