@@ -50,24 +50,30 @@ func New[T any](in flowz.Pipe[T], opts Options) flowz.Pipe[T] {
 
 // Reconfig creates a reconfigured Pipe wrapping in with the provided options.
 func Reconfig[T any](in flowz.Pipe[T], opts Options) flowz.Pipe[T] {
+	name := opts.Name
+	if name == "" {
+		name = fmt.Sprintf("reconfig(%s)", in.GetName())
+	}
 	return &reconfigPipe[T]{
-		in:   in,
-		opts: opts,
+		name:           name,
+		in:             in,
+		opts:           opts,
+		needsSplitWrap: opts.BeforeSplit != nil || opts.ElementsOrdered.IsPresent(),
 	}
 }
 
 type reconfigPipe[T any] struct {
-	in      flowz.Pipe[T]
-	opts    Options
-	metrics metric.AtomicMetrics
+	name           string
+	in             flowz.Pipe[T]
+	opts           Options
+	needsSplitWrap bool
 }
 
-func (p *reconfigPipe[T]) GetName() string {
-	if p.opts.Name != "" {
-		return p.opts.Name
-	}
-	return fmt.Sprintf("reconfig(%s)", p.in.GetName())
-}
+func (p *reconfigPipe[T]) GetName() string                       { return p.name }
+func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot { return p.in.GetMetrics() }
+func (p *reconfigPipe[T]) IsReadyNewSplits() int                { return p.in.IsReadyNewSplits() }
+func (p *reconfigPipe[T]) IsReadyToRead() int                   { return p.in.IsReadyToRead() }
+func (p *reconfigPipe[T]) IsFull() bool                         { return p.in.IsFull() }
 
 func (p *reconfigPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 	if p.opts.SplitTotal.IsPresent() {
@@ -90,62 +96,28 @@ func (p *reconfigPipe[T]) IsElementsOrdered() bool {
 	return p.in.IsElementsOrdered()
 }
 
-func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot {
-	return p.metrics.Snapshot()
-}
-
-func (p *reconfigPipe[T]) IsReadyNewSplits() int {
-	return p.in.IsReadyNewSplits()
-}
-
-func (p *reconfigPipe[T]) IsReadyToRead() int {
-	return p.in.IsReadyToRead()
-}
-
-func (p *reconfigPipe[T]) IsFull() bool {
-	return p.in.IsFull()
-}
-
-func (p *reconfigPipe[T]) needsSplitWrap() bool {
-	return p.opts.BeforeSplit != nil || p.opts.ElementsOrdered.IsPresent()
-}
-
 func (p *reconfigPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (int, error) {
 	if len(dst) == 0 {
 		return 0, nil
 	}
 
-	// Zero-allocation fast-path when no split wrapping is required
-	if !p.needsSplitWrap() {
-		n, err := p.in.ReadSplits(ctx, dst)
-		if err != nil && err != io.EOF {
-			return n, fmt.Errorf("reconfig pipe read upstream: %w", err)
-		}
-		if n > 0 {
-			p.metrics.ElementsIn.Add(int64(n))
-			p.metrics.ElementsOut.Add(int64(n))
-		}
-		return n, err
-	}
-
-	inSplits := make([]flowz.Split[T], len(dst))
-	n, inErr := p.in.ReadSplits(ctx, inSplits)
+	n, inErr := p.in.ReadSplits(ctx, dst)
 	if inErr != nil && inErr != io.EOF {
-		return 0, fmt.Errorf("reconfig pipe read upstream: %w", inErr)
+		return n, fmt.Errorf("reconfig pipe read upstream: %w", inErr)
 	}
 
-	for i := 0; i < n; i++ {
-		var cfg SplitConfig
-		if p.opts.BeforeSplit != nil {
-			cfg = p.opts.BeforeSplit(ctx, p, inSplits[i])
+	if p.needsSplitWrap {
+		for i := 0; i < n; i++ {
+			var cfg SplitConfig
+			if p.opts.BeforeSplit != nil {
+				cfg = p.opts.BeforeSplit(ctx, p, dst[i])
+			}
+			dst[i] = &reconfigSplit[T]{
+				pipe:   p,
+				sp:     dst[i],
+				config: cfg,
+			}
 		}
-		dst[i] = &reconfigSplit[T]{
-			pipe:   p,
-			sp:     inSplits[i],
-			config: cfg,
-		}
-		p.metrics.ElementsIn.Add(1)
-		p.metrics.ElementsOut.Add(1)
 	}
 
 	return n, inErr
