@@ -21,18 +21,18 @@ var (
 // Task coordinates the active re-partitioning of elements from inPipe into numSplits partition buckets.
 type Task[T any] struct {
 	task.Base
-	inPipe         flowz.Pipe[T]
-	numSplits      int
-	opts           Options[T]
-	outWriter      flowz.PipeWriter[T]
-	outPipe        flowz.Pipe[T]
-	pipeConfig     PipeConfig
-	mu             sync.Mutex
-	seq            int
-	nextSeq        int
-	pending        map[int][][]T
-	globalBuckets  [][]T
-	metrics        metric.AtomicMetrics
+	inPipe        flowz.Pipe[T]
+	numSplits     int
+	opts          Options[T]
+	outWriter     flowz.PipeWriter[T]
+	outPipe       flowz.Pipe[T]
+	pipeConfig    PipeConfig
+	mu            sync.Mutex
+	seq           int
+	nextSeq       int
+	pending       map[int][][]T
+	globalBuckets [][]T
+	metrics       metric.AtomicMetrics
 }
 
 // New creates a runnable resplit Task and its companion output Pipe emitting numSplits partitions.

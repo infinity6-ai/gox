@@ -74,7 +74,7 @@ func TestUnitResplitBalance(t *testing.T) {
 		resplitTask, outPipe := flowztkresplit.ResplitBalance(srcPipe, s.numSplits, flowztkresplit.Options[int]{})
 
 		sched := scheduler.New(scheduler.Options{
-			MaxRoutines: 4,
+			MaxRoutines: 1,
 		})
 		sched.Register(resplitTask)
 
