@@ -210,11 +210,29 @@ func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) e
 			return err
 		}
 
-		if err := collector.Add(stat); err != nil {
-			if errors.Is(err, ErrStop) {
+		omit := false
+		var filterErr error
+		if walker.Filter != nil {
+			omit, filterErr = walker.Filter(stat)
+		}
+
+		if !omit {
+			if err := collector.Add(stat); err != nil {
+				if errors.Is(err, ErrStop) {
+					return nil
+				}
+				return err
+			}
+		}
+
+		if filterErr != nil {
+			if errors.Is(filterErr, ErrStop) {
 				return nil
 			}
-			return err
+			if stat.Typ == TypDir && errors.Is(filterErr, ErrSkipDir) {
+				continue
+			}
+			return filterErr
 		}
 	}
 
@@ -253,14 +271,12 @@ func (ff *fileFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) e
 		}
 		relSlash := filepath.ToSlash(relPath)
 
-		if d.IsDir() {
-			if shouldSkipDir(relSlash, cursor) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
 		if cursor != "" && compareWalkOrder(relSlash, cursor) <= 0 {
+			if d.IsDir() {
+				if shouldSkipDir(relSlash, cursor) {
+					return filepath.SkipDir
+				}
+			}
 			return nil
 		}
 
@@ -272,20 +288,42 @@ func (ff *fileFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) e
 			return fmt.Errorf("failed to get file info for %s: %w", path, err)
 		}
 
-		if info.IsDir() {
-			return nil
-		}
-
-		stat, err := newLocalFileStat(path, false, uint64(info.Size()))
+		isDir := d.IsDir()
+		stat, err := newLocalFileStat(path, isDir, uint64(info.Size()))
 		if err != nil {
 			return err
 		}
 
-		if err := collector.Add(stat); err != nil {
-			if errors.Is(err, ErrStop) {
+		omit := isDir
+		var filterErr error
+		if walker.Filter != nil {
+			omit, filterErr = walker.Filter(stat)
+		}
+
+		if isDir && filterErr != nil && errors.Is(filterErr, ErrSkipDir) {
+			return filepath.SkipDir
+		}
+
+		if isDir {
+			if shouldSkipDir(relSlash, cursor) {
+				return filepath.SkipDir
+			}
+		}
+
+		if !omit {
+			if err := collector.Add(stat); err != nil {
+				if errors.Is(err, ErrStop) {
+					return filepath.SkipAll
+				}
+				return err
+			}
+		}
+
+		if filterErr != nil {
+			if errors.Is(filterErr, ErrStop) {
 				return filepath.SkipAll
 			}
-			return err
+			return filterErr
 		}
 		return nil
 	})
@@ -400,100 +438,6 @@ func shouldSkipDir(dirRelPath string, cursor string) bool {
 		}
 	}
 	return false
-}
-
-func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn WalkFunc) error {
-	dirPath := filepath.Clean(prefix.Path.String())
-
-	if !opts.Recursive {
-		entries, err := os.ReadDir(dirPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return fmt.Errorf("failed to read directory %s: %w", dirPath, err)
-		}
-
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return fmt.Errorf("context error during walk: %w", err)
-			}
-
-			path := filepath.Join(dirPath, entry.Name())
-			info, err := entry.Info()
-			if err != nil {
-				if os.IsNotExist(err) {
-					continue
-				}
-				return fmt.Errorf("failed to get file info for %s: %w", path, err)
-			}
-
-			stat, err := newLocalFileStat(path, info.IsDir(), uint64(info.Size()))
-			if err != nil {
-				return err
-			}
-
-			err = fn(stat)
-			if err != nil {
-				if errors.Is(err, ErrStop) {
-					return nil
-				}
-				if stat.Typ == TypDir && errors.Is(err, ErrSkipDir) {
-					continue
-				}
-				return err
-			}
-		}
-		return nil
-	}
-
-	err := filepath.WalkDir(dirPath, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("context error during walk: %w", err)
-		}
-
-		if path == dirPath {
-			return nil
-		}
-
-		info, err := d.Info()
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return fmt.Errorf("failed to get file info for %s: %w", path, err)
-		}
-
-		stat, err := newLocalFileStat(path, d.IsDir(), uint64(info.Size()))
-		if err != nil {
-			return err
-		}
-
-		err = fn(stat)
-		if err != nil {
-			if errors.Is(err, ErrStop) {
-				return filepath.SkipAll
-			}
-			if stat.Typ == TypDir && errors.Is(err, ErrSkipDir) {
-				return filepath.SkipDir
-			}
-			return err
-		}
-
-		return nil
-	})
-
-	if err != nil {
-		if os.IsNotExist(err) || errors.Is(err, filepath.SkipAll) {
-			return nil
-		}
-		return fmt.Errorf("failed to walk directory %s: %w", dirPath, err)
-	}
-
-	return nil
 }
 
 func (ff *fileFs) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {

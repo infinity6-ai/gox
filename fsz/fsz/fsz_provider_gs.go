@@ -202,6 +202,7 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 
 	cursor := walker.StartCursor
 	it := client.Bucket(bucket).Objects(ctx, q)
+	var skippedPrefix string
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -217,14 +218,44 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 
 		page := make([]*FileStat, 0, len(items))
 		for _, attrs := range items {
+			if skippedPrefix != "" {
+				if strings.HasPrefix(attrs.Name, skippedPrefix) {
+					continue
+				}
+				skippedPrefix = ""
+			}
+
 			stat, err := newGsFileStat(bucket, attrs)
 			if err != nil {
 				return err
 			}
-			if isFind && stat.Typ == TypDir {
-				continue
+
+			omit := isFind && stat.Typ == TypDir
+			var filterErr error
+			if walker.Filter != nil {
+				omit, filterErr = walker.Filter(stat)
 			}
-			page = append(page, stat)
+
+			if isFind && stat.Typ == TypDir && filterErr != nil && errors.Is(filterErr, ErrSkipDir) {
+				skippedPrefix = attrs.Name
+			}
+
+			if !omit {
+				page = append(page, stat)
+			}
+
+			if filterErr != nil {
+				if errors.Is(filterErr, ErrStop) {
+					if len(page) > 0 {
+						_ = walker.Pager(page, "")
+					}
+					return nil
+				}
+				if isFind && stat.Typ == TypDir && errors.Is(filterErr, ErrSkipDir) {
+					continue
+				}
+				return filterErr
+			}
 		}
 
 		if len(page) > 0 {
@@ -243,65 +274,6 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 		cursor = nextToken
 	}
 
-	return nil
-}
-
-func (gf *gsFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn WalkFunc) error {
-	bucket := prefix.Host
-	path := prefix.Path.ForceCurrent().SetEndingSlash(true).String()
-
-	client, err := gf.openClient(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to open gcs client: %w", err)
-	}
-	defer client.Close()
-
-	q := &storage.Query{Prefix: path}
-	if !opts.Recursive {
-		q.Delimiter = "/"
-	}
-
-	it := client.Bucket(bucket).Objects(ctx, q)
-	var skippedPrefix string
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("context error during gcs walk: %w", err)
-		}
-		attrs, err := it.Next()
-		if errors.Is(err, iterator.Done) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("failed to retrieve from gcs: %w", err)
-		}
-
-		if skippedPrefix != "" {
-			if strings.HasPrefix(attrs.Name, skippedPrefix) {
-				continue
-			}
-			skippedPrefix = ""
-		}
-
-		stat, err := newGsFileStat(bucket, attrs)
-		if err != nil {
-			return err
-		}
-
-		err = fn(stat)
-		if err != nil {
-			if errors.Is(err, ErrStop) {
-				return nil
-			}
-			if stat.Typ == TypDir && errors.Is(err, ErrSkipDir) {
-				if opts.Recursive {
-					skippedPrefix = attrs.Name
-				}
-				continue
-			}
-			return err
-		}
-	}
 	return nil
 }
 

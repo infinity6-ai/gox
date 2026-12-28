@@ -15,7 +15,6 @@ var ErrUnknownScheme = errors.New("unknown scheme")
 var ErrUnsupportedOperation = errors.New("unsupported operation")
 var ErrStop = errors.New("Stop")
 var ErrSkipDir = errors.New("SkipDir")
-var ErrSkip = errors.New("Skip")
 
 type FileStatType string
 
@@ -38,7 +37,11 @@ type FileStat struct {
 type Walker struct {
 	StartCursor string
 	PageSize    int
-	Pager       func(page []*FileStat, nextCursor string) error
+	// Filter optionally controls item emission and subtree pruning.
+	// - omit: if true, the item is not appended to the batch page.
+	// - err: return nil to proceed, ErrSkipDir to skip descending into a directory, or ErrStop to halt traversal.
+	Filter func(stat *FileStat) (omit bool, err error)
+	Pager  func(page []*FileStat, nextCursor string) error
 }
 
 type Paginator interface {
@@ -46,13 +49,6 @@ type Paginator interface {
 	GetCursor() string
 	SetCursor(cursor string)
 }
-
-type WalkOptions struct {
-	Recursive bool
-	PageSize  int
-}
-
-type WalkFunc func(stat *FileStat) error
 
 type FsProvider interface {
 	Stat(ctx context.Context, url *urlz.Url) (*FileStat, error)
@@ -64,7 +60,6 @@ type FsProvider interface {
 
 	Lister(ctx context.Context, prefix *urlz.Url, walker Walker) error
 	Finder(ctx context.Context, prefix *urlz.Url, walker Walker) error
-	Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn WalkFunc) error
 
 	Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error)
 

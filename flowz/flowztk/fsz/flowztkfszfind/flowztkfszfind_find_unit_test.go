@@ -1,23 +1,22 @@
-package flowztkfszwalk_test
+package flowztkfszfind_test
 
 import (
 	"context"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
-	"github.com/infinity6-ai/gox/flowz/flowztk/fsz/flowztkfszwalk"
+	"github.com/infinity6-ai/gox/flowz/flowztk/fsz/flowztkfszfind"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 	"github.com/stretchr/testify/require"
 )
 
-func TestUnitFszWalkPipe(t *testing.T) {
-	tmpDir := filez.CreateTempDir("flowztkfszwalk-test")
+func TestUnitFszFindPipe(t *testing.T) {
+	tmpDir := filez.CreateTempDir("flowztkfszfind-test")
 	defer os.RemoveAll(tmpDir)
 
 	ctx := context.Background()
@@ -34,13 +33,13 @@ func TestUnitFszWalkPipe(t *testing.T) {
 	require.NoError(t, err)
 
 	type testScenario struct {
-		opts          flowztkfszwalk.Options
+		opts          flowztkfszfind.Options
 		expectedNames []string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		p := flowztkfszwalk.Walk(ctx, u, s.opts)
+		p := flowztkfszfind.Find(ctx, u, s.opts)
 		require.NotNil(t, p)
 
 		items, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
@@ -55,79 +54,62 @@ func TestUnitFszWalkPipe(t *testing.T) {
 		require.ElementsMatch(t, s.expectedNames, names)
 	}
 
-	t.Run("Non-recursive walk produces top-level items", func(t *testing.T) {
+	t.Run("Default Find emits all files recursively", func(t *testing.T) {
 		check(t, testScenario{
-			opts: flowztkfszwalk.Options{
-				Recursive: false,
+			opts: flowztkfszfind.Options{
 				BatchSize: 2,
-			},
-			expectedNames: []string{"file1.txt", "file2.txt", "sub1", "sub2"},
-		})
-	})
-
-	t.Run("Recursive walk produces all items", func(t *testing.T) {
-		check(t, testScenario{
-			opts: flowztkfszwalk.Options{
-				Recursive: true,
-				BatchSize: 2,
-			},
-			expectedNames: []string{"file1.txt", "file2.txt", "sub1", "sub2", "nested1.txt", "nested2.txt", "nested3.txt"},
-		})
-	})
-
-	t.Run("Recursive walk prunes subdirectory via Filter", func(t *testing.T) {
-		check(t, testScenario{
-			opts: flowztkfszwalk.Options{
-				Recursive: true,
-				BatchSize: 2,
-				Filter: func(stat *fsz.FileStat) error {
-					name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
-					if stat.Typ == fsz.TypDir && name == "sub1" {
-						return fsz.ErrSkipDir
-					}
-					return nil
-				},
-			},
-			expectedNames: []string{"file1.txt", "file2.txt", "sub2", "nested3.txt"},
-		})
-	})
-
-	t.Run("Filter files only using ErrSkip", func(t *testing.T) {
-		check(t, testScenario{
-			opts: flowztkfszwalk.Options{
-				Recursive: true,
-				BatchSize: 2,
-				Filter: func(stat *fsz.FileStat) error {
-					if stat.Typ == fsz.TypDir {
-						return fsz.ErrSkip // omit directory from output but keep walking
-					}
-					return nil
-				},
 			},
 			expectedNames: []string{"file1.txt", "file2.txt", "nested1.txt", "nested2.txt", "nested3.txt"},
 		})
 	})
 
-	t.Run("Filter stops early using ErrStop", func(t *testing.T) {
+	t.Run("Find with filter emitting both files and dirs", func(t *testing.T) {
 		check(t, testScenario{
-			opts: flowztkfszwalk.Options{
-				Recursive: false,
-				BatchSize: 1,
-				Filter: func(stat *fsz.FileStat) error {
-					name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
-					if name == "file2.txt" {
-						return fsz.ErrStop // stop at file2.txt
-					}
-					return nil
+			opts: flowztkfszfind.Options{
+				BatchSize: 2,
+				Filter: func(stat *fsz.FileStat) (omit bool, err error) {
+					return false, nil // do not omit directories
 				},
 			},
-			expectedNames: []string{"file1.txt"},
+			expectedNames: []string{"file1.txt", "file2.txt", "sub1", "sub2", "nested1.txt", "nested2.txt", "nested3.txt"},
+		})
+	})
+
+	t.Run("Find with filter prunes subdirectory via ErrSkipDir", func(t *testing.T) {
+		check(t, testScenario{
+			opts: flowztkfszfind.Options{
+				BatchSize: 2,
+				Filter: func(stat *fsz.FileStat) (omit bool, err error) {
+					name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
+					if stat.Typ == fsz.TypDir && name == "sub1" {
+						return true, fsz.ErrSkipDir // prune sub1
+					}
+					return stat.Typ == fsz.TypDir, nil // omit dirs from output
+				},
+			},
+			expectedNames: []string{"file1.txt", "file2.txt", "nested3.txt"},
+		})
+	})
+
+	t.Run("Find with filter stops early via ErrStop", func(t *testing.T) {
+		check(t, testScenario{
+			opts: flowztkfszfind.Options{
+				BatchSize: 1,
+				Filter: func(stat *fsz.FileStat) (omit bool, err error) {
+					name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
+					if name == "file2.txt" {
+						return false, fsz.ErrStop // emit file2.txt then stop
+					}
+					return false, nil
+				},
+			},
+			expectedNames: []string{"file1.txt", "file2.txt"},
 		})
 	})
 }
 
-func TestUnitFszWalkPipeCancellation(t *testing.T) {
-	tmpDir := filez.CreateTempDir("flowztkfszwalk-cancel-test")
+func TestUnitFszFindPipeCancellation(t *testing.T) {
+	tmpDir := filez.CreateTempDir("flowztkfszfind-cancel-test")
 	defer os.RemoveAll(tmpDir)
 
 	for i := 0; i < 50; i++ {
@@ -140,16 +122,9 @@ func TestUnitFszWalkPipeCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // cancel immediately
 
-	p := flowztkfszwalk.Walk(ctx, u, flowztkfszwalk.Options{
-		Recursive:  false,
-		BufferSize: 1,
-	})
+	p := flowztkfszfind.Find(ctx, u, flowztkfszfind.Options{})
 
-	// Wait briefly to allow goroutine to handle cancellation
-	time.Sleep(20 * time.Millisecond)
-
-	items, err := flowztkcollect.Collect(context.Background(), p, scheduler.Options{})
-	require.NoError(t, err)
-	// Because context was cancelled immediately, zero or minimal items should have been read
-	require.LessOrEqual(t, len(items), 1)
+	items, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.Error(t, err)
+	require.Empty(t, items)
 }

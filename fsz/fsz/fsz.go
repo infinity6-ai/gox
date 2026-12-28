@@ -95,6 +95,7 @@ type walkerPaginator struct {
 	url    *urlz.Url
 	cursor string
 	done   bool
+	filter func(stat *FileStat) (omit bool, err error)
 }
 
 func (p *walkerPaginator) GetCursor() string {
@@ -119,6 +120,7 @@ func (p *walkerPaginator) Paginate(ctx context.Context, max int) ([]*FileStat, e
 	err := p.fn(ctx, p.url, Walker{
 		StartCursor: p.cursor,
 		PageSize:    max,
+		Filter:      p.filter,
 		Pager: func(page []*FileStat, nextCursor string) error {
 			called = true
 			results = page
@@ -149,6 +151,18 @@ func Ls(ctx context.Context, url *urlz.Url) (Paginator, error) {
 	}, nil
 }
 
+func LsFilter(ctx context.Context, url *urlz.Url, filter func(stat *FileStat) (omit bool, err error)) (Paginator, error) {
+	p, err := getProvider(url.Scheme)
+	if err != nil {
+		return nil, err
+	}
+	return &walkerPaginator{
+		fn:     p.Lister,
+		url:    url,
+		filter: filter,
+	}, nil
+}
+
 func Find(ctx context.Context, url *urlz.Url) (Paginator, error) {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
@@ -157,6 +171,18 @@ func Find(ctx context.Context, url *urlz.Url) (Paginator, error) {
 	return &walkerPaginator{
 		fn:  p.Finder,
 		url: url,
+	}, nil
+}
+
+func FindFilter(ctx context.Context, url *urlz.Url, filter func(stat *FileStat) (omit bool, err error)) (Paginator, error) {
+	p, err := getProvider(url.Scheme)
+	if err != nil {
+		return nil, err
+	}
+	return &walkerPaginator{
+		fn:     p.Finder,
+		url:    url,
+		filter: filter,
 	}, nil
 }
 
@@ -174,14 +200,6 @@ func Finder(ctx context.Context, url *urlz.Url, walker Walker) error {
 		return err
 	}
 	return p.Finder(ctx, url, walker)
-}
-
-func Walk(ctx context.Context, url *urlz.Url, opts WalkOptions, fn WalkFunc) error {
-	p, err := getProvider(url.Scheme)
-	if err != nil {
-		return err
-	}
-	return p.Walk(ctx, url, opts, fn)
 }
 
 func Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
