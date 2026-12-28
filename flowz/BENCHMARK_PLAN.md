@@ -91,14 +91,14 @@ To ensure fairness and eliminate unfair JVM/driver initialization penalties:
   - Deterministic pseudo-random generation for exact reproducibility.
 
 ### Phase 2: Scenario 1 Implementation (WordCount & Top-N)
-- [ ] **Step 2.1:** Implement `flowz/internal/benchmark/scenario/scenario1_wordcount/main.go`:
+- [x] **Step 2.1:** Implement `flowz/internal/benchmark/scenario/scenario1_wordcount/main.go`:
   - Uses `flowztkio.Lines` for disk streaming.
   - `flowztkflatmap` for whitespace tokenization.
   - `flowztkkey` for key mapping.
   - `flowztkkeygroupmem.Reduce` for frequency accumulation.
   - `flowztktopn.TopN` for finding top 100 words.
   - Dumps results to a deterministic output format for validation.
-- [ ] **Step 2.2:** Implement `flowz/internal/benchmark/scenario/scenario1_wordcount/main.py`:
+- [x] **Step 2.2:** Implement `flowz/internal/benchmark/scenario/scenario1_wordcount/main.py`:
   - PySpark DataFrame/RDD equivalent pipeline.
   - Warm-up iteration + measured iterations.
   - Dumps results to identical output format for validation.
