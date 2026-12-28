@@ -197,41 +197,42 @@ func TestUnitSortInvalidOptions(t *testing.T) {
 		name    string
 		pipe    flowz.Pipe[int]
 		opts    flowztksort.Options[int]
-		wantErr error
+		wantErr string
 	}
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		_, _, err := flowztksort.New(s.pipe, s.opts)
-		require.ErrorIs(t, err, s.wantErr)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), s.wantErr)
 	}
 
 	t.Run("Scenario_NilPipe", func(t *testing.T) {
 		check(t, testScenario{
-			name:    "nil pipe returns ErrNilPipe",
+			name:    "nil pipe returns error",
 			pipe:    nil,
 			opts:    flowztksort.Options[int]{Less: func(a, b int) bool { return a < b }},
-			wantErr: flowztksort.ErrNilPipe,
+			wantErr: "input pipe must not be nil",
 		})
 	})
 
 	t.Run("Scenario_NilLessFunc", func(t *testing.T) {
 		srcPipe := sliceflowz.NewPipe([]int{1}, 1)
 		check(t, testScenario{
-			name:    "nil less returns ErrNilLessFunc",
+			name:    "nil less returns error",
 			pipe:    srcPipe,
 			opts:    flowztksort.Options[int]{Less: nil},
-			wantErr: flowztksort.ErrNilLessFunc,
+			wantErr: "Less function is required",
 		})
 	})
 
 	t.Run("Scenario_NegativeMaxMemory", func(t *testing.T) {
 		srcPipe := sliceflowz.NewPipe([]int{1}, 1)
 		check(t, testScenario{
-			name:    "negative MaxMemory returns ErrInvalidOptions",
+			name:    "negative MaxMemory returns error",
 			pipe:    srcPipe,
 			opts:    flowztksort.Options[int]{Less: func(a, b int) bool { return a < b }, MaxMemory: -10},
-			wantErr: flowztksort.ErrInvalidOptions,
+			wantErr: "MaxMemory cannot be negative",
 		})
 	})
 }

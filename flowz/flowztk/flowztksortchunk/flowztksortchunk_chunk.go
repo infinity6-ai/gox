@@ -18,17 +18,6 @@ var (
 	_ flowz.Pipe[any] = (*sortchunkPipe[any])(nil)
 )
 
-var (
-	// ErrNilPipe is returned when the input pipe is nil.
-	ErrNilPipe = errors.New("flowztksortchunk: input pipe must not be nil")
-
-	// ErrNilLessFunc is returned when Options.Less is nil.
-	ErrNilLessFunc = errors.New("flowztksortchunk: Less function is required")
-
-	// ErrInvalidOptions is returned when configuration values are invalid.
-	ErrInvalidOptions = errors.New("flowztksortchunk: invalid options")
-)
-
 // Options configures the flowztksortchunk stage.
 type Options[T any] struct {
 	// Name specifies an optional human-readable stage identifier.
@@ -55,13 +44,13 @@ type Options[T any] struct {
 // sorted in-memory chunk splits bounded by MaxMemory.
 func New[T any](in flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error) {
 	if in == nil {
-		return nil, ErrNilPipe
+		return nil, fmt.Errorf("flowztksortchunk: input pipe must not be nil")
 	}
 	if opts.Less == nil {
-		return nil, ErrNilLessFunc
+		return nil, fmt.Errorf("flowztksortchunk: Less function is required")
 	}
 	if opts.MaxMemory < 0 {
-		return nil, fmt.Errorf("%w: MaxMemory cannot be negative", ErrInvalidOptions)
+		return nil, fmt.Errorf("flowztksortchunk: MaxMemory cannot be negative")
 	}
 
 	maxMem := opts.MaxMemory

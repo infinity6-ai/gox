@@ -3,7 +3,6 @@ package flowztkkway
 import (
 	"container/heap"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -23,17 +22,6 @@ var (
 	_ element.Sizer    = (*kwaySplit[any])(nil)
 )
 
-var (
-	// ErrElementsNotOrdered is returned when an input pipe has IsElementsOrdered() == false.
-	ErrElementsNotOrdered = errors.New("flowztkkway: elements are not ordered")
-
-	// ErrSplitsNotStatic is returned when an input pipe has IsSplitsStatic() == false.
-	ErrSplitsNotStatic = errors.New("flowztkkway: splits are not static")
-
-	// ErrNilLessFunc is returned when Options.Less is nil.
-	ErrNilLessFunc = errors.New("flowztkkway: Less function is required")
-)
-
 // Options configures the KWay merge stage.
 type Options[T any] struct {
 	// Name specifies an optional human-readable stage identifier.
@@ -49,21 +37,21 @@ type Options[T any] struct {
 
 // KWay merges all splits of a single Pipe into a single globally sorted Pipe with exactly one Split.
 // Preconditions:
-//   - in.IsElementsOrdered() must be true, otherwise ErrElementsNotOrdered is returned.
-//   - opts.Less must not be nil, otherwise ErrNilLessFunc is returned.
+//   - in.IsElementsOrdered() must be true.
+//   - opts.Less must not be nil.
 //
 // Optimizations:
 //   - If in.IsSplitsOrdered() is true, splits are already sequential partitions and are collapsed
 //     via flowztkmergesplit.Single without heap overhead.
 func KWay[T any](in flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error) {
 	if opts.Less == nil {
-		return nil, ErrNilLessFunc
+		return nil, fmt.Errorf("flowztkkway: Less function is required")
 	}
 	if !in.IsElementsOrdered() {
-		return nil, fmt.Errorf("%w: pipe %q", ErrElementsNotOrdered, in.GetName())
+		return nil, fmt.Errorf("flowztkkway: elements are not ordered: pipe %q", in.GetName())
 	}
 	if !in.IsSplitsStatic() {
-		return nil, fmt.Errorf("%w: pipe %q splits are dynamic/rolling", ErrSplitsNotStatic, in.GetName())
+		return nil, fmt.Errorf("flowztkkway: splits are not static: pipe %q splits are dynamic/rolling", in.GetName())
 	}
 
 	if in.IsSplitsOrdered() {
@@ -92,11 +80,11 @@ func KWay[T any](in flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error) {
 
 // KWayN merges multiple input pipes into a single globally sorted Pipe with exactly one Split.
 // Preconditions:
-//   - All input pipes must have IsElementsOrdered() == true, otherwise ErrElementsNotOrdered is returned.
-//   - opts.Less must not be nil, otherwise ErrNilLessFunc is returned.
+//   - All input pipes must have IsElementsOrdered() == true.
+//   - opts.Less must not be nil.
 func KWayN[T any](inputs []flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error) {
 	if opts.Less == nil {
-		return nil, ErrNilLessFunc
+		return nil, fmt.Errorf("flowztkkway: Less function is required")
 	}
 	if len(inputs) == 0 {
 		name := opts.Name
@@ -112,10 +100,10 @@ func KWayN[T any](inputs []flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error
 	normalized := make([]flowz.Pipe[T], len(inputs))
 	for i, in := range inputs {
 		if !in.IsElementsOrdered() {
-			return nil, fmt.Errorf("%w: input pipe %d (%q)", ErrElementsNotOrdered, i, in.GetName())
+			return nil, fmt.Errorf("flowztkkway: elements are not ordered: input pipe %d (%q)", i, in.GetName())
 		}
 		if !in.IsSplitsStatic() {
-			return nil, fmt.Errorf("%w: input pipe %d (%q) splits are dynamic/rolling", ErrSplitsNotStatic, i, in.GetName())
+			return nil, fmt.Errorf("flowztkkway: splits are not static: input pipe %d (%q) splits are dynamic/rolling", i, in.GetName())
 		}
 		if in.IsSplitsOrdered() {
 			normalized[i] = flowztkmergesplit.Single(in)

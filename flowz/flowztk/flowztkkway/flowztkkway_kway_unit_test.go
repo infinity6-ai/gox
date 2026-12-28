@@ -27,7 +27,7 @@ func TestUnitKWay(t *testing.T) {
 		splitsStatic  optionalz.Optional[bool]
 		elemOrdered   bool
 		opts          flowztkkway.Options[int]
-		wantErr       error
+		wantErr       string
 		wantItems     []int
 	}
 
@@ -43,9 +43,9 @@ func TestUnitKWay(t *testing.T) {
 		})
 
 		pipe, err := flowztkkway.KWay(reconfigured, s.opts)
-		if s.wantErr != nil {
+		if s.wantErr != "" {
 			require.Error(t, err)
-			require.ErrorIs(t, err, s.wantErr)
+			require.Contains(t, err.Error(), s.wantErr)
 			require.Nil(t, pipe)
 			return
 		}
@@ -99,7 +99,7 @@ func TestUnitKWay(t *testing.T) {
 			splitsOrdered: false,
 			elemOrdered:   true,
 			opts:          flowztkkway.Options[int]{Less: nil},
-			wantErr:       flowztkkway.ErrNilLessFunc,
+			wantErr:       "Less function is required",
 		})
 	})
 
@@ -110,7 +110,7 @@ func TestUnitKWay(t *testing.T) {
 			splitsOrdered: false,
 			elemOrdered:   false,
 			opts:          flowztkkway.Options[int]{Less: intLess},
-			wantErr:       flowztkkway.ErrElementsNotOrdered,
+			wantErr:       "elements are not ordered",
 		})
 	})
 
@@ -122,7 +122,7 @@ func TestUnitKWay(t *testing.T) {
 			splitsStatic:  optionalz.Present(false),
 			elemOrdered:   true,
 			opts:          flowztkkway.Options[int]{Less: intLess},
-			wantErr:       flowztkkway.ErrSplitsNotStatic,
+			wantErr:       "splits are not static",
 		})
 	})
 
@@ -177,7 +177,7 @@ func TestUnitKWayN(t *testing.T) {
 	type testScenario struct {
 		pipes   []flowz.Pipe[int]
 		opts    flowztkkway.Options[int]
-		wantErr error
+		wantErr string
 		want    []int
 	}
 
@@ -186,9 +186,9 @@ func TestUnitKWayN(t *testing.T) {
 		ctx := context.Background()
 
 		pipe, err := flowztkkway.KWayN(s.pipes, s.opts)
-		if s.wantErr != nil {
+		if s.wantErr != "" {
 			require.Error(t, err)
-			require.ErrorIs(t, err, s.wantErr)
+			require.Contains(t, err.Error(), s.wantErr)
 			require.Nil(t, pipe)
 			return
 		}
@@ -244,7 +244,7 @@ func TestUnitKWayN(t *testing.T) {
 		check(t, testScenario{
 			pipes:   []flowz.Pipe[int]{sliceflowz.NewPipe([]int{1}, 1)},
 			opts:    flowztkkway.Options[int]{Less: nil},
-			wantErr: flowztkkway.ErrNilLessFunc,
+			wantErr: "Less function is required",
 		})
 	})
 
@@ -257,7 +257,7 @@ func TestUnitKWayN(t *testing.T) {
 		check(t, testScenario{
 			pipes:   []flowz.Pipe[int]{p1, p2},
 			opts:    flowztkkway.Options[int]{Less: intLess},
-			wantErr: flowztkkway.ErrElementsNotOrdered,
+			wantErr: "elements are not ordered",
 		})
 	})
 
@@ -270,7 +270,7 @@ func TestUnitKWayN(t *testing.T) {
 		check(t, testScenario{
 			pipes:   []flowz.Pipe[int]{p1, p2},
 			opts:    flowztkkway.Options[int]{Less: intLess},
-			wantErr: flowztkkway.ErrSplitsNotStatic,
+			wantErr: "splits are not static",
 		})
 	})
 
