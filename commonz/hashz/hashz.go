@@ -1,6 +1,7 @@
 package hashz
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
@@ -13,6 +14,9 @@ import (
 type Hasher64 interface {
 	Hash64() uint64
 }
+
+// ErrNonDeterministic is returned when attempting to hash a value that cannot be hashed deterministically across processes.
+var ErrNonDeterministic = errors.New("non-deterministic value encountered")
 
 const (
 	offset64 uint64 = 14695981039346656037
@@ -200,6 +204,10 @@ func fastHashFloat32(f float32) uint64 {
 func walkAndHash(v any) (uint64, error) {
 	h := offset64
 	err := reflectz.Walk(v, func(entry reflectz.Entry) error {
+		if !entry.Deterministic {
+			return fmt.Errorf("cannot hash non-deterministic value of kind %s at path %q: %w", entry.Value.Kind(), entry.Path(), ErrNonDeterministic)
+		}
+
 		// Check Hasher64 on composite / pointer entries
 		if entry.Kind == reflectz.KindStructStart || entry.Kind == reflectz.KindPointerStart {
 			if entry.Value.IsValid() && entry.Value.CanInterface() {

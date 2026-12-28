@@ -181,6 +181,68 @@ func TestUnitReflectzWalk(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, visitedFields)
 	})
+
+	t.Run("Entry.Path and Entry.Parent reconstruct full breadcrumb hierarchy", func(t *testing.T) {
+		type department struct {
+			Name      string
+			Employees []samplePerson
+		}
+		dept := department{
+			Name: "Engineering",
+			Employees: []samplePerson{
+				{
+					Name: "Dave",
+					Address: &sampleAddress{
+						City: "Geneva",
+					},
+				},
+			},
+		}
+
+		var cityPath string
+		var cityParentField string
+		err := reflectz.Walk(dept, func(entry reflectz.Entry) error {
+			if entry.Kind == reflectz.KindLeaf && entry.Value.Kind() == reflect.String && entry.Value.String() == "Geneva" {
+				cityPath = entry.Path()
+				if entry.Parent != nil {
+					cityParentField = entry.Parent.FieldName
+				}
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		require.Equal(t, "Employees[0].Address.City", cityPath)
+		require.Equal(t, "City", cityParentField)
+	})
+
+	t.Run("Entry.Deterministic flags non-deterministic types and map keys", func(t *testing.T) {
+		type invalidData struct {
+			Callback func()
+			Queue    chan int
+			PtrMap   map[*int]string
+			ValidStr string
+		}
+
+		v := invalidData{
+			Callback: func() {},
+			Queue:    make(chan int),
+			PtrMap:   map[*int]string{},
+			ValidStr: "stable",
+		}
+
+		detMap := make(map[string]bool)
+		err := reflectz.Walk(v, func(entry reflectz.Entry) error {
+			if entry.Kind == reflectz.KindFieldStart {
+				detMap[entry.FieldName] = entry.Deterministic
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		require.False(t, detMap["Callback"], "func should be non-deterministic")
+		require.False(t, detMap["Queue"], "chan should be non-deterministic")
+		require.False(t, detMap["PtrMap"], "map with pointer key should be non-deterministic")
+		require.True(t, detMap["ValidStr"], "string should be deterministic")
+	})
 }
 
 func TestUnitReflectzCompareValues(t *testing.T) {

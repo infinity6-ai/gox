@@ -141,6 +141,57 @@ func TestUnitHashzCompute(t *testing.T) {
 	})
 }
 
+func TestUnitHashzNonDeterministic(t *testing.T) {
+	type testScenario struct {
+		input       any
+		errContains string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		_, err := hashz.ComputeE(s.input)
+		require.Error(t, err)
+		require.ErrorIs(t, err, hashz.ErrNonDeterministic)
+		if s.errContains != "" {
+			require.Contains(t, err.Error(), s.errContains)
+		}
+
+		require.Panics(t, func() {
+			hashz.Compute(s.input)
+		})
+	}
+
+	t.Run("Struct with func field fails", func(t *testing.T) {
+		type withFunc struct {
+			Name string
+			Fn   func()
+		}
+		check(t, testScenario{
+			input:       withFunc{Name: "test", Fn: func() {}},
+			errContains: "Fn",
+		})
+	})
+
+	t.Run("Struct with chan field fails", func(t *testing.T) {
+		type withChan struct {
+			Ch chan int
+		}
+		check(t, testScenario{
+			input:       withChan{Ch: make(chan int)},
+			errContains: "Ch",
+		})
+	})
+
+	t.Run("Map with pointer keys fails", func(t *testing.T) {
+		m := make(map[*int]string)
+		x := 10
+		m[&x] = "val"
+		check(t, testScenario{
+			input: m,
+		})
+	})
+}
+
 func TestUnitHashzBucket(t *testing.T) {
 	type testScenario struct {
 		hash       uint64

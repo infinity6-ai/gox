@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 // SkipChildren is an error sentinel that a WalkFunc can return to instruct Walk
@@ -83,11 +84,45 @@ func (k EntryKind) String() string {
 
 // Entry describes the current structural node being visited during traversal.
 type Entry struct {
-	Kind      EntryKind
-	Value     reflect.Value
-	FieldName string // Exported struct field name (KindFieldStart / KindFieldEnd)
-	Index     int    // Field index in struct, element index in slice/array/map, or collection length
-	Depth     int    // Current recursion depth
+	Kind          EntryKind
+	Value         reflect.Value
+	FieldName     string // Exported struct field name (KindFieldStart / KindFieldEnd)
+	Index         int    // Field index in struct, element index in slice/array/map, or collection length
+	Depth         int    // Current recursion depth
+	Deterministic bool   // True if the value is deterministic and stable across processes
+	Parent        *Entry // Immediate enclosing structural parent (nil at root)
+}
+
+// Path returns a dot- and bracket-formatted path representing the location of the entry.
+// For example: "User.Addresses[0].City".
+func (e *Entry) Path() string {
+	if e == nil {
+		return ""
+	}
+	var segments []string
+	for cur := e; cur != nil; cur = cur.Parent {
+		if cur.FieldName != "" && (cur.Kind == KindFieldStart || cur.Kind == KindFieldEnd) {
+			segments = append(segments, cur.FieldName)
+		} else if cur.Parent != nil && (cur.Parent.Kind == KindSliceStart || cur.Parent.Kind == KindArrayStart) {
+			segments = append(segments, fmt.Sprintf("[%d]", cur.Index))
+		} else if cur.Kind == KindMapKey {
+			segments = append(segments, fmt.Sprintf("[key:%d]", cur.Index))
+		} else if cur.Kind == KindMapValue {
+			segments = append(segments, fmt.Sprintf("[val:%d]", cur.Index))
+		}
+	}
+	slices.Reverse(segments)
+
+	var b strings.Builder
+	for i, seg := range segments {
+		if strings.HasPrefix(seg, "[") || i == 0 {
+			b.WriteString(seg)
+		} else {
+			b.WriteString(".")
+			b.WriteString(seg)
+		}
+	}
+	return b.String()
 }
 
 // WalkFunc is the callback invoked for each structural node during traversal.
@@ -135,25 +170,68 @@ func walkWithOptions(v reflect.Value, opts WalkOptions, fn WalkFunc) error {
 		visited: make(map[uintptr]bool),
 		fn:      fn,
 	}
-	if err := w.walk(v, 0); err != nil {
+	if err := w.walk(v, nil, 0, 0); err != nil {
 		return fmt.Errorf("reflectz walk failed: %w", err)
 	}
 	return nil
 }
 
-func (w *walker) walk(v reflect.Value, depth int) error {
+func isTypeDeterministic(t reflect.Type) bool {
+	if t == nil {
+		return true
+	}
+	switch t.Kind() {
+	case reflect.Func, reflect.Chan, reflect.UnsafePointer, reflect.Pointer:
+		return false
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			sf := t.Field(i)
+			if sf.IsExported() {
+				if !isTypeDeterministic(sf.Type) {
+					return false
+				}
+			}
+		}
+		return true
+	case reflect.Array:
+		return isTypeDeterministic(t.Elem())
+	default:
+		return true
+	}
+}
+
+func isDeterministic(v reflect.Value, parent *Entry) bool {
+	if parent != nil && !parent.Deterministic {
+		return false
+	}
+	if !v.IsValid() {
+		return true
+	}
+	switch v.Kind() {
+	case reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return false
+	case reflect.Map:
+		return isTypeDeterministic(v.Type().Key())
+	default:
+		return true
+	}
+}
+
+func (w *walker) walk(v reflect.Value, parent *Entry, index int, depth int) error {
 	if depth > w.opts.MaxDepth {
 		return fmt.Errorf("depth %d exceeds max %d: %w", depth, w.opts.MaxDepth, ErrMaxDepthExceeded)
 	}
 
+	det := isDeterministic(v, parent)
+
 	if !v.IsValid() {
-		return w.fn(Entry{Kind: KindNil, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindNil, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 	}
 
 	switch v.Kind() {
 	case reflect.Pointer:
 		if v.IsNil() {
-			return w.fn(Entry{Kind: KindNil, Value: v, Depth: depth})
+			return w.fn(Entry{Kind: KindNil, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 		}
 		ptr := v.Pointer()
 		if w.visited[ptr] {
@@ -164,25 +242,27 @@ func (w *walker) walk(v reflect.Value, depth int) error {
 			delete(w.visited, ptr)
 		}()
 
-		if err := w.fn(Entry{Kind: KindPointerStart, Value: v, Depth: depth}); err != nil {
+		ptrEntry := Entry{Kind: KindPointerStart, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent}
+		if err := w.fn(ptrEntry); err != nil {
 			if errors.Is(err, SkipChildren) {
 				return nil
 			}
 			return err
 		}
-		if err := w.walk(v.Elem(), depth+1); err != nil {
+		if err := w.walk(v.Elem(), &ptrEntry, index, depth+1); err != nil {
 			return err
 		}
-		return w.fn(Entry{Kind: KindPointerEnd, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindPointerEnd, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 
 	case reflect.Interface:
 		if v.IsNil() {
-			return w.fn(Entry{Kind: KindNil, Value: v, Depth: depth})
+			return w.fn(Entry{Kind: KindNil, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 		}
-		return w.walk(v.Elem(), depth)
+		return w.walk(v.Elem(), parent, index, depth)
 
 	case reflect.Struct:
-		if err := w.fn(Entry{Kind: KindStructStart, Value: v, Depth: depth}); err != nil {
+		structEntry := Entry{Kind: KindStructStart, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent}
+		if err := w.fn(structEntry); err != nil {
 			if errors.Is(err, SkipChildren) {
 				return nil
 			}
@@ -196,60 +276,80 @@ func (w *walker) walk(v reflect.Value, depth int) error {
 				continue
 			}
 			fieldVal := v.Field(i)
-			if err := w.fn(Entry{Kind: KindFieldStart, Value: fieldVal, FieldName: sf.Name, Index: i, Depth: depth + 1}); err != nil {
+			fieldDet := structEntry.Deterministic && isDeterministic(fieldVal, &structEntry)
+			fieldStart := Entry{
+				Kind:          KindFieldStart,
+				Value:         fieldVal,
+				FieldName:     sf.Name,
+				Index:         i,
+				Depth:         depth + 1,
+				Deterministic: fieldDet,
+				Parent:        &structEntry,
+			}
+			if err := w.fn(fieldStart); err != nil {
 				if errors.Is(err, SkipChildren) {
 					continue
 				}
 				return err
 			}
-			if err := w.walk(fieldVal, depth+1); err != nil {
+			if err := w.walk(fieldVal, &fieldStart, i, depth+1); err != nil {
 				return err
 			}
-			if err := w.fn(Entry{Kind: KindFieldEnd, Value: fieldVal, FieldName: sf.Name, Index: i, Depth: depth + 1}); err != nil {
+			if err := w.fn(Entry{
+				Kind:          KindFieldEnd,
+				Value:         fieldVal,
+				FieldName:     sf.Name,
+				Index:         i,
+				Depth:         depth + 1,
+				Deterministic: fieldDet,
+				Parent:        &structEntry,
+			}); err != nil {
 				return err
 			}
 		}
-		return w.fn(Entry{Kind: KindStructEnd, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindStructEnd, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 
 	case reflect.Slice:
 		if v.IsNil() {
-			return w.fn(Entry{Kind: KindNil, Value: v, Depth: depth})
+			return w.fn(Entry{Kind: KindNil, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 		}
 		length := v.Len()
-		if err := w.fn(Entry{Kind: KindSliceStart, Value: v, Index: length, Depth: depth}); err != nil {
+		sliceEntry := Entry{Kind: KindSliceStart, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent}
+		if err := w.fn(sliceEntry); err != nil {
 			if errors.Is(err, SkipChildren) {
 				return nil
 			}
 			return err
 		}
 		for i := 0; i < length; i++ {
-			if err := w.walk(v.Index(i), depth+1); err != nil {
+			if err := w.walk(v.Index(i), &sliceEntry, i, depth+1); err != nil {
 				return err
 			}
 		}
-		return w.fn(Entry{Kind: KindSliceEnd, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindSliceEnd, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 
 	case reflect.Array:
 		length := v.Len()
-		if err := w.fn(Entry{Kind: KindArrayStart, Value: v, Index: length, Depth: depth}); err != nil {
+		arrayEntry := Entry{Kind: KindArrayStart, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent}
+		if err := w.fn(arrayEntry); err != nil {
 			if errors.Is(err, SkipChildren) {
 				return nil
 			}
 			return err
 		}
 		for i := 0; i < length; i++ {
-			if err := w.walk(v.Index(i), depth+1); err != nil {
+			if err := w.walk(v.Index(i), &arrayEntry, i, depth+1); err != nil {
 				return err
 			}
 		}
-		return w.fn(Entry{Kind: KindArrayEnd, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindArrayEnd, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 
 	case reflect.Map:
 		if v.IsNil() {
-			return w.fn(Entry{Kind: KindNil, Value: v, Depth: depth})
+			return w.fn(Entry{Kind: KindNil, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 		}
-		length := v.Len()
-		if err := w.fn(Entry{Kind: KindMapStart, Value: v, Index: length, Depth: depth}); err != nil {
+		mapEntry := Entry{Kind: KindMapStart, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent}
+		if err := w.fn(mapEntry); err != nil {
 			if errors.Is(err, SkipChildren) {
 				return nil
 			}
@@ -261,35 +361,51 @@ func (w *walker) walk(v reflect.Value, depth int) error {
 
 		for i, k := range keys {
 			val := v.MapIndex(k)
-			if err := w.fn(Entry{Kind: KindMapKey, Value: k, Index: i, Depth: depth + 1}); err != nil {
+			keyEntry := Entry{
+				Kind:          KindMapKey,
+				Value:         k,
+				Index:         i,
+				Depth:         depth + 1,
+				Deterministic: mapEntry.Deterministic && isDeterministic(k, &mapEntry),
+				Parent:        &mapEntry,
+			}
+			if err := w.fn(keyEntry); err != nil {
 				if errors.Is(err, SkipChildren) {
 					continue
 				}
 				return err
 			}
-			if err := w.walk(k, depth+1); err != nil {
+			if err := w.walk(k, &keyEntry, i, depth+1); err != nil {
 				return err
 			}
-			if err := w.fn(Entry{Kind: KindMapValue, Value: val, Index: i, Depth: depth + 1}); err != nil {
+			valEntry := Entry{
+				Kind:          KindMapValue,
+				Value:         val,
+				Index:         i,
+				Depth:         depth + 1,
+				Deterministic: mapEntry.Deterministic && isDeterministic(val, &mapEntry),
+				Parent:        &mapEntry,
+			}
+			if err := w.fn(valEntry); err != nil {
 				if errors.Is(err, SkipChildren) {
 					continue
 				}
 				return err
 			}
-			if err := w.walk(val, depth+1); err != nil {
+			if err := w.walk(val, &valEntry, i, depth+1); err != nil {
 				return err
 			}
 		}
-		return w.fn(Entry{Kind: KindMapEnd, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindMapEnd, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 
 	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
 		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.String:
-		return w.fn(Entry{Kind: KindLeaf, Value: v, Depth: depth})
+		return w.fn(Entry{Kind: KindLeaf, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 
 	default:
-		// Unsupported terminal kinds (chan, func, unsafePointer) are visited as terminal leaves
-		return w.fn(Entry{Kind: KindLeaf, Value: v, Depth: depth})
+		// Unsupported terminal kinds (chan, func, unsafePointer) are visited with det = false
+		return w.fn(Entry{Kind: KindLeaf, Value: v, Index: index, Depth: depth, Deterministic: det, Parent: parent})
 	}
 }
 
