@@ -46,6 +46,7 @@ These stages manage active background worker routines registered with and schedu
 | Package | Key Functions | Underlying Primitives | Description |
 | :--- | :--- | :---: | :--- |
 | **`flowztkcollect`** | `New` (`Collector`), `First` | `task.Base` | Drains upstream pipe into an in-memory slice or extracts the first element |
+| **`flowztktmp`** | `New`, `Stage` | `task.Base` + `Factory` | Drains pipe into temporary memory/disk storage and returns a replayable split-preserving Factory |
 | **`flowztkkey`** | `Reduce` | `task.Base` + `PipeWriter` | Key-partitioned aggregation and stateful reductions |
 | **`flowztktopn`** | `TopN`, `New` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
 | **`flowztkchan`** | `ToChan` | `task.Base` | Drains pipe elements into native Go receive channels (`chan<- T`) |
