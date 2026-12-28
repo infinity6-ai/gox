@@ -61,6 +61,12 @@ def parse_args():
         action="store_true",
         help="Execute a warm-up run before timing to prime JVM JIT compilation",
     )
+    parser.add_argument(
+        "--metrics-file",
+        dest="metrics_file",
+        default=None,
+        help="Path to write JSON execution metrics",
+    )
     return parser.parse_args()
 
 
@@ -131,6 +137,22 @@ def main():
             f"[pyspark] Monotonic average duration: {avg_duration:.4f}s (across {args.runs} runs)",
             file=sys.stderr,
         )
+
+        # Write metrics JSON if requested
+        if args.metrics_file:
+            import json
+
+            with open(args.metrics_file, "w", encoding="utf-8") as mf:
+                json.dump(
+                    {
+                        "engine": "pyspark",
+                        "compute_duration_ms": int(avg_duration * 1000),
+                        "compute_duration_str": f"{avg_duration:.3f}s",
+                        "items_count": len(final_rows),
+                    },
+                    mf,
+                    indent=2,
+                )
 
         # Output results in TSV format: word\tcount
         if args.output and args.output != "-":

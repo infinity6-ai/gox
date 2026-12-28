@@ -20,7 +20,14 @@ fi
 
 BIN_TARGET="/bench/bin/${SCENARIO}_flowz"
 PY_TARGET="/bench/scenario/${SCENARIO}/main.py"
-OUT_FILE="/tmp/${SCENARIO}_${ENGINE}.tsv"
+METRICS_DIR="/bench/metrics"
+mkdir -p "$METRICS_DIR" 2>/dev/null || true
+
+OUT_FILE="${METRICS_DIR}/${SCENARIO}_${ENGINE}.tsv"
+METRICS_FILE="${METRICS_DIR}/${SCENARIO}_${ENGINE}.json"
+TIME_LOG="${METRICS_DIR}/${SCENARIO}_${ENGINE}_time.txt"
+
+START_TIME=$(date +%s%N)
 
 case "$ENGINE" in
   flowz)
@@ -29,8 +36,9 @@ case "$ENGINE" in
       exit 1
     fi
     echo "[runner] Starting flowz executable under /usr/bin/time..."
-    /usr/bin/time -v "$BIN_TARGET" "$DATASET" --output "$OUT_FILE" "$@"
+    /usr/bin/time -v -o "$TIME_LOG" "$BIN_TARGET" "$DATASET" --output "$OUT_FILE" --metrics-file "$METRICS_FILE" "$@"
     echo "[runner] Results written to $OUT_FILE ($(wc -l < "$OUT_FILE" | tr -d ' ') items)"
+    cat "$TIME_LOG"
     ;;
 
   pyspark|spark|python)
@@ -39,8 +47,9 @@ case "$ENGINE" in
       exit 1
     fi
     echo "[runner] Starting PySpark script under /usr/bin/time..."
-    /usr/bin/time -v python3 "$PY_TARGET" "$DATASET" --output "$OUT_FILE" "$@"
+    /usr/bin/time -v -o "$TIME_LOG" python3 "$PY_TARGET" "$DATASET" --output "$OUT_FILE" --metrics-file "$METRICS_FILE" "$@"
     echo "[runner] Results written to $OUT_FILE ($(wc -l < "$OUT_FILE" | tr -d ' ') items)"
+    cat "$TIME_LOG"
     ;;
 
   bash|sh)
@@ -53,11 +62,16 @@ case "$ENGINE" in
     ;;
 esac
 
-# Display cgroup v2 memory peak if available
+END_TIME=$(date +%s%N)
+WALL_MS=$(( (END_TIME - START_TIME) / 1000000 ))
+echo "$WALL_MS" > "${METRICS_DIR}/${SCENARIO}_${ENGINE}_wall_ms.txt"
+
+# Display and record cgroup v2 memory peak if available
 if [ -f "/sys/fs/cgroup/memory.peak" ]; then
   PEAK_BYTES=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)
   if [ -n "$PEAK_BYTES" ]; then
     PEAK_MB=$((PEAK_BYTES / 1024 / 1024))
+    echo "$PEAK_MB" > "${METRICS_DIR}/${SCENARIO}_${ENGINE}_peak_mb.txt"
     echo "================================================================"
     echo "  cgroups v2 Peak Memory : ${PEAK_MB} MB (${PEAK_BYTES} bytes)"
     echo "================================================================"

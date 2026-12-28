@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -140,6 +141,7 @@ func Prepare(ctx context.Context, opts PrepareOptions) *cobra.Command {
 	var routines int
 	var runs int
 	var warmup bool
+	var metricsPath string
 
 	cmd := &cobra.Command{
 		Use:   "scenario1_wordcount [input-file]",
@@ -217,6 +219,23 @@ func Prepare(ctx context.Context, opts PrepareOptions) *cobra.Command {
 				return fmt.Errorf("write summary log: %w", err)
 			}
 
+			// Write JSON metrics if requested
+			if metricsPath != "" {
+				metricsData := map[string]any{
+					"engine":               "flowz",
+					"compute_duration_ms":  avgDuration.Milliseconds(),
+					"compute_duration_str": avgDuration.String(),
+					"items_count":          len(finalResults),
+				}
+				raw, err := json.MarshalIndent(metricsData, "", "  ")
+				if err != nil {
+					return fmt.Errorf("marshal metrics: %w", err)
+				}
+				if err := os.WriteFile(metricsPath, raw, 0644); err != nil {
+					return fmt.Errorf("write metrics file %q: %w", metricsPath, err)
+				}
+			}
+
 			// Output top results (TSV format: word\tcount)
 			var outWriter io.Writer = cmd.OutOrStdout()
 			var closeOut func() error
@@ -259,6 +278,7 @@ func Prepare(ctx context.Context, opts PrepareOptions) *cobra.Command {
 	cmd.Flags().IntVar(&routines, "routines", 4, "Number of concurrent scheduler worker routines")
 	cmd.Flags().IntVar(&runs, "runs", 1, "Number of measured runs to execute")
 	cmd.Flags().BoolVar(&warmup, "warmup", false, "Execute a warm-up run before timing")
+	cmd.Flags().StringVar(&metricsPath, "metrics-file", "", "Path to write JSON execution metrics")
 
 	return cmd
 }
