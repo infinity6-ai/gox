@@ -98,6 +98,10 @@ func (p *slicePipe[T]) IsSplitsOrdered() bool {
 	return p.splitsOrdered
 }
 
+func (p *slicePipe[T]) IsSplitsStatic() bool {
+	return true
+}
+
 func (p *slicePipe[T]) IsElementsOrdered() bool {
 	return p.elementsOrdered
 }

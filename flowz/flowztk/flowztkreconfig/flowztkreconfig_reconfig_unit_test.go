@@ -21,6 +21,7 @@ func TestUnitReconfig(t *testing.T) {
 		wantName           string
 		wantSplitTotal     optionalz.Optional[int]
 		wantSplitsOrdered  bool
+		wantSplitsStatic   bool
 		wantElemOrdered    bool
 		wantFirstSplitElem optionalz.Optional[int]
 		wantItems          []int
@@ -41,6 +42,7 @@ func TestUnitReconfig(t *testing.T) {
 		}
 
 		require.Equal(t, s.wantSplitsOrdered, pipe.IsSplitsOrdered())
+		require.Equal(t, s.wantSplitsStatic, pipe.IsSplitsStatic())
 		require.Equal(t, s.wantElemOrdered, pipe.IsElementsOrdered())
 
 		// Test readiness pass-through
@@ -119,6 +121,7 @@ func TestUnitReconfig(t *testing.T) {
 			wantName:           "reconfig(slice_pipe[int])",
 			wantSplitTotal:     optionalz.Present(3),
 			wantSplitsOrdered:  true,
+			wantSplitsStatic:   true,
 			wantElemOrdered:    true,
 			wantFirstSplitElem: optionalz.Present(2),
 			wantItems:          []int{1, 2, 3, 4, 5},
@@ -133,6 +136,7 @@ func TestUnitReconfig(t *testing.T) {
 			wantName:           "my_reconfig_stage",
 			wantSplitTotal:     optionalz.Present(1),
 			wantSplitsOrdered:  true,
+			wantSplitsStatic:   true,
 			wantElemOrdered:    true,
 			wantFirstSplitElem: optionalz.Present(2),
 			wantItems:          []int{10, 20},
@@ -146,11 +150,13 @@ func TestUnitReconfig(t *testing.T) {
 			opts: flowztkreconfig.Options{
 				SplitTotal:      optionalz.Present(100),
 				SplitsOrdered:   optionalz.Present(false),
+				SplitsStatic:    optionalz.Present(false),
 				ElementsOrdered: optionalz.Present(false),
 			},
 			wantName:           "reconfig(slice_pipe[int])",
 			wantSplitTotal:     optionalz.Present(100),
 			wantSplitsOrdered:  false,
+			wantSplitsStatic:   false,
 			wantElemOrdered:    false,
 			wantFirstSplitElem: optionalz.Present(1),
 			wantItems:          []int{1, 2, 3},
@@ -172,6 +178,7 @@ func TestUnitReconfig(t *testing.T) {
 			wantName:           "reconfig(slice_pipe[int])",
 			wantSplitTotal:     optionalz.Present(2),
 			wantSplitsOrdered:  true,
+			wantSplitsStatic:   true,
 			wantElemOrdered:    true,
 			wantFirstSplitElem: optionalz.Present(10), // 2 * 5
 			wantItems:          []int{1, 2, 3, 4},
@@ -186,6 +193,7 @@ func TestUnitReconfig(t *testing.T) {
 			wantName:           "reconfig(slice_pipe[int])",
 			wantSplitTotal:     optionalz.Present(0),
 			wantSplitsOrdered:  true,
+			wantSplitsStatic:   true,
 			wantElemOrdered:    true,
 			wantFirstSplitElem: optionalz.Empty[int](),
 			wantItems:          nil,

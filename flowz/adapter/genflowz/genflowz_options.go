@@ -30,6 +30,9 @@ type PipeConfig[P any] struct {
 	// SplitsOrdered indicates whether splits emitted by this pipe maintain sequential ordering.
 	SplitsOrdered bool
 
+	// SplitsStatic indicates whether all splits emitted by this pipe are static and co-present.
+	SplitsStatic bool
+
 	// ElementsOrdered indicates whether elements within each split maintain sequential ordering.
 	ElementsOrdered bool
 

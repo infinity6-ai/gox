@@ -27,6 +27,9 @@ var (
 	// ErrElementsNotOrdered is returned when an input pipe has IsElementsOrdered() == false.
 	ErrElementsNotOrdered = errors.New("flowztkkway: elements are not ordered")
 
+	// ErrSplitsNotStatic is returned when an input pipe has IsSplitsStatic() == false.
+	ErrSplitsNotStatic = errors.New("flowztkkway: splits are not static")
+
 	// ErrNilLessFunc is returned when Options.Less is nil.
 	ErrNilLessFunc = errors.New("flowztkkway: Less function is required")
 )
@@ -58,6 +61,9 @@ func KWay[T any](in flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error) {
 	}
 	if !in.IsElementsOrdered() {
 		return nil, fmt.Errorf("%w: pipe %q", ErrElementsNotOrdered, in.GetName())
+	}
+	if !in.IsSplitsStatic() {
+		return nil, fmt.Errorf("%w: pipe %q splits are dynamic/rolling", ErrSplitsNotStatic, in.GetName())
 	}
 
 	if in.IsSplitsOrdered() {
@@ -108,6 +114,9 @@ func KWayN[T any](inputs []flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error
 		if !in.IsElementsOrdered() {
 			return nil, fmt.Errorf("%w: input pipe %d (%q)", ErrElementsNotOrdered, i, in.GetName())
 		}
+		if !in.IsSplitsStatic() {
+			return nil, fmt.Errorf("%w: input pipe %d (%q) splits are dynamic/rolling", ErrSplitsNotStatic, i, in.GetName())
+		}
 		if in.IsSplitsOrdered() {
 			normalized[i] = flowztkmergesplit.Single(in)
 		} else {
@@ -147,6 +156,10 @@ func (p *kwayPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 }
 
 func (p *kwayPipe[T]) IsSplitsOrdered() bool {
+	return true
+}
+
+func (p *kwayPipe[T]) IsSplitsStatic() bool {
 	return true
 }
 
@@ -452,6 +465,10 @@ func (e *emptyKWayPipe[T]) GetSplitTotal() optionalz.Optional[int] {
 }
 
 func (e *emptyKWayPipe[T]) IsSplitsOrdered() bool {
+	return true
+}
+
+func (e *emptyKWayPipe[T]) IsSplitsStatic() bool {
 	return true
 }
 

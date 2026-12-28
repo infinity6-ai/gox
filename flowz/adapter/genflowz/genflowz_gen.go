@@ -196,6 +196,14 @@ func (p *genPipe[O, S, P]) IsSplitsOrdered() bool {
 	return true
 }
 
+func (p *genPipe[O, S, P]) IsSplitsStatic() bool {
+	p.ensureInit(context.Background())
+	if p.hasPipeConfig {
+		return p.pipeConfig.SplitsStatic
+	}
+	return p.opts.BeginSplits == nil
+}
+
 func (p *genPipe[O, S, P]) IsElementsOrdered() bool {
 	p.ensureInit(context.Background())
 	if p.hasPipeConfig {

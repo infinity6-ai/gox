@@ -24,6 +24,7 @@ func TestUnitKWay(t *testing.T) {
 		inputItems    []int
 		batchSize     int
 		splitsOrdered bool
+		splitsStatic  optionalz.Optional[bool]
 		elemOrdered   bool
 		opts          flowztkkway.Options[int]
 		wantErr       error
@@ -37,6 +38,7 @@ func TestUnitKWay(t *testing.T) {
 		src := sliceflowz.NewPipe(s.inputItems, s.batchSize)
 		reconfigured := flowztkreconfig.Reconfig(src, flowztkreconfig.Options{
 			SplitsOrdered:   optionalz.Present(s.splitsOrdered),
+			SplitsStatic:    s.splitsStatic,
 			ElementsOrdered: optionalz.Present(s.elemOrdered),
 		})
 
@@ -51,6 +53,7 @@ func TestUnitKWay(t *testing.T) {
 		require.NotNil(t, pipe)
 
 		require.True(t, pipe.IsSplitsOrdered())
+		require.True(t, pipe.IsSplitsStatic())
 		require.True(t, pipe.IsElementsOrdered())
 
 		var gathered []int
@@ -108,6 +111,18 @@ func TestUnitKWay(t *testing.T) {
 			elemOrdered:   false,
 			opts:          flowztkkway.Options[int]{Less: intLess},
 			wantErr:       flowztkkway.ErrElementsNotOrdered,
+		})
+	})
+
+	t.Run("Fails when input splits are dynamic/rolling", func(t *testing.T) {
+		check(t, testScenario{
+			inputItems:    []int{1, 2, 3},
+			batchSize:     1,
+			splitsOrdered: false,
+			splitsStatic:  optionalz.Present(false),
+			elemOrdered:   true,
+			opts:          flowztkkway.Options[int]{Less: intLess},
+			wantErr:       flowztkkway.ErrSplitsNotStatic,
 		})
 	})
 
@@ -243,6 +258,19 @@ func TestUnitKWayN(t *testing.T) {
 			pipes:   []flowz.Pipe[int]{p1, p2},
 			opts:    flowztkkway.Options[int]{Less: intLess},
 			wantErr: flowztkkway.ErrElementsNotOrdered,
+		})
+	})
+
+	t.Run("Fails when one pipe has dynamic splits", func(t *testing.T) {
+		p1 := sliceflowz.NewPipe([]int{1, 2}, 2)
+		p2 := flowztkreconfig.Reconfig(sliceflowz.NewPipe([]int{3, 4}, 2), flowztkreconfig.Options{
+			SplitsStatic: optionalz.Present(false),
+		})
+
+		check(t, testScenario{
+			pipes:   []flowz.Pipe[int]{p1, p2},
+			opts:    flowztkkway.Options[int]{Less: intLess},
+			wantErr: flowztkkway.ErrSplitsNotStatic,
 		})
 	})
 

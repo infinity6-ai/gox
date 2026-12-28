@@ -125,6 +125,10 @@ func (p *pipeBuffer[T]) IsSplitsOrdered() bool {
 	return p.splitsOrdered
 }
 
+func (p *pipeBuffer[T]) IsSplitsStatic() bool {
+	return false
+}
+
 func (p *pipeBuffer[T]) IsElementsOrdered() bool {
 	return p.elementsOrdered
 }
