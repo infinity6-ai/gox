@@ -2,6 +2,7 @@ package flowztkkey
 
 import (
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/hashz"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
@@ -11,6 +12,16 @@ import (
 type KV[K comparable, V any] struct {
 	Key   K `json:"key" csv:"key"`
 	Value V `json:"value" csv:"value"`
+}
+
+// Hash returns a deterministic 64-bit cross-process hash of the key.
+func (kv KV[K, V]) Hash() uint64 {
+	return hashz.Compute(kv.Key)
+}
+
+// Bucket returns a deterministic partition bucket index in [0, numBuckets) based on the key's hash.
+func (kv KV[K, V]) Bucket(numBuckets int) int {
+	return hashz.Bucket(kv.Hash(), numBuckets)
 }
 
 // ByteSize estimates the memory footprint of KV for byte-budgeted pipe buffers.

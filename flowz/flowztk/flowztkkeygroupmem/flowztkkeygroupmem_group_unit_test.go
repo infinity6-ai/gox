@@ -2,6 +2,7 @@ package flowztkkeygroupmem_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ func TestUnitGroup(t *testing.T) {
 		results := collector.Items()
 		resMap := make(map[string][]int)
 		for _, kv := range results {
+			slices.Sort(kv.Value)
 			resMap[kv.Key] = kv.Value
 		}
 
