@@ -79,12 +79,27 @@ func TestUnitBuilderComponentPipes(t *testing.T) {
 
 	_, versionzHasScript := hub.Get("comp-versionz-test-script")
 	require.False(t, versionzHasScript, "versionz should not have test-script")
+
+	// Benchmark pipes exist only for components that have Dockerfile.benchmark
+	_, flowzHasBenchUpdate := hub.Get("comp-flowz-benchmark-update")
+	require.True(t, flowzHasBenchUpdate, "expected flowz to have benchmark-update")
+
+	_, flowzHasBenchRun := hub.Get("comp-flowz-benchmark-run")
+	require.True(t, flowzHasBenchRun, "expected flowz to have benchmark-run")
+
+	_, commonzHasBenchUpdate := hub.Get("comp-commonz-benchmark-update")
+	require.False(t, commonzHasBenchUpdate, "commonz should not have benchmark-update")
 }
 
 func TestUnitBuilderDAGDependencies(t *testing.T) {
 	root := repoRoot(t)
 	hub := pipellel.NewHub()
 	Register(hub, root)
+
+	// flowz benchmark-run depends on flowz benchmark-update
+	flowzBenchRun, ok := hub.Get("comp-flowz-benchmark-run")
+	require.True(t, ok)
+	require.Contains(t, flowzBenchRun.Deps, "comp-flowz-benchmark-update")
 
 	// commonz update depends on versionz update
 	commonzUpdate, ok := hub.Get("comp-commonz-update")
@@ -247,4 +262,15 @@ func TestUnitBuilderCobraMount(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, compTestSub)
 	require.Equal(t, "test", compTestSub.Name())
+
+	// Find "comp flowz benchmark update" and "run" subcommands
+	benchUpdateSub, _, err := cmd.Find([]string{"comp", "flowz", "benchmark", "update"})
+	require.NoError(t, err)
+	require.NotNil(t, benchUpdateSub)
+	require.Equal(t, "update", benchUpdateSub.Name())
+
+	benchRunSub, _, err := cmd.Find([]string{"comp", "flowz", "benchmark", "run"})
+	require.NoError(t, err)
+	require.NotNil(t, benchRunSub)
+	require.Equal(t, "run", benchRunSub.Name())
 }

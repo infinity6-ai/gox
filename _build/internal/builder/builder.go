@@ -195,6 +195,26 @@ func Register(hub *pipellel.Hub, repoDirOpt ...string) {
 			WithDesc("Run standard tests (unit, web, script) for " + comp)
 
 		allCompStdTests = append(allCompStdTests, compStdTests...)
+
+		// Benchmark targets (if Dockerfile.benchmark exists)
+		if comps.HasBenchmark(repoDir, comp) {
+			benchGrp := grp.SubGroup("benchmark", comp+" benchmark operations")
+
+			// comp <name> benchmark update
+			bUpdate := hub.PipeV("comp-"+comp+"-benchmark-update", func(ctx context.Context, r *execllel.Runner) {
+				tasks.BenchmarkUpdate(r, repoDir, comp)
+			}).WithGroup(benchGrp).WithCmd("update").WithDesc("Build benchmark Docker image and generate datasets for " + comp)
+
+			// comp <name> benchmark run
+			var benchRunArgs []string
+			hub.PipeV("comp-"+comp+"-benchmark-run", func(ctx context.Context, r *execllel.Runner) {
+				tasks.BenchmarkRun(r, repoDir, comp, benchRunArgs)
+			}).WithArgs(&benchRunArgs).
+				DependsOn(bUpdate).
+				WithGroup(benchGrp).
+				WithCmd("run").
+				WithDesc("Execute containerized benchmark tests under resource limits for " + comp)
+		}
 	}
 
 	// Root Level Targets:

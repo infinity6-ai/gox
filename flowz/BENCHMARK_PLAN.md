@@ -114,12 +114,12 @@ To ensure fairness and eliminate unfair JVM/driver initialization penalties:
   - Sets `ENTRYPOINT ["/bench/entrypoint.sh"]`.
 
 ### Phase 4: `_build` CLI Integration
-- [ ] **Step 4.1:** In `_build/internal/comps/comps.go`:
+- [x] **Step 4.1:** In `_build/internal/comps/comps.go`:
   - Add `HasBenchmark(repoDir, comp string) bool` checking for `Dockerfile.benchmark`.
-- [ ] **Step 4.2:** In `_build/internal/tasks/tasks_benchmark.go`:
+- [x] **Step 4.2:** In `_build/internal/tasks/tasks_benchmark.go`:
   - Add `BenchmarkUpdate(r *execllel.Runner, repoDir, comp string)`.
   - Add `BenchmarkRun(r *execllel.Runner, repoDir, comp string, args []string)`.
-- [ ] **Step 4.3:** In `_build/internal/builder/builder.go`:
+- [x] **Step 4.3:** In `_build/internal/builder/builder.go`:
   - Wire `comp <name> benchmark update` and `comp <name> benchmark run`.
   - Wire `DependsOn(updatePipe)` to `runPipe`.
 

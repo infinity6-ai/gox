@@ -76,6 +76,16 @@ func HasTestScript(repoDir, compName string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// HasBenchmark returns true if the component directory contains a Dockerfile.benchmark file.
+func HasBenchmark(repoDir, compName string) bool {
+	if repoDir == "" {
+		repoDir = "."
+	}
+	dockerfilePath := filepath.Join(repoDir, compName, "Dockerfile.benchmark")
+	info, err := os.Stat(dockerfilePath)
+	return err == nil && !info.IsDir()
+}
+
 // ValidateGraph verifies that a list of components forms a valid DAG with no cycles
 // and no missing dependencies.
 func ValidateGraph(comps []Comp) error {
