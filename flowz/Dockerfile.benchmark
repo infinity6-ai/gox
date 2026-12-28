@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+
+# ==============================================================================
+# Stage 1: Build all flowz Go scenario binaries
+# ==============================================================================
+FROM golang:1-bookworm AS go-builder
+WORKDIR /workspace
+
+# Copy monorepo dependencies required by flowz
+COPY go.mod go.sum ./
+COPY versionz/ versionz/
+COPY commonz/ commonz/
+COPY flowz/ flowz/
+
+# Initialize isolated Go workspace and compile all scenario binaries
+RUN go work init ./versionz ./commonz ./flowz && \
+    mkdir -p /bin/scenarios && \
+    for dir in flowz/internal/benchmark/scenario/*/; do \
+      if [ -f "${dir}main.go" ]; then \
+        scen_name=$(basename "$dir"); \
+        echo "==> Building scenario binary: ${scen_name}_flowz"; \
+        CGO_ENABLED=0 go build -C flowz -o "/bin/scenarios/${scen_name}_flowz" "./internal/benchmark/scenario/${scen_name}/main.go"; \
+      fi; \
+    done
+
+# ==============================================================================
+# Stage 2: Unified Benchmark Runtime (Python 3.12 + PySpark 3.5 + OpenJDK 17)
+# ==============================================================================
+FROM python:3.12-slim-bookworm
+
+# Install Java runtime for PySpark, GNU time for RSS tracking, and utility tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jre-headless time procps curl && \
+    rm -rf /var/lib/apt/lists/*
+
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+ENV PYTHONUNBUFFERED=1
+
+# Install pinned PySpark
+RUN pip install --no-cache-dir pyspark==3.5.1
+
+WORKDIR /bench
+
+# Copy compiled Go scenario binaries
+COPY --from=go-builder /bin/scenarios/ /bench/bin/
+
+# Copy Python scenario implementations and dispatcher entrypoint
+COPY flowz/internal/benchmark/scenario/ /bench/scenario/
+COPY flowz/internal/benchmark/entrypoint.sh /bench/entrypoint.sh
+RUN chmod +x /bench/entrypoint.sh
+
+ENTRYPOINT ["/bench/entrypoint.sh"]

@@ -104,11 +104,11 @@ To ensure fairness and eliminate unfair JVM/driver initialization penalties:
   - Dumps results to identical output format for validation.
 
 ### Phase 3: Container Definition & Runner Entrypoint
-- [ ] **Step 3.1:** Implement `flowz/internal/benchmark/entrypoint.sh`:
+- [x] **Step 3.1:** Implement `flowz/internal/benchmark/entrypoint.sh`:
   - Dispatches scenario name (`scenario1_wordcount`) and engine (`flowz` vs `pyspark`).
   - Wraps execution with `/usr/bin/time -v`.
   - Captures cgroup peak memory if available (`/sys/fs/cgroup/memory.peak`).
-- [ ] **Step 3.2:** Implement `flowz/Dockerfile.benchmark`:
+- [x] **Step 3.2:** Implement `flowz/Dockerfile.benchmark`:
   - Multi-stage build compiling all Go scenario binaries from monorepo root.
   - Installs Python 3.12, OpenJDK 17 headless, PySpark 3.5.x, GNU `time`, and `procps`.
   - Sets `ENTRYPOINT ["/bench/entrypoint.sh"]`.
