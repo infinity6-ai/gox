@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/hashz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/flowz/task"
@@ -42,7 +45,7 @@ func New[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Task[T], flo
 	}
 
 	if opts.Route == nil {
-		opts.Route = Balance[T](numSplits)
+		opts.Route = balanceRoute[T](numSplits)
 	}
 
 	name := opts.Name
@@ -80,6 +83,85 @@ func New[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Task[T], flo
 // Resplit is an alias for New.
 func Resplit[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
 	return New(in, numSplits, opts)
+}
+
+// ResplitBalance creates a resplit Task evenly distributing elements across numSplits in round-robin order.
+func ResplitBalance[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
+	opts.Route = balanceRoute[T](numSplits)
+	return New(in, numSplits, opts)
+}
+
+// ResplitRandom creates a resplit Task randomly assigning elements across numSplits.
+func ResplitRandom[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
+	opts.Route = randomRoute[T](numSplits)
+	return New(in, numSplits, opts)
+}
+
+// ResplitRandomWithSeed creates a resplit Task assigning elements across numSplits using a seeded pseudo-random generator.
+func ResplitRandomWithSeed[T any](in flowz.Pipe[T], numSplits int, seed uint64, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
+	opts.Route = randomWithSeedRoute[T](numSplits, seed)
+	return New(in, numSplits, opts)
+}
+
+// ResplitHash creates a resplit Task partitioning elements using HashKey with keyFn.
+func ResplitHash[T any, K any](in flowz.Pipe[T], numSplits int, keyFn func(T) K, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
+	opts.Route = hashKeyRoute(numSplits, keyFn)
+	return New(in, numSplits, opts)
+}
+
+// ResplitHashDirect creates a resplit Task partitioning elements by hashing elem directly using hashz.
+func ResplitHashDirect[T any](in flowz.Pipe[T], numSplits int, opts Options[T]) (*Task[T], flowz.Pipe[T]) {
+	opts.Route = hashDirectRoute[T](numSplits)
+	return New(in, numSplits, opts)
+}
+
+func balanceRoute[T any](numSplits int) RouteFunc[T] {
+	var counter atomic.Uint64
+	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
+		idx := int((counter.Add(1) - 1) % uint64(numSplits))
+		return idx, nil
+	}
+}
+
+func randomRoute[T any](numSplits int) RouteFunc[T] {
+	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
+		return rand.IntN(numSplits), nil
+	}
+}
+
+func randomWithSeedRoute[T any](numSplits int, seed uint64) RouteFunc[T] {
+	var mu sync.Mutex
+	rng := rand.New(rand.NewPCG(seed, seed^0x5555555555555555))
+	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
+		mu.Lock()
+		idx := rng.IntN(numSplits)
+		mu.Unlock()
+		return idx, nil
+	}
+}
+
+func hashDirectRoute[T any](numSplits int) RouteFunc[T] {
+	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
+		h, err := hashz.ComputeE(elem)
+		if err != nil {
+			return 0, fmt.Errorf("resplit hash: %w", err)
+		}
+		return int(h % uint64(numSplits)), nil
+	}
+}
+
+func hashKeyRoute[T any, K any](numSplits int, keyFn func(T) K) RouteFunc[T] {
+	if keyFn == nil {
+		panic("flowztkresplit: keyFn must not be nil")
+	}
+	return func(ctx context.Context, split flowz.SplitInfo, elem T) (int, error) {
+		key := keyFn(elem)
+		h, err := hashz.ComputeE(key)
+		if err != nil {
+			return 0, fmt.Errorf("resplit hash key: %w", err)
+		}
+		return int(h % uint64(numSplits)), nil
+	}
 }
 
 // RoutineDemand advertises worker demand to the scheduler based on upstream readiness.

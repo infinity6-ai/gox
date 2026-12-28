@@ -208,9 +208,7 @@ func TestUnitResplitHash(t *testing.T) {
 
 		items := []string{"apple", "banana", "cherry", "apple", "date", "banana"}
 		srcPipe := sliceflowz.NewPipe(items, 2)
-		resplitTask, outPipe := flowztkresplit.New(srcPipe, 3, flowztkresplit.Options[string]{
-			Route: flowztkresplit.Hash[string](3),
-		})
+		resplitTask, outPipe := flowztkresplit.ResplitHashDirect(srcPipe, 3, flowztkresplit.Options[string]{})
 
 		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
 		sched.Register(resplitTask)
@@ -247,9 +245,7 @@ func TestUnitResplitRandom(t *testing.T) {
 
 		runWithSeed := func(seed uint64) [][]int {
 			srcPipe := sliceflowz.NewPipe(items, 10)
-			resplitTask, outPipe := flowztkresplit.New(srcPipe, 4, flowztkresplit.Options[int]{
-				Route: flowztkresplit.RandomWithSeed[int](4, seed),
-			})
+			resplitTask, outPipe := flowztkresplit.ResplitRandomWithSeed(srcPipe, 4, seed, flowztkresplit.Options[int]{})
 
 			sched := scheduler.New(scheduler.Options{MaxRoutines: 1})
 			sched.Register(resplitTask)
