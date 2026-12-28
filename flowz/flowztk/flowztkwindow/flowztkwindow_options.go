@@ -19,6 +19,12 @@ type Info struct {
 	Pipe flowz.PipeInfo
 }
 
+// SplitConfig specifies split-scoped configuration overrides returned by BeginSplit.
+type SplitConfig struct {
+	// ElementTotal specifies the total element count for this split, or an empty optional if unknown.
+	ElementTotal optionalz.Optional[int]
+}
+
 // Options configures the stateful windowing transform stage.
 //
 // Type Parameters:
@@ -34,11 +40,11 @@ type Options[I, O, S any] struct {
 	// Defaults to 64 if <= 0.
 	BatchSize int
 
-	// BeginSplit initializes or resets the accumulator state S when a split begins or after a window closes.
+	// BeginSplit initializes or resets the accumulator state S and split configuration when a split begins.
 	//
-	// If nil, S defaults to its zero value.
+	// If nil, S defaults to its zero value and ElementTotal defaults to unknown (optionalz.Empty).
 	// Any split or pipe metadata required by AccSplit can be inspected from info and stored in S.
-	BeginSplit func(ctx context.Context, info Info) (S, error)
+	BeginSplit func(ctx context.Context, info Info) (S, SplitConfig, error)
 
 	// AccSplit processes an incoming element I alongside the current accumulator state S.
 	//
