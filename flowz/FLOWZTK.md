@@ -26,7 +26,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
-| **`flowztkkey`** | `KeyBy`, `KeyByOptional` | **`flowztkmap.Map`** | Attaches extracted keys to stream elements producing `KV[K, T]` pairs |
+| **`flowztkkey`** | `Map`, `KeyBy`, `KeyByOptional` | **`flowztktransform.New`** | Context- and error-aware key mapping and key extraction producing `KV[K, T]` pairs |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
 | **`flowztkflatmap`** | `FlatMap` | **`flowztktransform.New`** | 1-to-N element flattening |
 | **`flowztktap`** | `Tap` | **`flowztktransform.New`** | Transparent side-effect inspector on element streams |
