@@ -35,6 +35,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkmergesplit`** | `Single` | Custom `SinglePipe` | Sequentially coalesces all splits across all input pipes into a single Pipe emitting exactly one Split |
 | **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
 | **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
+| **`flowztkreconfig`** | `Reconfig` | Custom `reconfigPipe` | Reconfigures pipe and split metadata (ordering guarantees, split count, element totals) without element transformation overhead |
 
 ---
 
