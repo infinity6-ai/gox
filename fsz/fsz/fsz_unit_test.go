@@ -888,3 +888,103 @@ func TestUnitFileFsSign(t *testing.T) {
 		})
 	})
 }
+
+func TestUnitFszWalk(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-walk-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "file1.txt"), []byte("1"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "file2.txt"), []byte("2"), 0644))
+	require.NoError(t, filez.CreateParentDirs(filepath.Join(tmpDir, "sub1", "nested1.txt")))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "sub1", "nested1.txt"), []byte("n1"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "sub1", "nested2.txt"), []byte("n2"), 0644))
+	require.NoError(t, filez.CreateParentDirs(filepath.Join(tmpDir, "sub2", "nested3.txt")))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "sub2", "nested3.txt"), []byte("n3"), 0644))
+
+	u, err := urlz.Parse("file://" + tmpDir)
+	require.NoError(t, err)
+
+	type testScenario struct {
+		opts          fsz.WalkOptions
+		stopAt        string
+		skipDirAt     string
+		expectedFiles []string
+		expectedDirs  []string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		var files []string
+		var dirs []string
+
+		err := fsz.Walk(ctx, u, s.opts, func(stat *fsz.FileStat, isDir bool) error {
+			name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
+
+			if isDir {
+				dirs = append(dirs, name)
+			} else {
+				files = append(files, name)
+			}
+
+			if s.stopAt == name {
+				return fsz.ErrStop
+			}
+			if isDir && s.skipDirAt == name {
+				return fsz.ErrSkipDir
+			}
+			return nil
+		})
+
+		require.NoError(t, err)
+
+		// Assert expected lengths (or exact slices if preferred, but order might depend on OS, though filepath.WalkDir is usually lexical)
+		require.ElementsMatch(t, s.expectedFiles, files, "files do not match")
+		require.ElementsMatch(t, s.expectedDirs, dirs, "dirs do not match")
+	}
+
+	t.Run("Non-recursive Walk visits top-level files and dirs", func(t *testing.T) {
+		check(t, testScenario{
+			opts:          fsz.WalkOptions{Recursive: false},
+			expectedFiles: []string{"file1.txt", "file2.txt"},
+			expectedDirs:  []string{"sub1", "sub2"},
+		})
+	})
+
+	t.Run("Non-recursive Walk with ErrStop halts traversal", func(t *testing.T) {
+		// Stop at file1.txt (lexically first)
+		check(t, testScenario{
+			opts:          fsz.WalkOptions{Recursive: false},
+			stopAt:        "file1.txt",
+			expectedFiles: []string{"file1.txt"},
+			expectedDirs:  []string{},
+		})
+	})
+
+	t.Run("Recursive Walk visits all files and dirs", func(t *testing.T) {
+		check(t, testScenario{
+			opts:          fsz.WalkOptions{Recursive: true},
+			expectedFiles: []string{"file1.txt", "file2.txt", "nested1.txt", "nested2.txt", "nested3.txt"},
+			expectedDirs:  []string{"sub1", "sub2"},
+		})
+	})
+
+	t.Run("Recursive Walk skips directory via ErrSkipDir", func(t *testing.T) {
+		check(t, testScenario{
+			opts:          fsz.WalkOptions{Recursive: true},
+			skipDirAt:     "sub1", // Skips nested1.txt and nested2.txt
+			expectedFiles: []string{"file1.txt", "file2.txt", "nested3.txt"},
+			expectedDirs:  []string{"sub1", "sub2"},
+		})
+	})
+
+	t.Run("Recursive Walk stops entirely on ErrStop", func(t *testing.T) {
+		check(t, testScenario{
+			opts:          fsz.WalkOptions{Recursive: true},
+			stopAt:        "file1.txt",
+			expectedFiles: []string{"file1.txt"},
+			expectedDirs:  []string{},
+		})
+	})
+}

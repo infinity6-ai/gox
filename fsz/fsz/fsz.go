@@ -176,6 +176,14 @@ func Finder(ctx context.Context, url *urlz.Url, walker Walker) error {
 	return p.Finder(ctx, url, walker)
 }
 
+func Walk(ctx context.Context, url *urlz.Url, opts WalkOptions, fn WalkFunc) error {
+	p, err := getProvider(url.Scheme)
+	if err != nil {
+		return err
+	}
+	return p.Walk(ctx, url, opts, fn)
+}
+
 func Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
 	if src.Scheme != dest.Scheme {
 		srcProvider, err := getProvider(src.Scheme)

@@ -379,6 +379,133 @@ func shouldSkipDir(dirRelPath string, cursor string) bool {
 	return false
 }
 
+func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn WalkFunc) error {
+	dirPath := filepath.Clean(prefix.Path.String())
+
+	if !opts.Recursive {
+		entries, err := os.ReadDir(dirPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return fmt.Errorf("failed to read directory %s: %w", dirPath, err)
+		}
+
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("context error during walk: %w", err)
+			}
+
+			name := entry.Name()
+			path := filepath.Join(dirPath, name)
+			info, err := entry.Info()
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				return fmt.Errorf("failed to get file info for %s: %w", path, err)
+			}
+
+			urlStr := "file://" + filepath.ToSlash(path)
+			isDir := info.IsDir()
+			if isDir {
+				urlStr += "/"
+			}
+
+			u, err := urlz.Parse(urlStr)
+			if err != nil {
+				return fmt.Errorf("failed to parse url for %s: %w", path, err)
+			}
+
+			stat := &FileStat{
+				Url:       u,
+				Size:      uint64(info.Size()),
+				UpdatedAt: filez.GetUpdatedAt(path),
+				CreatedAt: filez.GetCreatedAt(path),
+			}
+			if isDir {
+				stat.Size = 0
+			}
+
+			err = fn(stat, isDir)
+			if err != nil {
+				if errors.Is(err, ErrStop) {
+					return nil
+				}
+				if isDir && errors.Is(err, ErrSkipDir) {
+					continue
+				}
+				return err
+			}
+		}
+		return nil
+	}
+
+	err := filepath.WalkDir(dirPath, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("context error during walk: %w", err)
+		}
+
+		if path == dirPath {
+			return nil
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return fmt.Errorf("failed to get file info for %s: %w", path, err)
+		}
+
+		isDir := d.IsDir()
+		urlStr := "file://" + filepath.ToSlash(path)
+		if isDir {
+			urlStr += "/"
+		}
+
+		u, err := urlz.Parse(urlStr)
+		if err != nil {
+			return fmt.Errorf("failed to parse url for %s: %w", path, err)
+		}
+
+		stat := &FileStat{
+			Url:       u,
+			Size:      uint64(info.Size()),
+			UpdatedAt: filez.GetUpdatedAt(path),
+			CreatedAt: filez.GetCreatedAt(path),
+		}
+		if isDir {
+			stat.Size = 0
+		}
+
+		err = fn(stat, isDir)
+		if err != nil {
+			if errors.Is(err, ErrStop) {
+				return filepath.SkipAll
+			}
+			if isDir && errors.Is(err, ErrSkipDir) {
+				return filepath.SkipDir
+			}
+			return err
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		if os.IsNotExist(err) || errors.Is(err, filepath.SkipAll) {
+			return nil
+		}
+		return fmt.Errorf("failed to walk directory %s: %w", dirPath, err)
+	}
+
+	return nil
+}
+
 func (ff *fileFs) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
 	return "", ErrUnsupportedOperation
 }

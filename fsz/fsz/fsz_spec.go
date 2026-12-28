@@ -14,6 +14,7 @@ import (
 var ErrUnknownScheme = errors.New("unknown scheme")
 var ErrUnsupportedOperation = errors.New("unsupported operation")
 var ErrStop = errors.New("Stop")
+var ErrSkipDir = errors.New("SkipDir")
 
 type FileStat struct {
 	Url         *urlz.Url  `json:"url"`
@@ -37,6 +38,13 @@ type Paginator interface {
 	SetCursor(cursor string)
 }
 
+type WalkOptions struct {
+	Recursive bool
+	PageSize  int
+}
+
+type WalkFunc func(stat *FileStat, isDir bool) error
+
 type FsProvider interface {
 	Stat(ctx context.Context, url *urlz.Url) (*FileStat, error)
 	Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error
@@ -47,6 +55,7 @@ type FsProvider interface {
 
 	Lister(ctx context.Context, prefix *urlz.Url, walker Walker) error
 	Finder(ctx context.Context, prefix *urlz.Url, walker Walker) error
+	Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn WalkFunc) error
 
 	Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error)
 
