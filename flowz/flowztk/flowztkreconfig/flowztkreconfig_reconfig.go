@@ -43,11 +43,6 @@ type Options struct {
 	BeforeSplit func(ctx context.Context, pipe flowz.PipeInfo, split flowz.SplitInfo) SplitConfig
 }
 
-// New creates a reconfigured Pipe wrapping in with the provided options.
-func New[T any](in flowz.Pipe[T], opts Options) flowz.Pipe[T] {
-	return Reconfig(in, opts)
-}
-
 // Reconfig creates a reconfigured Pipe wrapping in with the provided options.
 func Reconfig[T any](in flowz.Pipe[T], opts Options) flowz.Pipe[T] {
 	name := opts.Name

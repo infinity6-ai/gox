@@ -33,6 +33,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkmerge`** | `Merge` | Custom `MergePipe` | Round-robin non-blocking multiplexer for homogeneous streams (split pointer routing) |
 | **`flowztkbroadcast`** | `Broadcast` | Custom `BroadcastBroadcaster` | Split-level fan-out duplicating upstream stream into 2 independent pipes |
 | **`flowztkbuffer`** | `Buffer` | Direct `dynchan.DynChan` | In-flight byte-bounded burst smoothing buffer between stages |
+| **`flowztkreconfig`** | `Reconfig` | Custom `reconfigPipe` | Reconfigures pipe and split metadata (ordering guarantees, split count, element totals) without element transformation overhead |
 
 ---
 

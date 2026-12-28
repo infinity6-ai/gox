@@ -196,7 +196,7 @@ func TestUnitReconfig(t *testing.T) {
 func TestUnitReconfigEdgeCases(t *testing.T) {
 	ctx := context.Background()
 	src := sliceflowz.NewPipe([]int{1, 2}, 2)
-	pipe := flowztkreconfig.New(src, flowztkreconfig.Options{})
+	pipe := flowztkreconfig.Reconfig(src, flowztkreconfig.Options{})
 
 	// Zero-length dst slice to ReadSplits
 	n, err := pipe.ReadSplits(ctx, nil)
