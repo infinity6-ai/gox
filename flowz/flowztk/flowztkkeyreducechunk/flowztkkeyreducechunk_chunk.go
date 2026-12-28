@@ -2,23 +2,11 @@ package flowztkkeyreducechunk
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkey"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkreducechunk"
-)
-
-var (
-	// ErrNilPipe is returned when the input pipe is nil.
-	ErrNilPipe = errors.New("flowztkkeyreducechunk: input pipe must not be nil")
-
-	// ErrNilLessKey is returned when LessKey is required but nil.
-	ErrNilLessKey = errors.New("flowztkkeyreducechunk: LessKey function is required")
-
-	// ErrNilReduceFunc is returned when reduce function is nil.
-	ErrNilReduceFunc = errors.New("flowztkkeyreducechunk: reduce function is required")
 )
 
 // New creates a pull-based transform Pipe that divides key-value splits into
@@ -53,13 +41,13 @@ func NewCustom[K comparable, V any](
 	reduceFn func(V, V) V,
 ) (flowz.Pipe[flowztkkey.KV[K, V]], error) {
 	if in == nil {
-		return nil, ErrNilPipe
+		return nil, fmt.Errorf("flowztkkeyreducechunk: input pipe must not be nil")
 	}
 	if opts.LessKey == nil {
-		return nil, ErrNilLessKey
+		return nil, fmt.Errorf("flowztkkeyreducechunk: LessKey function is required")
 	}
 	if reduceFn == nil {
-		return nil, ErrNilReduceFunc
+		return nil, fmt.Errorf("flowztkkeyreducechunk: reduce function is required")
 	}
 
 	name := opts.Name

@@ -200,7 +200,8 @@ func TestUnitReduceChunkValidation(t *testing.T) {
 			Less:   func(a, b int) bool { return a < b },
 			Reduce: func(a, b int) int { return a + b },
 		})
-		require.ErrorIs(t, err, flowztkreducechunk.ErrNilPipe)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "input pipe must not be nil")
 	})
 
 	t.Run("Scenario_NilLess", func(t *testing.T) {
@@ -208,7 +209,8 @@ func TestUnitReduceChunkValidation(t *testing.T) {
 			Less:   nil,
 			Reduce: func(a, b int) int { return a + b },
 		})
-		require.ErrorIs(t, err, flowztkreducechunk.ErrNilLessFunc)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "Less function is required")
 	})
 
 	t.Run("Scenario_NilReduce", func(t *testing.T) {
@@ -216,7 +218,8 @@ func TestUnitReduceChunkValidation(t *testing.T) {
 			Less:   func(a, b int) bool { return a < b },
 			Reduce: nil,
 		})
-		require.ErrorIs(t, err, flowztkreducechunk.ErrNilReduceFunc)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "Reduce function is required")
 	})
 
 	t.Run("Scenario_NegativeMaxMemory", func(t *testing.T) {
@@ -225,7 +228,8 @@ func TestUnitReduceChunkValidation(t *testing.T) {
 			Reduce:    func(a, b int) int { return a + b },
 			MaxMemory: -1,
 		})
-		require.ErrorIs(t, err, flowztkreducechunk.ErrInvalidOptions)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "MaxMemory cannot be negative")
 	})
 
 	t.Run("Scenario_MetadataAndReadiness", func(t *testing.T) {

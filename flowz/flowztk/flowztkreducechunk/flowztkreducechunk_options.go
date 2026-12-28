@@ -1,23 +1,5 @@
 package flowztkreducechunk
 
-import (
-	"errors"
-)
-
-var (
-	// ErrNilPipe is returned when the input pipe is nil.
-	ErrNilPipe = errors.New("flowztkreducechunk: input pipe must not be nil")
-
-	// ErrNilLessFunc is returned when Options.Less is nil.
-	ErrNilLessFunc = errors.New("flowztkreducechunk: Less function is required")
-
-	// ErrNilReduceFunc is returned when Options.Reduce is nil.
-	ErrNilReduceFunc = errors.New("flowztkreducechunk: Reduce function is required")
-
-	// ErrInvalidOptions is returned when configuration values are invalid.
-	ErrInvalidOptions = errors.New("flowztkreducechunk: invalid options")
-)
-
 // Options configures the flowztkreducechunk stage.
 type Options[T any] struct {
 	// Name specifies an optional human-readable stage identifier.

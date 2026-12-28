@@ -35,16 +35,16 @@ type Task[T any] struct {
 // New constructs an external reduction Task and its companion reduced output Pipe.
 func New[T any](in flowz.Pipe[T], opts Options[T]) (*Task[T], flowz.Pipe[T], error) {
 	if in == nil {
-		return nil, nil, ErrNilPipe
+		return nil, nil, fmt.Errorf("flowztkreduce: input pipe must not be nil")
 	}
 	if opts.Less == nil {
-		return nil, nil, ErrNilLessFunc
+		return nil, nil, fmt.Errorf("flowztkreduce: Less function is required")
 	}
 	if opts.Reduce == nil {
-		return nil, nil, ErrNilReduceFunc
+		return nil, nil, fmt.Errorf("flowztkreduce: Reduce function is required")
 	}
 	if opts.MaxMemory < 0 {
-		return nil, nil, fmt.Errorf("%w: MaxMemory cannot be negative", ErrInvalidOptions)
+		return nil, nil, fmt.Errorf("flowztkreduce: MaxMemory cannot be negative")
 	}
 
 	maxMem := opts.MaxMemory

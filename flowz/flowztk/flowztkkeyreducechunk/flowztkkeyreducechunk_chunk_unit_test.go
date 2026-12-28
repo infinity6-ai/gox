@@ -166,16 +166,19 @@ func TestUnitKeyReduceChunkValidation(t *testing.T) {
 
 	t.Run("Scenario_NilPipe", func(t *testing.T) {
 		_, err := flowztkkeyreducechunk.New[string, int](nil, flowztkkeyreducechunk.Options[string, int]{}, func(a, b int) int { return a + b })
-		require.ErrorIs(t, err, flowztkkeyreducechunk.ErrNilPipe)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "input pipe must not be nil")
 	})
 
 	t.Run("Scenario_NilReduce", func(t *testing.T) {
 		_, err := flowztkkeyreducechunk.New(srcPipe, flowztkkeyreducechunk.Options[string, int]{}, nil)
-		require.ErrorIs(t, err, flowztkkeyreducechunk.ErrNilReduceFunc)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "reduce function is required")
 	})
 
 	t.Run("Scenario_NilLessKeyCustom", func(t *testing.T) {
 		_, err := flowztkkeyreducechunk.NewCustom(srcPipe, flowztkkeyreducechunk.Options[string, int]{}, func(a, b int) int { return a + b })
-		require.ErrorIs(t, err, flowztkkeyreducechunk.ErrNilLessKey)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "LessKey function is required")
 	})
 }

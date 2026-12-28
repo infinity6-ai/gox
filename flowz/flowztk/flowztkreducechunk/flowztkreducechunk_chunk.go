@@ -22,16 +22,16 @@ var (
 // in-memory sorted and locally reduced chunk splits bounded by MaxMemory.
 func New[T any](in flowz.Pipe[T], opts Options[T]) (flowz.Pipe[T], error) {
 	if in == nil {
-		return nil, ErrNilPipe
+		return nil, fmt.Errorf("flowztkreducechunk: input pipe must not be nil")
 	}
 	if opts.Less == nil {
-		return nil, ErrNilLessFunc
+		return nil, fmt.Errorf("flowztkreducechunk: Less function is required")
 	}
 	if opts.Reduce == nil {
-		return nil, ErrNilReduceFunc
+		return nil, fmt.Errorf("flowztkreducechunk: Reduce function is required")
 	}
 	if opts.MaxMemory < 0 {
-		return nil, fmt.Errorf("%w: MaxMemory cannot be negative", ErrInvalidOptions)
+		return nil, fmt.Errorf("flowztkreducechunk: MaxMemory cannot be negative")
 	}
 
 	maxMem := opts.MaxMemory

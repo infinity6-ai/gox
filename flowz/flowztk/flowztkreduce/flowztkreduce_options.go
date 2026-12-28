@@ -1,24 +1,8 @@
 package flowztkreduce
 
 import (
-	"errors"
-
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
-)
-
-var (
-	// ErrNilPipe is returned when the input pipe is nil.
-	ErrNilPipe = errors.New("flowztkreduce: input pipe must not be nil")
-
-	// ErrNilLessFunc is returned when Options.Less is nil.
-	ErrNilLessFunc = errors.New("flowztkreduce: Less function is required")
-
-	// ErrNilReduceFunc is returned when Options.Reduce is nil.
-	ErrNilReduceFunc = errors.New("flowztkreduce: Reduce function is required")
-
-	// ErrInvalidOptions is returned when configuration options are invalid.
-	ErrInvalidOptions = errors.New("flowztkreduce: invalid options")
 )
 
 // Options configures the external reduction stage.
