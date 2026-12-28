@@ -428,18 +428,17 @@ func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, 
 				return fmt.Errorf("failed to get file info for %s: %w", path, err)
 			}
 
-			isDir := info.IsDir()
-			stat, err := newLocalFileStat(path, isDir, uint64(info.Size()))
+			stat, err := newLocalFileStat(path, info.IsDir(), uint64(info.Size()))
 			if err != nil {
 				return err
 			}
 
-			err = fn(stat, isDir)
+			err = fn(stat)
 			if err != nil {
 				if errors.Is(err, ErrStop) {
 					return nil
 				}
-				if isDir && errors.Is(err, ErrSkipDir) {
+				if stat.Typ == TypDir && errors.Is(err, ErrSkipDir) {
 					continue
 				}
 				return err
@@ -468,18 +467,17 @@ func (ff *fileFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, 
 			return fmt.Errorf("failed to get file info for %s: %w", path, err)
 		}
 
-		isDir := d.IsDir()
-		stat, err := newLocalFileStat(path, isDir, uint64(info.Size()))
+		stat, err := newLocalFileStat(path, d.IsDir(), uint64(info.Size()))
 		if err != nil {
 			return err
 		}
 
-		err = fn(stat, isDir)
+		err = fn(stat)
 		if err != nil {
 			if errors.Is(err, ErrStop) {
 				return filepath.SkipAll
 			}
-			if isDir && errors.Is(err, ErrSkipDir) {
+			if stat.Typ == TypDir && errors.Is(err, ErrSkipDir) {
 				return filepath.SkipDir
 			}
 			return err

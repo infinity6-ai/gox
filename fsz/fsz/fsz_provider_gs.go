@@ -143,7 +143,7 @@ func (gf *gsFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) err
 	return gf.runGsWalker(ctx, bucket, q, true, walker)
 }
 
-func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, bool, error) {
+func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, error) {
 	if attrs.Prefix != "" {
 		prefixStr := attrs.Prefix
 		if !strings.HasSuffix(prefixStr, "/") {
@@ -151,18 +151,18 @@ func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, bool, 
 		}
 		u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, prefixStr))
 		if err != nil {
-			return nil, true, fmt.Errorf("failed to parse prefix URL: %w", err)
+			return nil, fmt.Errorf("failed to parse prefix URL: %w", err)
 		}
 		return &FileStat{
 			Typ: TypDir,
 			Url: u,
-		}, true, nil
+		}, nil
 	}
 
 	isDir := strings.HasSuffix(attrs.Name, "/")
 	u, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", bucket, attrs.Name))
 	if err != nil {
-		return nil, isDir, fmt.Errorf("failed to parse object URL: %w", err)
+		return nil, fmt.Errorf("failed to parse object URL: %w", err)
 	}
 
 	typ := TypFile
@@ -182,7 +182,7 @@ func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, bool, 
 		CreatedAt:   &attrs.Created,
 		UpdatedAt:   &attrs.Updated,
 	}
-	return stat, isDir, nil
+	return stat, nil
 }
 
 func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query, isFind bool, walker Walker) error {
@@ -217,11 +217,11 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 
 		page := make([]*FileStat, 0, len(items))
 		for _, attrs := range items {
-			stat, isDir, err := newGsFileStat(bucket, attrs)
+			stat, err := newGsFileStat(bucket, attrs)
 			if err != nil {
 				return err
 			}
-			if isFind && isDir {
+			if isFind && stat.Typ == TypDir {
 				continue
 			}
 			page = append(page, stat)
@@ -283,17 +283,17 @@ func (gf *gsFs) Walk(ctx context.Context, prefix *urlz.Url, opts WalkOptions, fn
 			skippedPrefix = ""
 		}
 
-		stat, isDir, err := newGsFileStat(bucket, attrs)
+		stat, err := newGsFileStat(bucket, attrs)
 		if err != nil {
 			return err
 		}
 
-		err = fn(stat, isDir)
+		err = fn(stat)
 		if err != nil {
 			if errors.Is(err, ErrStop) {
 				return nil
 			}
-			if isDir && errors.Is(err, ErrSkipDir) {
+			if stat.Typ == TypDir && errors.Is(err, ErrSkipDir) {
 				if opts.Recursive {
 					skippedPrefix = attrs.Name
 				}

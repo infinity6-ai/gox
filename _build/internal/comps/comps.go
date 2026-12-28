@@ -28,7 +28,7 @@ var registry = []Comp{
 	{Name: "storez", Deps: []string{"commonz", "cryptz", "versionz"}},
 	{Name: "bqz", Deps: []string{"commonz", "fsz", "versionz"}},
 	{Name: "brwjsz", Deps: []string{"commonz", "httpz", "versionz"}},
-	{Name: "flowz", Deps: []string{"commonz", "versionz"}},
+	{Name: "flowz", Deps: []string{"commonz", "fsz", "versionz"}},
 }
 
 // All returns a copy of all registered components.

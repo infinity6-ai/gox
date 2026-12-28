@@ -15,6 +15,7 @@ var ErrUnknownScheme = errors.New("unknown scheme")
 var ErrUnsupportedOperation = errors.New("unsupported operation")
 var ErrStop = errors.New("Stop")
 var ErrSkipDir = errors.New("SkipDir")
+var ErrSkip = errors.New("Skip")
 
 type FileStatType string
 
@@ -51,7 +52,7 @@ type WalkOptions struct {
 	PageSize  int
 }
 
-type WalkFunc func(stat *FileStat, isDir bool) error
+type WalkFunc func(stat *FileStat) error
 
 type FsProvider interface {
 	Stat(ctx context.Context, url *urlz.Url) (*FileStat, error)

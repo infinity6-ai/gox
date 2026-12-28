@@ -923,11 +923,10 @@ func TestUnitFszWalk(t *testing.T) {
 		var files []string
 		var dirs []string
 
-		err := fsz.Walk(ctx, u, s.opts, func(stat *fsz.FileStat, isDir bool) error {
+		err := fsz.Walk(ctx, u, s.opts, func(stat *fsz.FileStat) error {
 			name := filepath.Base(filepath.Clean(stat.Url.Path.String()))
 
-			if isDir {
-				require.Equal(t, fsz.TypDir, stat.Typ)
+			if stat.Typ == fsz.TypDir {
 				require.True(t, stat.Url.Path.HasEndingSlash())
 				dirs = append(dirs, name)
 			} else {
@@ -939,7 +938,7 @@ func TestUnitFszWalk(t *testing.T) {
 			if s.stopAt == name {
 				return fsz.ErrStop
 			}
-			if isDir && s.skipDirAt == name {
+			if stat.Typ == fsz.TypDir && s.skipDirAt == name {
 				return fsz.ErrSkipDir
 			}
 			return nil
