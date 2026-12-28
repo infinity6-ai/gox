@@ -20,6 +20,7 @@ fi
 
 BIN_TARGET="/bench/bin/${SCENARIO}_flowz"
 PY_TARGET="/bench/scenario/${SCENARIO}/main.py"
+OUT_FILE="/tmp/${SCENARIO}_${ENGINE}.tsv"
 
 case "$ENGINE" in
   flowz)
@@ -28,7 +29,8 @@ case "$ENGINE" in
       exit 1
     fi
     echo "[runner] Starting flowz executable under /usr/bin/time..."
-    /usr/bin/time -v "$BIN_TARGET" "$DATASET" "$@"
+    /usr/bin/time -v "$BIN_TARGET" "$DATASET" --output "$OUT_FILE" "$@"
+    echo "[runner] Results written to $OUT_FILE ($(wc -l < "$OUT_FILE" | tr -d ' ') items)"
     ;;
 
   pyspark|spark|python)
@@ -37,7 +39,8 @@ case "$ENGINE" in
       exit 1
     fi
     echo "[runner] Starting PySpark script under /usr/bin/time..."
-    /usr/bin/time -v python3 "$PY_TARGET" "$DATASET" "$@"
+    /usr/bin/time -v python3 "$PY_TARGET" "$DATASET" --output "$OUT_FILE" "$@"
+    echo "[runner] Results written to $OUT_FILE ($(wc -l < "$OUT_FILE" | tr -d ' ') items)"
     ;;
 
   bash|sh)
