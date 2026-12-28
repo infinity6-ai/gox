@@ -1,0 +1,4 @@
+# Ignore all generated benchmark datasets
+*
+!.gitignore
+!README.md

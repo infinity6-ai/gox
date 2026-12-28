@@ -84,8 +84,8 @@ To ensure fairness and eliminate unfair JVM/driver initialization penalties:
 ## 5. Phased Implementation Roadmap
 
 ### Phase 1: Host Scaffolding & Data Generator (Steps to Do First)
-- [ ] **Step 1.1:** Add `flowz/internal/benchmark/data/.gitignore` to ignore large generated test data files.
-- [ ] **Step 1.2:** Implement `flowz/internal/benchmark/datagen/main.go` supporting:
+- [x] **Step 1.1:** Add `flowz/internal/benchmark/data/.gitignore` to ignore large generated test data files.
+- [x] **Step 1.2:** Implement `flowz/internal/benchmark/datagen/main.go` supporting:
   - `--size-mb <int>` (generate synthetic line/text data of exact size, e.g. 100MB, 1GB, 4GB).
   - `--format <text|ndjson|csv>`.
   - Deterministic pseudo-random generation for exact reproducibility.
