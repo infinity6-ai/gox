@@ -36,7 +36,7 @@ func TestUnitWindowCustomAccumulator(t *testing.T) {
 			sum   int
 		}
 
-		winPipe := Window(src, Options[int, int, sumState]{
+		winPipe := New(src, Options[int, int, sumState]{
 			Name: "sum_window",
 			BeginSplit: func(ctx context.Context, info Info) (sumState, SplitConfig, error) {
 				return sumState{}, SplitConfig{}, nil

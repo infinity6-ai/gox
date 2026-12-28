@@ -173,11 +173,6 @@ func New[I, O, S any](in flowz.Pipe[I], opts Options[I, O, S]) flowz.Pipe[O] {
 	})
 }
 
-// Window is an alias for New.
-func Window[I, O, S any](in flowz.Pipe[I], opts Options[I, O, S]) flowz.Pipe[O] {
-	return New(in, opts)
-}
-
 // Tumbling creates a Pipe that groups elements into non-overlapping chunks of size.
 // If size <= 0, size defaults to 100.
 func Tumbling[T any](in flowz.Pipe[T], size int) flowz.Pipe[[]T] {
