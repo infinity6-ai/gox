@@ -47,22 +47,27 @@ func (b *BroadcastBroadcaster[T]) readSplits(ctx context.Context, branchID int, 
 		if n > 0 {
 			for i := 0; i < n; i++ {
 				sp := inSplits[i]
-				// Read all items from split to duplicate safely
-				var items []T
-				buf := make([]T, 256)
-				for {
-					numRead, rErr := sp.Read(ctx, buf, len(buf))
-					if numRead > 0 {
-						items = append(items, buf[:numRead]...)
+				items, readErr := func() ([]T, error) {
+					defer sp.Close()
+					var items []T
+					buf := make([]T, 256)
+					for {
+						numRead, rErr := sp.Read(ctx, buf, len(buf))
+						if numRead > 0 {
+							items = append(items, buf[:numRead]...)
+						}
+						if rErr == io.EOF {
+							break
+						}
+						if rErr != nil {
+							return nil, fmt.Errorf("broadcast read upstream split: %w", rErr)
+						}
 					}
-					if rErr == io.EOF {
-						break
-					}
-					if rErr != nil {
-						return 0, fmt.Errorf("broadcast read upstream split: %w", rErr)
-					}
+					return items, nil
+				}()
+				if readErr != nil {
+					return 0, readErr
 				}
-				_ = sp.Close()
 
 				// Duplicate for both branches
 				itemsCopy := make([]T, len(items))

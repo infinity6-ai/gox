@@ -174,10 +174,7 @@ func (t *Task[T]) RoutineDemand(ctx context.Context) int {
 		return 0
 	}
 
-	t.mu.Lock()
-	failed := t.failed
-	t.mu.Unlock()
-	if failed {
+	if t.isFailed() {
 		return 0
 	}
 
@@ -240,7 +237,9 @@ func (t *Task[T]) RunOne(ctx context.Context) error {
 	defer split.Close()
 
 	writer := newSplitWriter(t, mySeq, split.IsOrdered())
-	defer writer.cleanupOnError()
+	defer func() {
+		_ = writer.Close()
+	}()
 
 	buf := make([]T, t.batchSize)
 	for {
@@ -280,6 +279,12 @@ func (t *Task[T]) markFailed() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.failed = true
+}
+
+func (t *Task[T]) isFailed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.failed
 }
 
 func (t *Task[T]) isOnDisk() bool {
@@ -341,12 +346,17 @@ func (t *Task[T]) spillToDiskLocked() error {
 	return nil
 }
 
-func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) error {
+func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) (retErr error) {
 	filePath := filepath.Join(t.tmpDir, fmt.Sprintf("split_%d.tmp", sp.seq))
 	f, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return fmt.Errorf("create flush split file: %w", err)
 	}
+	defer func() {
+		if cErr := f.Close(); cErr != nil && retErr == nil {
+			retErr = fmt.Errorf("close flushed split file: %w", cErr)
+		}
+	}()
 
 	bw := bufio.NewWriter(f)
 	var scratch []byte
@@ -354,7 +364,6 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) error {
 	for _, item := range sp.items {
 		enc, n, wErr := writeElement(bw, t.codec, item, scratch)
 		if wErr != nil {
-			_ = f.Close()
 			return fmt.Errorf("flush write element: %w", wErr)
 		}
 		scratch = enc
@@ -362,11 +371,7 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) error {
 	}
 
 	if err := bw.Flush(); err != nil {
-		_ = f.Close()
 		return fmt.Errorf("flush split writer: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close flushed split file: %w", err)
 	}
 
 	sp.filePath = filePath
@@ -511,7 +516,7 @@ func (w *workerSplitWriter[T]) switchToDisk() error {
 	for _, item := range w.items {
 		enc, n, err := writeElement(w.bufWriter, w.task.codec, item, w.scratch)
 		if err != nil {
-			_ = f.Close()
+			_ = w.Close()
 			return fmt.Errorf("write existing item to file: %w", err)
 		}
 		w.scratch = enc
@@ -525,13 +530,12 @@ func (w *workerSplitWriter[T]) switchToDisk() error {
 func (w *workerSplitWriter[T]) finish() (*stagedSplit[T], error) {
 	if w.file != nil {
 		if err := w.bufWriter.Flush(); err != nil {
-			_ = w.file.Close()
 			return nil, fmt.Errorf("flush split file: %w", err)
 		}
-		if err := w.file.Close(); err != nil {
-			return nil, fmt.Errorf("close split file: %w", err)
-		}
 		w.succeeded = true
+		if err := w.Close(); err != nil {
+			return nil, err
+		}
 		return &stagedSplit[T]{
 			seq:       w.seq,
 			elemCount: w.elemCount,
@@ -551,13 +555,18 @@ func (w *workerSplitWriter[T]) finish() (*stagedSplit[T], error) {
 	}, nil
 }
 
-func (w *workerSplitWriter[T]) cleanupOnError() {
-	if !w.succeeded && w.file != nil {
-		_ = w.file.Close()
-		if w.filePath != "" {
+func (w *workerSplitWriter[T]) Close() error {
+	if w.file != nil {
+		err := w.file.Close()
+		w.file = nil
+		if !w.succeeded && w.filePath != "" {
 			_ = os.Remove(w.filePath)
 		}
+		if err != nil {
+			return fmt.Errorf("close split file: %w", err)
+		}
 	}
+	return nil
 }
 
 // writeElement encodes val with length prefix framing.
