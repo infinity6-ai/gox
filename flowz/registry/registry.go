@@ -154,31 +154,33 @@ func RegisterTaskWithOptions[In, Out any](name string, factory func(in flowz.Pip
 			}
 
 			sp := splitBuf[0]
-			for {
-				nr, rErr := sp.Read(ctx, elemBuf, len(elemBuf))
-				for i := 0; i < nr; i++ {
-					encData, eErr := outCodec.Encode(elemBuf[i], nil)
-					if eErr != nil {
-						sp.Close()
-						return fmt.Errorf("registry: encode item for task %q: %w", name, eErr)
+			if err := func() error {
+				defer sp.Close()
+				for {
+					nr, rErr := sp.Read(ctx, elemBuf, len(elemBuf))
+					for i := 0; i < nr; i++ {
+						encData, eErr := outCodec.Encode(elemBuf[i], nil)
+						if eErr != nil {
+							return fmt.Errorf("registry: encode item for task %q: %w", name, eErr)
+						}
+						if wErr := wf(w, encData); wErr != nil {
+							return fmt.Errorf("registry: write frame for task %q: %w", name, wErr)
+						}
 					}
-					if wErr := wf(w, encData); wErr != nil {
-						sp.Close()
-						return fmt.Errorf("registry: write frame for task %q: %w", name, wErr)
+					if flusher != nil {
+						flusher.Flush()
+					}
+					if rErr == io.EOF {
+						break
+					}
+					if rErr != nil {
+						return fmt.Errorf("registry: read split items for task %q: %w", name, rErr)
 					}
 				}
-				if flusher != nil {
-					flusher.Flush()
-				}
-				if rErr == io.EOF {
-					break
-				}
-				if rErr != nil {
-					sp.Close()
-					return fmt.Errorf("registry: read split items for task %q: %w", name, rErr)
-				}
+				return nil
+			}(); err != nil {
+				return err
 			}
-			sp.Close()
 		}
 
 		<-readDone

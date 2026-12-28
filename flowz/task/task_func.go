@@ -95,6 +95,27 @@ func (t *funcTask[S]) RunBegin(ctx context.Context) error {
 	return nil
 }
 
+func (t *funcTask[S]) checkEOFAndState() (TaskState[S], bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.hitEOF {
+		return TaskState[S]{}, true
+	}
+	return t.taskStateLocked(), false
+}
+
+func (t *funcTask[S]) markEOF() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.hitEOF = true
+}
+
+func (t *funcTask[S]) taskState() TaskState[S] {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.taskStateLocked()
+}
+
 func (t *funcTask[S]) RunOne(ctx context.Context) (retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -121,26 +142,19 @@ func (t *funcTask[S]) RunOne(ctx context.Context) (retErr error) {
 		}
 	}()
 
-	t.mu.Lock()
-	if t.hitEOF {
-		t.mu.Unlock()
+	st, isEOF := t.checkEOFAndState()
+	if isEOF {
 		return io.EOF
 	}
-	st := t.taskStateLocked()
-	t.mu.Unlock()
 
 	if t.opts.Run == nil {
-		t.mu.Lock()
-		t.hitEOF = true
-		t.mu.Unlock()
+		t.markEOF()
 		return io.EOF
 	}
 
 	err := t.opts.Run(ctx, st)
 	if err == io.EOF {
-		t.mu.Lock()
-		t.hitEOF = true
-		t.mu.Unlock()
+		t.markEOF()
 		return io.EOF
 	}
 	if err != nil {
@@ -151,9 +165,7 @@ func (t *funcTask[S]) RunOne(ctx context.Context) (retErr error) {
 }
 
 func (t *funcTask[S]) RunFinalize(ctx context.Context) error {
-	t.mu.Lock()
-	st := t.taskStateLocked()
-	t.mu.Unlock()
+	st := t.taskState()
 
 	if t.opts.CloseTask != nil {
 		if err := t.opts.CloseTask(ctx, st); err != nil {
