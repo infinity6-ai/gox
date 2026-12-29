@@ -1209,12 +1209,6 @@ func TestUnitFszUnknownScheme(t *testing.T) {
 	uUnknown := &urlz.Url{Scheme: "unknown"}
 	_, err := fsz.Stat(ctx, uUnknown)
 	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
-
-	uGs, err := urlz.Parse("gs://test-bucket/path")
-	require.NoError(t, err)
-	_, err = fsz.Stat(ctx, uGs)
-	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
-	require.Contains(t, err.Error(), "did you forget to import _ \"github.com/infinity6-ai/gox/fsz/fszprovider/fszprovidergs\"?")
 }
 
 func TestUnitFszRegister(t *testing.T) {

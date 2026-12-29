@@ -17,7 +17,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 	"github.com/infinity6-ai/gox/fsz/fszjson"
-	_ "github.com/infinity6-ai/gox/fsz/fszprovider/fszprovidergs"
+	
 	"github.com/stretchr/testify/require"
 )
 

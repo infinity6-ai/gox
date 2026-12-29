@@ -20,6 +20,7 @@ var (
 	providersMu sync.RWMutex
 	providers   = map[string]FsProvider{
 		"file": providerFile(),
+		"gs":   NewProviderGs(GsOptions{}),
 	}
 )
 
@@ -58,9 +59,6 @@ func getProvider(scheme string) (FsProvider, error) {
 	prv, ok := providers[scheme]
 	providersMu.RUnlock()
 	if !ok {
-		if scheme == "gs" {
-			return nil, fmt.Errorf("%w: gs (did you forget to import _ \"github.com/infinity6-ai/gox/fsz/fszprovider/fszprovidergs\"?)", ErrUnknownScheme)
-		}
 		return nil, fmt.Errorf("%w: %s", ErrUnknownScheme, scheme)
 	}
 	return prv, nil
