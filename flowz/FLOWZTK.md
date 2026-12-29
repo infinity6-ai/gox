@@ -27,7 +27,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztkfszfind`** | `Find` | **`genflowz.New`** | Pure pull-based recursive directory finder streaming local disk (`file://`) and cloud (`gs://`) into `Pipe[*fsz.FileStat]` without background goroutines |
 | **`flowztkfszreadchunk`** | `New` | **`flowztktransform.New`** | Pull-based streaming chunk reader from `Pipe[*urlz.Url]` via `fsz.Read` |
-| **`flowztkdeserial`** | `New` | **`flowztktransform.New`** | Pull-based byte chunk deserializer converting `Pipe[Chunk]` into `Pipe[T]` with per-URL format auto-discovery |
+| **`flowztkdeserial`** | `New` | **`flowztktransform.New`** | Pull-based byte chunk deserializer converting `Pipe[flowztkfszreadchunk.Chunk]` into `Pipe[T]` with per-URL format auto-discovery |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkkey`** | `Map`, `KeyBy`, `KeyByOptional` | **`flowztktransform.New`** | Context- and error-aware key mapping and key extraction producing `KV[K, T]` pairs |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |

@@ -13,6 +13,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowzio"
+	"github.com/infinity6-ai/gox/flowz/flowzio/flowziochunk"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziondjson"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
@@ -25,6 +26,16 @@ import (
 type sampleUser struct {
 	ID   int    `json:"id" csv:"id"`
 	Name string `json:"name" csv:"name"`
+}
+
+func makeChunk(u *urlz.Url, data []byte, isLast bool) flowztkfszreadchunk.Chunk {
+	return flowztkfszreadchunk.Chunk{
+		Url: u,
+		Chunk: flowziochunk.Chunk{
+			Data:   data,
+			IsLast: isLast,
+		},
+	}
 }
 
 func TestUnitDeserialBasic(t *testing.T) {
@@ -60,11 +71,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "decodes single ndjson chunk",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///users.ndjson"),
-					Data:   []byte(data),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///users.ndjson"), []byte(data), true),
 			},
 			expected: []sampleUser{
 				{ID: 1, Name: "Alice"},
@@ -77,21 +84,9 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "decodes fragmented ndjson chunks",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///users.ndjson"),
-					Data:   []byte(`{"id": 1, "na`),
-					IsLast: false,
-				},
-				{
-					Url:    urlz.MustParse("file:///users.ndjson"),
-					Data:   []byte(`me": "Alice"}` + "\n" + `{"id": 2, "name": `),
-					IsLast: false,
-				},
-				{
-					Url:    urlz.MustParse("file:///users.ndjson"),
-					Data:   []byte(`"Bob"}`),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///users.ndjson"), []byte(`{"id": 1, "na`), false),
+				makeChunk(urlz.MustParse("file:///users.ndjson"), []byte(`me": "Alice"}`+"\n"+`{"id": 2, "name": `), false),
+				makeChunk(urlz.MustParse("file:///users.ndjson"), []byte(`"Bob"}`), true),
 			},
 			expected: []sampleUser{
 				{ID: 1, Name: "Alice"},
@@ -107,11 +102,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "decodes csv with headers",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///users.csv"),
-					Data:   []byte(data),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///users.csv"), []byte(data), true),
 			},
 			expected: []sampleUser{
 				{ID: 10, Name: "Charlie"},
@@ -124,16 +115,8 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "decodes multiple files seamlessly",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///1.ndjson"),
-					Data:   []byte(`{"id": 1, "name": "A"}`),
-					IsLast: true,
-				},
-				{
-					Url:    urlz.MustParse("file:///2.csv"),
-					Data:   []byte("id,name\n2,B"),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///1.ndjson"), []byte(`{"id": 1, "name": "A"}`), true),
+				makeChunk(urlz.MustParse("file:///2.csv"), []byte("id,name\n2,B"), true),
 			},
 			expected: []sampleUser{
 				{ID: 1, Name: "A"},
@@ -152,11 +135,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "handles gzip compression via byext",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///data.ndjson.gz"),
-					Data:   buf.Bytes(),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///data.ndjson.gz"), buf.Bytes(), true),
 			},
 			expected: []sampleUser{
 				{ID: 42, Name: "Gzip"},
@@ -168,16 +147,8 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "handles empty file",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///empty.ndjson"),
-					Data:   []byte(""),
-					IsLast: true,
-				},
-				{
-					Url:    urlz.MustParse("file:///users.ndjson"),
-					Data:   []byte(`{"id": 1, "name": "Alice"}`),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///empty.ndjson"), []byte(""), true),
+				makeChunk(urlz.MustParse("file:///users.ndjson"), []byte(`{"id": 1, "name": "Alice"}`), true),
 			},
 			expected: []sampleUser{
 				{ID: 1, Name: "Alice"},
@@ -194,11 +165,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 				},
 			},
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    nil, // URL can be nil if resolver handles it
-					Data:   []byte(`{"id": 99, "name": "Unknown"}`),
-					IsLast: true,
-				},
+				makeChunk(nil, []byte(`{"id": 99, "name": "Unknown"}`), true),
 			},
 			expected: []sampleUser{
 				{ID: 99, Name: "Unknown"},
@@ -210,11 +177,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 		check(t, testScenario{
 			name: "propagates error on invalid format",
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///bad.ndjson"),
-					Data:   []byte(`{"id": "not_an_int"}`),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///bad.ndjson"), []byte(`{"id": "not_an_int"}`), true),
 			},
 			err: errors.New("deserial file:///bad.ndjson"),
 		})
@@ -229,16 +192,8 @@ func TestUnitDeserialBasic(t *testing.T) {
 				},
 			},
 			chunks: []flowztkfszreadchunk.Chunk{
-				{
-					Url:    urlz.MustParse("file:///bad.ndjson"),
-					Data:   []byte(`{"id": "not_an_int"}`),
-					IsLast: true,
-				},
-				{
-					Url:    urlz.MustParse("file:///good.ndjson"),
-					Data:   []byte(`{"id": 100, "name": "Good"}`),
-					IsLast: true,
-				},
+				makeChunk(urlz.MustParse("file:///bad.ndjson"), []byte(`{"id": "not_an_int"}`), true),
+				makeChunk(urlz.MustParse("file:///good.ndjson"), []byte(`{"id": 100, "name": "Good"}`), true),
 			},
 			expected: []sampleUser{
 				{ID: 100, Name: "Good"},
@@ -252,11 +207,7 @@ func TestUnitDeserialPeekAndRead(t *testing.T) {
 	defer cancel()
 
 	chunks := []flowztkfszreadchunk.Chunk{
-		{
-			Url:    urlz.MustParse("file:///users.ndjson"),
-			Data:   []byte(`{"id": 1, "name": "A"}` + "\n" + `{"id": 2, "name": "B"}`),
-			IsLast: true,
-		},
+		makeChunk(urlz.MustParse("file:///users.ndjson"), []byte(`{"id": 1, "name": "A"}`+"\n"+`{"id": 2, "name": "B"}`), true),
 	}
 	in := sliceflowz.NewPipe(chunks, 1)
 	p := New(in, Options[sampleUser]{})

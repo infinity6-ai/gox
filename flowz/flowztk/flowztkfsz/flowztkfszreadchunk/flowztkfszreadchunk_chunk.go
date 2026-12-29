@@ -11,6 +11,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/flowzio/flowziochunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 )
@@ -172,11 +173,13 @@ func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 					if errors.Is(err, io.ErrUnexpectedEOF) {
 						s.closeReader()
 						out[written] = Chunk{
-							Url:    s.currentUrl,
-							Data:   buf[:n],
-							Index:  s.chunkIndex,
-							Offset: s.byteOffset,
-							IsLast: true,
+							Url: s.currentUrl,
+							Chunk: flowziochunk.Chunk{
+								Data:   buf[:n],
+								Index:  s.chunkIndex,
+								Offset: s.byteOffset,
+								IsLast: true,
+							},
 						}
 						written++
 						s.currentUrl = nil
@@ -194,11 +197,13 @@ func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 				if s.hasPending {
 					if s.readerHitEOF {
 						out[written] = Chunk{
-							Url:    s.currentUrl,
-							Data:   s.pendingChunk,
-							Index:  s.pendingIndex,
-							Offset: s.pendingOffset,
-							IsLast: true,
+							Url: s.currentUrl,
+							Chunk: flowziochunk.Chunk{
+								Data:   s.pendingChunk,
+								Index:  s.pendingIndex,
+								Offset: s.pendingOffset,
+								IsLast: true,
+							},
 						}
 						written++
 						s.hasPending = false
@@ -222,11 +227,13 @@ func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 					if n == 0 { // io.EOF
 						s.closeReader()
 						out[written] = Chunk{
-							Url:    s.currentUrl,
-							Data:   s.pendingChunk,
-							Index:  s.pendingIndex,
-							Offset: s.pendingOffset,
-							IsLast: true,
+							Url: s.currentUrl,
+							Chunk: flowziochunk.Chunk{
+								Data:   s.pendingChunk,
+								Index:  s.pendingIndex,
+								Offset: s.pendingOffset,
+								IsLast: true,
+							},
 						}
 						written++
 						s.hasPending = false
@@ -237,11 +244,13 @@ func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						s.closeReader()
 						s.readerHitEOF = true
 						out[written] = Chunk{
-							Url:    s.currentUrl,
-							Data:   s.pendingChunk,
-							Index:  s.pendingIndex,
-							Offset: s.pendingOffset,
-							IsLast: false,
+							Url: s.currentUrl,
+							Chunk: flowziochunk.Chunk{
+								Data:   s.pendingChunk,
+								Index:  s.pendingIndex,
+								Offset: s.pendingOffset,
+								IsLast: false,
+							},
 						}
 						written++
 						s.pendingChunk = nextBuf[:n]
@@ -253,11 +262,13 @@ func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 					}
 
 					out[written] = Chunk{
-						Url:    s.currentUrl,
-						Data:   s.pendingChunk,
-						Index:  s.pendingIndex,
-						Offset: s.pendingOffset,
-						IsLast: false,
+						Url: s.currentUrl,
+						Chunk: flowziochunk.Chunk{
+							Data:   s.pendingChunk,
+							Index:  s.pendingIndex,
+							Offset: s.pendingOffset,
+							IsLast: false,
+						},
 					}
 					written++
 					s.pendingChunk = nextBuf

@@ -45,7 +45,8 @@ flowz/
 ├── monitor/              # Monitoring exporters (e.g. live console dashboard)
 │
 ├── flowzio/              # io.Reader / io.Writer streaming bridges and auto-discovery
-│   └── flowziospec/      # Streaming contracts: Source[T], StreamDecoder[T], Encoder[T], Decoder[T], Decorators
+│   ├── flowziospec/      # Streaming contracts: Source[T], StreamDecoder[T], Encoder[T], Decoder[T], Decorators
+│   └── flowziochunk/     # Pure raw byte Chunk and pull-based io.ReadCloser adapters
 │
 ├── flowztk/              # Toolkit of Pipe transforms and runnable task.Task stages (operators, I/O bridges, aggregations)
 ├── adapter/              # Concrete pipe adapters (e.g. slice, channel)
