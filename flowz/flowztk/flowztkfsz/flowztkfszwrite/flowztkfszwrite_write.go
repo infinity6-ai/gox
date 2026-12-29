@@ -20,10 +20,6 @@ import (
 	"github.com/infinity6-ai/gox/fsz/fsz"
 )
 
-type pipeWriteState struct {
-	nextSplitIndex atomic.Int64
-}
-
 type splitWriteState[T any] struct {
 	splitIndex int
 	uploaded   bool
@@ -197,16 +193,13 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 		stageName = fmt.Sprintf("write(%s)", in.GetName())
 	}
 
-	return flowztktransform.New(in, flowztktransform.Options[T, *fsz.FileStat, *splitWriteState[T], *pipeWriteState]{
+	var nextSplitIndex atomic.Int64
+
+	return flowztktransform.New(in, flowztktransform.Options[T, *fsz.FileStat, *splitWriteState[T], any]{
 		Name: stageName,
-		BeginPipe: func(ctx context.Context, params flowztktransform.PipeParams) (flowztktransform.PipeConfig[*pipeWriteState], error) {
-			return flowztktransform.PipeConfig[*pipeWriteState]{
-				State: &pipeWriteState{},
-			}, nil
-		},
-		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[*pipeWriteState], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitWriteState[T]]) (int, error) {
+		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[any], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitWriteState[T]]) (int, error) {
 			for i := range out {
-				idx := int(pipeState.State.nextSplitIndex.Add(1) - 1)
+				idx := int(nextSplitIndex.Add(1) - 1)
 				out[i] = flowztktransform.SplitConfig[*splitWriteState[T]]{
 					ElementTotal: optionalz.Present(1),
 					State: &splitWriteState[T]{
@@ -216,7 +209,7 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 			}
 			return len(out), nil
 		},
-		EmitElements: func(ctx context.Context, state flowztktransform.SplitState[T, *splitWriteState[T], *pipeWriteState], out []*fsz.FileStat) (int, error) {
+		EmitElements: func(ctx context.Context, state flowztktransform.SplitState[T, *splitWriteState[T], any], out []*fsz.FileStat) (int, error) {
 			if err := ctx.Err(); err != nil {
 				return 0, fmt.Errorf("write emit context: %w", err)
 			}

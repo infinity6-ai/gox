@@ -19,7 +19,9 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziochunk"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadtable"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszwrite"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 )
@@ -457,6 +459,100 @@ func TestUnitFszWriteByteSlice(t *testing.T) {
 
 	content := readGzipLocalFile(t, targetPath)
 	require.Equal(t, "raw byte chunk 1\nraw byte chunk 2\n", content)
+}
+
+type employeeRaw struct {
+	ID         int    `json:"id" csv:"id"`
+	Name       string `json:"name" csv:"name"`
+	Department string `json:"department" csv:"department"`
+	Salary     int    `json:"salary" csv:"salary"`
+}
+
+type employeeProcessed struct {
+	ID         int    `json:"id" csv:"id"`
+	Name       string `json:"name" csv:"name"`
+	Department string `json:"department" csv:"department"`
+	Salary     int    `json:"salary" csv:"salary"`
+	Bonus      int    `json:"bonus" csv:"bonus"`
+}
+
+func TestUnitFszWriteCsvTransformPipeline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	tmpDir := filez.CreateTempDir("flowztkfszwrite-e2e")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	inputDir := filepathJoin(tmpDir, "input")
+	outputDir := filepathJoin(tmpDir, "output")
+
+	// 1. Generate: Create raw CSV files using flowztkfszwrite
+	rawEmployees := []employeeRaw{
+		{ID: 1, Name: "Alice", Department: "Engineering", Salary: 100000},
+		{ID: 2, Name: "Bob", Department: "Engineering", Salary: 90000},
+		{ID: 3, Name: "Charlie", Department: "Marketing", Salary: 80000},
+		{ID: 4, Name: "Dave", Department: "Marketing", Salary: 85000},
+	}
+	rawPipe := sliceflowz.NewPipe(rawEmployees, 2) // 2 splits of 2 records each
+
+	genPipe := flowztkfszwrite.New(rawPipe, flowztkfszwrite.Options[employeeRaw]{
+		Split: func(ctx context.Context, splitIndex int, tap []employeeRaw) (*flowztkfszwrite.File[employeeRaw], error) {
+			path := filepathJoin(inputDir, fmt.Sprintf("raw_%05d.csv", splitIndex))
+			return &flowztkfszwrite.File[employeeRaw]{
+				Url: urlz.MustParse("file://" + path),
+			}, nil
+		},
+	})
+
+	genStats, err := flowztkcollect.Collect(ctx, genPipe, scheduler.Options{MaxRoutines: 2})
+	require.NoError(t, err)
+	require.Len(t, genStats, 2)
+
+	// 2. Read: Stream raw records from input directory using flowztkfszreadtable
+	inputUrl := urlz.MustParse("file://" + inputDir)
+	tableReadPipe := flowztkfszreadtable.Read[employeeRaw](inputUrl, flowztkfszreadtable.Options[employeeRaw]{
+		BatchSize: 10,
+	})
+
+	// 3. Transform: Map each line (uppercase Name, compute 10% Bonus)
+	transformedPipe := flowztkmap.Map(tableReadPipe, func(el flowztkfszreadtable.Element[employeeRaw]) employeeProcessed {
+		emp := el.Element
+		return employeeProcessed{
+			ID:         emp.ID,
+			Name:       strings.ToUpper(emp.Name),
+			Department: strings.ToUpper(emp.Department),
+			Salary:     emp.Salary,
+			Bonus:      emp.Salary / 10,
+		}
+	})
+
+	// 4. Write back: Persist transformed records to output directory as compressed CSV (.csv.gz)
+	writeBackPipe := flowztkfszwrite.New(transformedPipe, flowztkfszwrite.Options[employeeProcessed]{
+		Split: func(ctx context.Context, splitIndex int, tap []employeeProcessed) (*flowztkfszwrite.File[employeeProcessed], error) {
+			path := filepathJoin(outputDir, fmt.Sprintf("processed_%05d.csv.gz", splitIndex))
+			return &flowztkfszwrite.File[employeeProcessed]{
+				Url: urlz.MustParse("file://" + path),
+			}, nil
+		},
+	})
+
+	outStats, err := flowztkcollect.Collect(ctx, writeBackPipe, scheduler.Options{MaxRoutines: 2})
+	require.NoError(t, err)
+	require.NotEmpty(t, outStats)
+
+	// 5. Verify: Read back output files from disk and validate transformation
+	var allOutputContent strings.Builder
+	for _, stat := range outStats {
+		filePath := stat.Url.Path.String()
+		content := readGzipLocalFile(t, filePath)
+		allOutputContent.WriteString(content)
+	}
+
+	fullOutput := allOutputContent.String()
+	require.Contains(t, fullOutput, "1,ALICE,ENGINEERING,100000,10000")
+	require.Contains(t, fullOutput, "2,BOB,ENGINEERING,90000,9000")
+	require.Contains(t, fullOutput, "3,CHARLIE,MARKETING,80000,8000")
+	require.Contains(t, fullOutput, "4,DAVE,MARKETING,85000,8500")
 }
 
 func filepathJoin(parts ...string) string {
