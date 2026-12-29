@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/metric"
@@ -84,17 +85,21 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 
 	hasSplitConfig := false
 	if p.opts.BeginSplits != nil {
+		dfz := deferz.New(ctx)
+		defer dfz.Close()
+		for i := 0; i < n; i++ {
+			dfz.AddCloserS(inSplits[i])
+		}
+
 		infos := make([]flowz.SplitInfo, n)
 		for i := 0; i < n; i++ {
 			infos[i] = inSplits[i]
 		}
 		_, err := p.opts.BeginSplits(ctx, pipeState, infos, splitConfigs)
 		if err != nil {
-			for i := 0; i < n; i++ {
-				_ = inSplits[i].Close()
-			}
 			return 0, fmt.Errorf("transform pipe begin splits: %w", err)
 		}
+		dfz.Clean()
 		hasSplitConfig = true
 	}
 

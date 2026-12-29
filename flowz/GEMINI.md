@@ -31,6 +31,10 @@ This pattern involves:
 
 Always pass options as a direct struct argument: `opts Options` (never varargs like `...Option` or `...Options`). The `Options` type must be a concrete struct containing all necessary configuration fields.
 
+### No Redundant Aliases or Overloads
+
+Never introduce redundant function aliases, convenience overloads, or type-converting wrapper functions (e.g. providing both `New` and a verb alias, or adding type-specialized wrappers like `*FromStat` or format-converting wrappers like `Bytes`). Every stage or transform package must expose exactly one canonical entry point (e.g. `New`). Stream composition and type adaptation must be accomplished by composing standard pipeline stages (such as `flowztkmap.Map`) rather than expanding the API surface area.
+
 ### Task & File Naming Conventions
 
 Every task, stage, or transform must be implemented in its own isolated file following the `[package]_[task].go` naming pattern (e.g. `flowztkkeygroupmem_reduce.go`, `flowztktopn_topn.go`, `flowztkio_lines.go`).

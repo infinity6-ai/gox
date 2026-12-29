@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 )
 
@@ -42,26 +43,19 @@ func (me *Deserializer[T]) Deserial(ctx context.Context, r io.Reader, sink flowz
 		return fmt.Errorf("reader is nil")
 	}
 
-	var closers []io.Closer
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+
 	for _, wrap := range me.decorators {
 		reader, err := wrap(r)
 		if err != nil {
-			for i := len(closers) - 1; i >= 0; i-- {
-				_ = closers[i].Close()
-			}
 			return fmt.Errorf("decorator failed: %w", err)
 		}
 		if c, ok := reader.(io.Closer); ok {
-			closers = append(closers, c)
+			dfz.AddCloserS(c)
 		}
 		r = reader
 	}
-
-	defer func() {
-		for i := len(closers) - 1; i >= 0; i-- {
-			_ = closers[i].Close()
-		}
-	}()
 
 	if err := me.decoder(ctx, r, sink); err != nil {
 		return fmt.Errorf("decoder failed: %w", err)

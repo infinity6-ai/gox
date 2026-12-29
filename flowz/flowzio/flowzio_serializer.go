@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 )
 
@@ -72,39 +73,32 @@ func (me *Serializer[T]) Serial(ctx context.Context, source flowziospec.Source[T
 		return fmt.Errorf("writer is nil")
 	}
 
-	var closers []io.Closer
 	wc, ok := w.(io.WriteCloser)
 	if !ok {
 		wc = nopWriteCloser{Writer: w}
 	}
 
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+
+	var closers []io.Closer
 	for _, wrap := range me.decorators {
 		writer, err := wrap(wc)
 		if err != nil {
-			for i := len(closers) - 1; i >= 0; i-- {
-				_ = closers[i].Close()
-			}
 			return fmt.Errorf("decorator failed: %w", err)
 		}
 		closers = append(closers, writer)
+		dfz.AddCloserS(writer)
 		wc = writer
 	}
-
-	defer func() {
-		for i := len(closers) - 1; i >= 0; i-- {
-			if closers[i] != nil {
-				_ = closers[i].Close()
-			}
-		}
-	}()
 
 	if err := me.encoder(ctx, source, wc); err != nil {
 		return fmt.Errorf("encoder failed: %w", err)
 	}
 
+	dfz.Clean()
 	for i := len(closers) - 1; i >= 0; i-- {
 		c := closers[i]
-		closers[i] = nil
 		if err := c.Close(); err != nil {
 			return fmt.Errorf("closing stream failed: %w", err)
 		}

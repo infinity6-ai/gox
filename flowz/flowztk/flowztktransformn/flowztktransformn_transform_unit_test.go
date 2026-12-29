@@ -373,3 +373,50 @@ func TestUnitTransformNIntegration(t *testing.T) {
 		check(t, testScenario{name: "integrates_with_scheduler_and_collector"})
 	})
 }
+
+type trackSplit struct {
+	flowz.Split[int]
+	closed bool
+}
+
+func (ts *trackSplit) Close() error {
+	ts.closed = true
+	return nil
+}
+
+type singleSplitPipe struct {
+	flowz.Pipe[int]
+	split flowz.Split[int]
+}
+
+func (p *singleSplitPipe) ReadSplits(ctx context.Context, dst []flowz.Split[int]) (int, error) {
+	if p.split != nil {
+		dst[0] = p.split
+		p.split = nil
+		return 1, nil
+	}
+	return 0, io.EOF
+}
+
+func TestUnitTransformNDeferzCleanupOnBeginSplitsError(t *testing.T) {
+	ctx := context.Background()
+	rawSp1 := flowz.NewSliceSplit([]int{1, 2}, true)
+	rawSp2 := flowz.NewSliceSplit([]int{3, 4}, true)
+	ts1 := &trackSplit{Split: rawSp1}
+	ts2 := &trackSplit{Split: rawSp2}
+
+	p1 := &singleSplitPipe{split: ts1}
+	p2 := &singleSplitPipe{split: ts2}
+
+	outPipe := New([]flowz.Pipe[int]{p1, p2}, Options[int, int, struct{}, struct{}]{
+		BeginSplits: func(ctx context.Context, state PipeState[struct{}], in [][]flowz.SplitInfo, out []SplitConfig[struct{}]) (int, error) {
+			return 0, io.ErrUnexpectedEOF
+		},
+	})
+
+	var splitBuf [1]flowz.Split[int]
+	_, err := outPipe.ReadSplits(ctx, splitBuf[:])
+	require.Error(t, err)
+	require.True(t, ts1.closed, "deferz must close split from branch 0 when BeginSplits returns error")
+	require.True(t, ts2.closed, "deferz must close split from branch 1 when BeginSplits returns error")
+}

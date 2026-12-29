@@ -15,6 +15,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 	"github.com/stretchr/testify/require"
@@ -48,7 +49,7 @@ func TestUnitChunkBasic(t *testing.T) {
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -98,7 +99,7 @@ func TestUnitChunkExactBoundary(t *testing.T) {
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -121,7 +122,7 @@ func TestUnitChunkEmptyFile(t *testing.T) {
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 	require.Empty(t, chunks) // 0-byte file yields 0 chunks
@@ -142,7 +143,7 @@ func TestUnitChunkOnErrorSkip(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -164,7 +165,7 @@ func TestUnitChunkOnErrorHalt(t *testing.T) {
 		Reader:    mockReader,
 	} // OnError is nil, defaults to halt
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	_, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "mock open error")
@@ -182,7 +183,10 @@ func TestUnitChunkBytes(t *testing.T) {
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszreadchunk.Bytes(in, opts)
+	chunks := flowztkfszreadchunk.New(in, opts)
+	p := flowztkmap.Map(chunks, func(c flowztkfszreadchunk.Chunk) []byte {
+		return c.Data
+	})
 	bytesList, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -208,7 +212,13 @@ func TestUnitChunkFromStat(t *testing.T) {
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszreadchunk.ChunksFromStat(in, opts)
+	urls := flowztkmap.Map(in, func(s *fsz.FileStat) *urlz.Url {
+		if s == nil {
+			return nil
+		}
+		return s.Url
+	})
+	p := flowztkfszreadchunk.New(urls, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -228,7 +238,7 @@ func TestUnitChunkNilUrls(t *testing.T) {
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -270,7 +280,7 @@ func TestUnitChunkOnLoadHeadersAndDecorate(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -297,7 +307,7 @@ func TestUnitChunkOnLoadSkipFound(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -331,7 +341,7 @@ func TestUnitChunkOnLoadNotFoundSkip(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -359,7 +369,7 @@ func TestUnitChunkOnLoadNotFoundFallback(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -385,7 +395,7 @@ func TestUnitChunkOnLoadNotFoundHalt(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	_, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "required file not found")
@@ -432,7 +442,7 @@ func TestUnitChunkDeferzClosesOnSkipAndError(t *testing.T) {
 	}
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 	require.Empty(t, chunks)
@@ -461,7 +471,7 @@ func TestUnitChunkRealFszRead(t *testing.T) {
 		ChunkSize: 4,
 	}
 
-	p := flowztkfszreadchunk.Chunks(in, opts)
+	p := flowztkfszreadchunk.New(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 

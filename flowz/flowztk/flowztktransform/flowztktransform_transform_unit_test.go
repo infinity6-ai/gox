@@ -303,3 +303,45 @@ func TestUnitTransformV2PipeAndSplitConfig(t *testing.T) {
 		})
 	})
 }
+
+type trackSplit struct {
+	flowz.Split[int]
+	closed bool
+}
+
+func (ts *trackSplit) Close() error {
+	ts.closed = true
+	return nil
+}
+
+type singleSplitPipe struct {
+	flowz.Pipe[int]
+	split flowz.Split[int]
+}
+
+func (p *singleSplitPipe) ReadSplits(ctx context.Context, dst []flowz.Split[int]) (int, error) {
+	if p.split != nil {
+		dst[0] = p.split
+		p.split = nil
+		return 1, nil
+	}
+	return 0, io.EOF
+}
+
+func TestUnitTransformDeferzCleanupOnBeginSplitsError(t *testing.T) {
+	ctx := context.Background()
+	rawSp := flowz.NewSliceSplit([]int{1, 2, 3}, true)
+	ts := &trackSplit{Split: rawSp}
+	p := &singleSplitPipe{split: ts}
+
+	outPipe := New(p, Options[int, int, struct{}, struct{}]{
+		BeginSplits: func(ctx context.Context, state PipeState[struct{}], in []flowz.SplitInfo, out []SplitConfig[struct{}]) (int, error) {
+			return 0, io.ErrUnexpectedEOF
+		},
+	})
+
+	var splitBuf [1]flowz.Split[int]
+	_, err := outPipe.ReadSplits(ctx, splitBuf[:])
+	require.Error(t, err)
+	require.True(t, ts.closed, "deferz must close inSplits when BeginSplits returns an error")
+}
