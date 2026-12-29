@@ -26,7 +26,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztkfszfind`** | `Find` | **`genflowz.New`** | Pure pull-based recursive directory finder streaming local disk (`file://`) and cloud (`gs://`) into `Pipe[*fsz.FileStat]` without background goroutines |
-| **`flowztkfszread`** | `Chunks`, `Bytes` | **`flowztktransform.New`** | Pull-based streaming chunk and byte reader from `Pipe[*urlz.Url]` or `Pipe[*fsz.FileStat]` via `fsz.Read` |
+| **`flowztkfszreadchunk`** | `Chunks`, `Bytes`, `New` | **`flowztktransform.New`** | Pull-based streaming chunk and byte reader from `Pipe[*urlz.Url]` or `Pipe[*fsz.FileStat]` via `fsz.Read` |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkkey`** | `Map`, `KeyBy`, `KeyByOptional` | **`flowztktransform.New`** | Context- and error-aware key mapping and key extraction producing `KV[K, T]` pairs |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |

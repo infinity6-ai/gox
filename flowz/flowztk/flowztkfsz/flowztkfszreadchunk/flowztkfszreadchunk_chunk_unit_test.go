@@ -1,4 +1,4 @@
-package flowztkfszread_test
+package flowztkfszreadchunk_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
-	"github.com/infinity6-ai/gox/flowz/flowztk/fsz/flowztkfszread"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 	"github.com/stretchr/testify/require"
@@ -34,12 +34,12 @@ func TestUnitChunkBasic(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 2,
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszread.Chunks(in, opts)
+	p := flowztkfszreadchunk.Chunks(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -84,12 +84,12 @@ func TestUnitChunkExactBoundary(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1}, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 2,
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszread.Chunks(in, opts)
+	p := flowztkfszreadchunk.Chunks(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -107,12 +107,12 @@ func TestUnitChunkEmptyFile(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1}, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 2,
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszread.Chunks(in, opts)
+	p := flowztkfszreadchunk.Chunks(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 	require.Empty(t, chunks) // 0-byte file yields 0 chunks
@@ -125,7 +125,7 @@ func TestUnitChunkOnErrorSkip(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 4,
 		Reader:    mockReader,
 		OnError: func(u *urlz.Url, err error) error {
@@ -133,7 +133,7 @@ func TestUnitChunkOnErrorSkip(t *testing.T) {
 		},
 	}
 
-	p := flowztkfszread.Chunks(in, opts)
+	p := flowztkfszreadchunk.Chunks(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -150,12 +150,12 @@ func TestUnitChunkOnErrorHalt(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 4,
 		Reader:    mockReader,
 	} // OnError is nil, defaults to halt
 
-	p := flowztkfszread.Chunks(in, opts)
+	p := flowztkfszreadchunk.Chunks(in, opts)
 	_, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "mock open error")
@@ -168,12 +168,12 @@ func TestUnitChunkBytes(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 2,
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszread.Bytes(in, opts)
+	p := flowztkfszreadchunk.Bytes(in, opts)
 	bytesList, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -194,12 +194,12 @@ func TestUnitChunkFromStat(t *testing.T) {
 
 	in := sliceflowz.NewPipe(stats, 2)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 6,
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszread.ChunksFromStat(in, opts)
+	p := flowztkfszreadchunk.ChunksFromStat(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
@@ -214,12 +214,12 @@ func TestUnitChunkNilUrls(t *testing.T) {
 
 	in := sliceflowz.NewPipe([]*urlz.Url{nil, u1, nil}, 3)
 
-	opts := flowztkfszread.Options{
+	opts := flowztkfszreadchunk.Options{
 		ChunkSize: 2,
 		Reader:    mockReader,
 	}
 
-	p := flowztkfszread.Chunks(in, opts)
+	p := flowztkfszreadchunk.Chunks(in, opts)
 	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
 	require.NoError(t, err)
 
