@@ -1294,3 +1294,49 @@ func TestUnitFszGet(t *testing.T) {
 	require.Nil(t, rc3)
 	require.Nil(t, stat3)
 }
+
+func TestUnitFszWithOptions(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-with-options-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+	content := "testing with options"
+	filePath := filepath.Join(tmpDir, "opts_test.txt")
+	u, err := urlz.Parse("file://" + filePath)
+	require.NoError(t, err)
+
+	// UploadWithOptions
+	err = fsz.UploadWithOptions(ctx, u, strings.NewReader(content), fsz.UploadOptions{})
+	require.NoError(t, err)
+
+	// StatWithOptions
+	stat, err := fsz.StatWithOptions(ctx, u, fsz.StatOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, uint64(len(content)), stat.Size)
+
+	// GetWithOptions
+	statGet, rc, err := fsz.GetWithOptions(ctx, u, fsz.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, statGet)
+	require.NotNil(t, rc)
+	defer rc.Close()
+
+	data, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.Equal(t, content, string(data))
+
+	// MustGetWithOptions
+	statMust, rcMust := fsz.MustGetWithOptions(ctx, u, fsz.GetOptions{})
+	defer rcMust.Close()
+	require.NotNil(t, statMust)
+
+	// DeleteWithOptions
+	err = fsz.DeleteWithOptions(ctx, u, fsz.DeleteOptions{})
+	require.NoError(t, err)
+
+	// Stat after delete
+	statAfter, err := fsz.StatWithOptions(ctx, u, fsz.StatOptions{})
+	require.NoError(t, err)
+	require.Nil(t, statAfter)
+}

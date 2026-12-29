@@ -71,11 +71,16 @@ func MustDelete(ctx context.Context, url *urlz.Url) {
 	errorz.Check(err)
 }
 
-func Delete(ctx context.Context, url *urlz.Url) error {
-	return DeleteOpt(ctx, url, DeleteOptions{})
+func MustDeleteWithOptions(ctx context.Context, url *urlz.Url, opts DeleteOptions) {
+	err := DeleteWithOptions(ctx, url, opts)
+	errorz.Check(err)
 }
 
-func DeleteOpt(ctx context.Context, url *urlz.Url, opts DeleteOptions) error {
+func Delete(ctx context.Context, url *urlz.Url) error {
+	return DeleteWithOptions(ctx, url, DeleteOptions{})
+}
+
+func DeleteWithOptions(ctx context.Context, url *urlz.Url, opts DeleteOptions) error {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
 		return err
@@ -87,11 +92,15 @@ func MustUpload(ctx context.Context, url *urlz.Url, headers http.Header, reader 
 	errorz.Check(Upload(ctx, url, headers, reader))
 }
 
-func Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
-	return UploadOpt(ctx, url, reader, UploadOptions{Headers: headers})
+func MustUploadWithOptions(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) {
+	errorz.Check(UploadWithOptions(ctx, url, reader, opts))
 }
 
-func UploadOpt(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
+func Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
+	return UploadWithOptions(ctx, url, reader, UploadOptions{Headers: headers})
+}
+
+func UploadWithOptions(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
 		return err
@@ -100,10 +109,10 @@ func UploadOpt(ctx context.Context, url *urlz.Url, reader io.Reader, opts Upload
 }
 
 func Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
-	return StatOpt(ctx, url, StatOptions{})
+	return StatWithOptions(ctx, url, StatOptions{})
 }
 
-func StatOpt(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error) {
+func StatWithOptions(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error) {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
 		return nil, err
@@ -137,11 +146,17 @@ func MustGet(ctx context.Context, url *urlz.Url) (*FileStat, io.ReadCloser) {
 	return stat, rc
 }
 
-func Get(ctx context.Context, url *urlz.Url) (*FileStat, io.ReadCloser, error) {
-	return GetOpt(ctx, url, GetOptions{})
+func MustGetWithOptions(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser) {
+	stat, rc, err := GetWithOptions(ctx, url, opts)
+	errorz.Check(err)
+	return stat, rc
 }
 
-func GetOpt(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error) {
+func Get(ctx context.Context, url *urlz.Url) (*FileStat, io.ReadCloser, error) {
+	return GetWithOptions(ctx, url, GetOptions{})
+}
+
+func GetWithOptions(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -290,10 +305,10 @@ func FindFilter(ctx context.Context, url *urlz.Url, filter func(stat *FileStat) 
 }
 
 func Lister(ctx context.Context, url *urlz.Url, walker Walker) error {
-	return ListerOpt(ctx, url, walker, ListerOptions{})
+	return ListerWithOptions(ctx, url, walker, ListerOptions{})
 }
 
-func ListerOpt(ctx context.Context, url *urlz.Url, walker Walker, opts ListerOptions) error {
+func ListerWithOptions(ctx context.Context, url *urlz.Url, walker Walker, opts ListerOptions) error {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
 		return err
@@ -302,10 +317,10 @@ func ListerOpt(ctx context.Context, url *urlz.Url, walker Walker, opts ListerOpt
 }
 
 func Finder(ctx context.Context, url *urlz.Url, walker Walker) error {
-	return FinderOpt(ctx, url, walker, FinderOptions{})
+	return FinderWithOptions(ctx, url, walker, FinderOptions{})
 }
 
-func FinderOpt(ctx context.Context, url *urlz.Url, walker Walker, opts FinderOptions) error {
+func FinderWithOptions(ctx context.Context, url *urlz.Url, walker Walker, opts FinderOptions) error {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
 		return err
@@ -314,10 +329,10 @@ func FinderOpt(ctx context.Context, url *urlz.Url, walker Walker, opts FinderOpt
 }
 
 func Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
-	return CopyOpt(ctx, src, dest, CopyOptions{})
+	return CopyWithOptions(ctx, src, dest, CopyOptions{})
 }
 
-func CopyOpt(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts CopyOptions) error {
+func CopyWithOptions(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts CopyOptions) error {
 	if src.Scheme != dest.Scheme {
 		srcProvider, err := getProvider(src.Scheme)
 		if err != nil {
@@ -350,11 +365,17 @@ func MustSign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *url
 	return ret
 }
 
-func Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
-	return SignOpt(ctx, url, SignOptions{Method: signMethod, Duration: duration})
+func MustSignWithOptions(ctx context.Context, url *urlz.Url, opts SignOptions) string {
+	ret, err := SignWithOptions(ctx, url, opts)
+	errorz.Check(err)
+	return ret
 }
 
-func SignOpt(ctx context.Context, url *urlz.Url, opts SignOptions) (string, error) {
+func Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
+	return SignWithOptions(ctx, url, SignOptions{Method: signMethod, Duration: duration})
+}
+
+func SignWithOptions(ctx context.Context, url *urlz.Url, opts SignOptions) (string, error) {
 	prv, err := getProvider(url.Scheme)
 	if err != nil {
 		return "", err
@@ -363,10 +384,10 @@ func SignOpt(ctx context.Context, url *urlz.Url, opts SignOptions) (string, erro
 }
 
 func RmTree(ctx context.Context, url *urlz.Url) error {
-	return RmTreeOpt(ctx, url, RmTreeOptions{})
+	return RmTreeWithOptions(ctx, url, RmTreeOptions{})
 }
 
-func RmTreeOpt(ctx context.Context, url *urlz.Url, opts RmTreeOptions) error {
+func RmTreeWithOptions(ctx context.Context, url *urlz.Url, opts RmTreeOptions) error {
 	p, err := getProvider(url.Scheme)
 	if err != nil {
 		return err
@@ -375,10 +396,10 @@ func RmTreeOpt(ctx context.Context, url *urlz.Url, opts RmTreeOptions) error {
 }
 
 func Move(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
-	return MoveOpt(ctx, src, dest, MoveOptions{})
+	return MoveWithOptions(ctx, src, dest, MoveOptions{})
 }
 
-func MoveOpt(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts MoveOptions) error {
+func MoveWithOptions(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts MoveOptions) error {
 	if src.Scheme != dest.Scheme {
 		return fmt.Errorf("move between different schemes is not supported (%s -> %s)", src.Scheme, dest.Scheme)
 	}
