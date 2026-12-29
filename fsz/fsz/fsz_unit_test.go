@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/encz/enczb64"
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
@@ -1339,4 +1340,82 @@ func TestUnitFszWithOptions(t *testing.T) {
 	statAfter, err := fsz.StatWithOptions(ctx, u, fsz.StatOptions{})
 	require.NoError(t, err)
 	require.Nil(t, statAfter)
+}
+
+func TestUnitFszGetRange(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-range-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+	content := "0123456789abcdef" // 16 bytes
+	filePath := filepath.Join(tmpDir, "range_test.txt")
+	u, err := urlz.Parse("file://" + filePath)
+	require.NoError(t, err)
+
+	err = fsz.Upload(ctx, u, nil, strings.NewReader(content))
+	require.NoError(t, err)
+
+	type testScenario struct {
+		offset uint64
+		length optionalz.Optional[uint64]
+		want   string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		stat, rc, err := fsz.GetWithOptions(ctx, u, fsz.GetOptions{
+			Range: &fsz.ByteRange{
+				Offset: s.offset,
+				Length: s.length,
+			},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, stat)
+		require.NotNil(t, rc)
+		defer rc.Close()
+
+		data, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.Equal(t, s.want, string(data))
+	}
+
+	t.Run("Offset only reads to EOF", func(t *testing.T) {
+		check(t, testScenario{
+			offset: 4,
+			want:   "456789abcdef",
+		})
+	})
+
+	t.Run("Offset with length reads specific slice", func(t *testing.T) {
+		check(t, testScenario{
+			offset: 2,
+			length: optionalz.Present[uint64](5),
+			want:   "23456",
+		})
+	})
+
+	t.Run("Offset zero with length reads prefix", func(t *testing.T) {
+		check(t, testScenario{
+			offset: 0,
+			length: optionalz.Present[uint64](4),
+			want:   "0123",
+		})
+	})
+
+	t.Run("Present length zero returns zero bytes", func(t *testing.T) {
+		check(t, testScenario{
+			offset: 8,
+			length: optionalz.Present[uint64](0),
+			want:   "",
+		})
+	})
+
+	t.Run("Length exceeding remaining bytes reads to EOF", func(t *testing.T) {
+		check(t, testScenario{
+			offset: 10,
+			length: optionalz.Present[uint64](100),
+			want:   "abcdef",
+		})
+	})
 }

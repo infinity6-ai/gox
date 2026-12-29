@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/fsz/fszsignmethod"
 )
@@ -36,7 +37,15 @@ type FileStat struct {
 	Headers     http.Header  `json:"headers,omitempty"`
 }
 
-type GetOptions struct{}
+// ByteRange specifies an offset and optional length window for reading.
+type ByteRange struct {
+	Offset uint64
+	Length optionalz.Optional[uint64]
+}
+
+type GetOptions struct {
+	Range *ByteRange
+}
 
 type StatOptions struct{}
 

@@ -1,6 +1,7 @@
 package gs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/bucketz"
 	"github.com/infinity6-ai/gox/fsz/fsz"
@@ -137,15 +139,38 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*f
 		return nil, nil, err
 	}
 
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+	dfz.Add(cleanup)
+
 	bucket, object := bucketz.Url(url)
 
-	rc, err := client.Bucket(bucket.Get()).Object(object.String()).NewReader(ctx)
+	if opts.Range != nil {
+		if limit, ok := opts.Range.Length.Get(); ok && limit == 0 {
+			return &fsz.FileStat{
+				Typ:     fsz.TypFile,
+				Url:     url,
+				Headers: make(http.Header),
+			}, io.NopCloser(bytes.NewReader(nil)), nil
+		}
+	}
+
+	var rc *storage.Reader
+	if opts.Range != nil {
+		offset := int64(opts.Range.Offset)
+		length := int64(-1)
+		if limit, ok := opts.Range.Length.Get(); ok {
+			length = int64(limit)
+		}
+		rc, err = client.Bucket(bucket.Get()).Object(object.String()).NewRangeReader(ctx, offset, length)
+	} else {
+		rc, err = client.Bucket(bucket.Get()).Object(object.String()).NewReader(ctx)
+	}
+
 	if errors.Is(err, storage.ErrObjectNotExist) {
-		cleanup()
 		return nil, nil, fmt.Errorf("%w: %w: %s", fsz.ErrNotFound, os.ErrNotExist, url.String())
 	}
 	if err != nil {
-		cleanup()
 		return nil, nil, fmt.Errorf("failed to create gcs reader for gs://%s/%s: %w", bucket, object, err)
 	}
 
@@ -161,6 +186,7 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*f
 		Headers:     headers,
 	}
 
+	dfz.Detach()
 	return stat, &gsReadCloser{ReadCloser: rc, cleanup: cleanup}, nil
 }
 
