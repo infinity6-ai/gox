@@ -3,6 +3,7 @@ package flowztkfszreadchunk
 import (
 	"context"
 	"io"
+	"net/http"
 
 	"github.com/infinity6-ai/gox/commonz/urlz"
 )
@@ -32,9 +33,23 @@ type Options struct {
 	// Defaults to 64KB (65536 bytes) if <= 0.
 	ChunkSize int
 
-	// Reader optionally customizes how an io.ReadCloser is opened for a given Url.
+	// Reader optionally customizes how an io.ReadCloser and http.Header are opened for a given Url.
 	// If nil, defaults to fsz.Read(ctx, u).
-	Reader func(ctx context.Context, u *urlz.Url) (io.ReadCloser, error)
+	Reader func(ctx context.Context, u *urlz.Url) (io.ReadCloser, http.Header, error)
+
+	// OnLoad is called immediately after a URL is opened, before any chunks are read.
+	//   - If the file was found, rc is non-nil and headers contains the storage/HTTP response headers.
+	//   - If the file was not found, rc is nil (and headers may be empty or nil). In this case, OnError is NOT called.
+	//
+	// Handlers can:
+	//   - Return (rc, nil) to proceed reading normally.
+	//   - Return a decorated (wrappedRc, nil) to decompress, inspect, or transform the byte stream.
+	//   - Return (nil, nil) to skip reading this URL (any active non-nil rc will be safely closed).
+	//   - Return a fallback (fallbackRc, nil) when rc == nil to stream fallback content for missing files.
+	//   - Return (nil, err) to signal an error for this URL.
+	//
+	// If OnLoad is nil and a file is not found, it is treated as an open error and routed to OnError.
+	OnLoad func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error)
 
 	// OnError optionally handles errors encountered when opening or reading a Url.
 	// If nil, any error immediately halts pipeline execution.

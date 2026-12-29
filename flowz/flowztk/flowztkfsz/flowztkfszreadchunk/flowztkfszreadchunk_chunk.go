@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
 
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
@@ -25,6 +28,13 @@ type splitChunkState struct {
 	readerHitEOF  bool
 }
 
+func (s *splitChunkState) closeReader() {
+	if s.currentReader != nil {
+		_ = s.currentReader.Close()
+		s.currentReader = nil
+	}
+}
+
 const defaultChunkSize = 64 * 1024
 
 // New reads a stream of *urlz.Url elements and lazily produces Chunk objects containing raw bytes.
@@ -41,10 +51,50 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 
 	readerFn := opts.Reader
 	if readerFn == nil {
-		readerFn = func(ctx context.Context, u *urlz.Url) (io.ReadCloser, error) {
-			rc, _, err := fsz.Read(ctx, u)
-			return rc, err
+		readerFn = func(ctx context.Context, u *urlz.Url) (io.ReadCloser, http.Header, error) {
+			return fsz.Read(ctx, u)
 		}
+	}
+
+	openReader := func(ctx context.Context, u *urlz.Url) (io.ReadCloser, error) {
+		dfz := deferz.New(ctx)
+		defer dfz.Close()
+
+		openRc, headers, err := readerFn(ctx, u)
+		if err != nil {
+			isNotFound := errors.Is(err, fsz.ErrNotFound) || errors.Is(err, os.ErrNotExist)
+			if isNotFound && opts.OnLoad != nil {
+				fallbackRc, loadErr := opts.OnLoad(ctx, u, headers, nil)
+				if loadErr != nil {
+					return nil, loadErr
+				}
+				if fallbackRc == nil {
+					return nil, nil
+				}
+				return fallbackRc, nil
+			}
+			return nil, err
+		}
+
+		dfz.AddCloserS(openRc)
+
+		if opts.OnLoad != nil {
+			loadedRc, loadErr := opts.OnLoad(ctx, u, headers, openRc)
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			if loadedRc == nil {
+				return nil, nil
+			}
+			if loadedRc != openRc {
+				dfz.Clean()
+				dfz.AddCloserS(loadedRc)
+			}
+			openRc = loadedRc
+		}
+
+		dfz.Clean()
+		return openRc, nil
 	}
 
 	return flowztktransform.New(in, flowztktransform.Options[*urlz.Url, Chunk, *splitChunkState, any]{
@@ -59,6 +109,11 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 		},
 		EmitElements: func(ctx context.Context, state flowztktransform.SplitState[*urlz.Url, *splitChunkState, any], out []Chunk) (int, error) {
 			s := state.State
+			if err := ctx.Err(); err != nil {
+				s.closeReader()
+				return 0, fmt.Errorf("chunk read context: %w", err)
+			}
+
 			written := 0
 			for written < len(out) {
 				if s.currentReader == nil && !s.hasPending {
@@ -81,7 +136,7 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						continue
 					}
 
-					rc, err := readerFn(ctx, u)
+					rc, err := openReader(ctx, u)
 					if err != nil {
 						if opts.OnError != nil {
 							if err = opts.OnError(u, err); err == nil {
@@ -90,6 +145,10 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						}
 						return written, fmt.Errorf("chunk open %s: %w", u.String(), err)
 					}
+					if rc == nil {
+						continue
+					}
+
 					s.currentUrl = u
 					s.currentReader = rc
 					s.chunkIndex = 0
@@ -102,8 +161,7 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 					buf := make([]byte, chunkSize)
 					n, err := io.ReadFull(s.currentReader, buf)
 					if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-						_ = s.currentReader.Close()
-						s.currentReader = nil
+						s.closeReader()
 						if opts.OnError != nil {
 							if err = opts.OnError(s.currentUrl, err); err == nil {
 								s.currentUrl = nil
@@ -113,14 +171,12 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						return written, fmt.Errorf("chunk read %s: %w", s.currentUrl.String(), err)
 					}
 					if n == 0 { // io.EOF immediately
-						_ = s.currentReader.Close()
-						s.currentReader = nil
+						s.closeReader()
 						s.currentUrl = nil
 						continue
 					}
 					if errors.Is(err, io.ErrUnexpectedEOF) {
-						_ = s.currentReader.Close()
-						s.currentReader = nil
+						s.closeReader()
 						out[written] = Chunk{
 							Url:    s.currentUrl,
 							Data:   buf[:n],
@@ -159,8 +215,7 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 					nextBuf := make([]byte, chunkSize)
 					n, err := io.ReadFull(s.currentReader, nextBuf)
 					if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-						_ = s.currentReader.Close()
-						s.currentReader = nil
+						s.closeReader()
 						if opts.OnError != nil {
 							if err = opts.OnError(s.currentUrl, err); err == nil {
 								s.hasPending = false
@@ -171,8 +226,7 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						return written, fmt.Errorf("chunk lookahead %s: %w", s.currentUrl.String(), err)
 					}
 					if n == 0 { // io.EOF
-						_ = s.currentReader.Close()
-						s.currentReader = nil
+						s.closeReader()
 						out[written] = Chunk{
 							Url:    s.currentUrl,
 							Data:   s.pendingChunk,
@@ -186,8 +240,7 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						continue
 					}
 					if errors.Is(err, io.ErrUnexpectedEOF) {
-						_ = s.currentReader.Close()
-						s.currentReader = nil
+						s.closeReader()
 						s.readerHitEOF = true
 						out[written] = Chunk{
 							Url:    s.currentUrl,
@@ -223,9 +276,8 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 			return written, nil
 		},
 		CloseSplit: func(ctx context.Context, state flowztktransform.SplitState[*urlz.Url, *splitChunkState, any]) {
-			if state.State != nil && state.State.currentReader != nil {
-				_ = state.State.currentReader.Close()
-				state.State.currentReader = nil
+			if state.State != nil {
+				state.State.closeReader()
 			}
 		},
 	})
