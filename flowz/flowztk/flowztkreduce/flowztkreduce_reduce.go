@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkkway"
@@ -136,13 +137,10 @@ func (t *Task[T]) RunOne(ctx context.Context) error {
 // RunFinalize is called by the scheduler once all upstream data has been staged.
 // It sets up the K-way merge across all staged runs, wraps it in the Phase 2 streaming reduction,
 // and pushes the globally reduced split to outWriter.
-func (t *Task[T]) RunFinalize(ctx context.Context) (retErr error) {
-	var factoryRetained bool
-	defer func() {
-		if retErr != nil && !factoryRetained {
-			_ = t.factory.Close()
-		}
-	}()
+func (t *Task[T]) RunFinalize(ctx context.Context) error {
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+	dfz.AddCloserS(t.factory)
 
 	// 1. Finalize staging task
 	if err := t.tmpTask.RunFinalize(ctx); err != nil {
@@ -174,14 +172,14 @@ func (t *Task[T]) RunFinalize(ctx context.Context) (retErr error) {
 
 	if n > 0 {
 		wrapped := newReduceSplit(spBuf[0], t.factory, t.isEq, t.opts.Reduce, t.opts.BatchSize)
-		factoryRetained = true // Ownership passed to wrapped split
+		dfz.Clean() // Ownership passed to wrapped split
 		if _, err := t.outWriter.SendSplits(ctx, []flowz.Split[T]{wrapped}); err != nil {
 			_ = wrapped.Close()
 			return fmt.Errorf("send reduced split: %w", err)
 		}
 	} else {
 		// Empty stream: close factory now
-		factoryRetained = true
+		dfz.Clean()
 		if err := t.factory.Close(); err != nil {
 			return fmt.Errorf("close empty factory: %w", err)
 		}

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmerge"
@@ -192,19 +193,22 @@ func (p *kwayPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (int
 	}
 
 	var inSplits []flowz.Split[T]
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+
 	for {
 		var spBuf [8]flowz.Split[T]
 		n, err := p.in.ReadSplits(ctx, spBuf[:])
 		if n > 0 {
 			inSplits = append(inSplits, spBuf[:n]...)
+			for i := 0; i < n; i++ {
+				dfz.AddCloserS(spBuf[i])
+			}
 		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			for _, sp := range inSplits {
-				_ = sp.Close()
-			}
 			return 0, fmt.Errorf("kway pipe read upstream splits: %w", err)
 		}
 	}
@@ -215,6 +219,7 @@ func (p *kwayPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (int
 		return 0, io.EOF
 	}
 
+	dfz.Clean()
 	if len(inSplits) == 1 {
 		dst[0] = inSplits[0]
 		p.metrics.ElementsOut.Add(1)

@@ -350,3 +350,50 @@ func TestUnitKWayEdgeCases(t *testing.T) {
 	require.Equal(t, 0, n)
 	require.Equal(t, io.EOF, err)
 }
+
+type trackSplit struct {
+	flowz.Split[int]
+	closed bool
+}
+
+func (ts *trackSplit) Close() error {
+	ts.closed = true
+	return nil
+}
+
+type failingPipe struct {
+	flowz.Pipe[int]
+	split     flowz.Split[int]
+	callCount int
+}
+
+func (fp *failingPipe) ReadSplits(ctx context.Context, dst []flowz.Split[int]) (int, error) {
+	fp.callCount++
+	if fp.callCount == 1 {
+		dst[0] = fp.split
+		return 1, nil
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestUnitKWayDeferzCleanupOnReadSplitsError(t *testing.T) {
+	ctx := context.Background()
+	rawSp := flowz.NewSliceSplit([]int{1, 2}, true)
+	ts := &trackSplit{Split: rawSp}
+
+	basePipe := flowztkreconfig.Reconfig(sliceflowz.NewPipe([]int{1, 2}, 2), flowztkreconfig.Options{
+		SplitsOrdered: optionalz.Present(false),
+	})
+	mockPipe := &failingPipe{
+		Pipe:  basePipe,
+		split: ts,
+	}
+
+	kpipe, err := flowztkkway.KWay(mockPipe, flowztkkway.Options[int]{Less: intLess})
+	require.NoError(t, err)
+
+	var splitBuf [1]flowz.Split[int]
+	_, rErr := kpipe.ReadSplits(ctx, splitBuf[:])
+	require.Error(t, rErr)
+	require.True(t, ts.closed, "deferz must close previously read splits when upstream ReadSplits errors")
+}

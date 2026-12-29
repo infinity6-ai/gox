@@ -402,3 +402,107 @@ func TestUnitPipeIORegistryErrors(t *testing.T) {
 		check(t, testScenario{name: "verify error returns and panic invariants on invalid registry lookups"})
 	})
 }
+
+type trackCloser struct {
+	io.Reader
+	closed bool
+}
+
+func (tc *trackCloser) Close() error {
+	tc.closed = true
+	return nil
+}
+
+type trackWriteCloser struct {
+	io.Writer
+	closed bool
+}
+
+func (twc *trackWriteCloser) Close() error {
+	twc.closed = true
+	return nil
+}
+
+func TestUnitPipeIODeferzDecoratorCleanup(t *testing.T) {
+	t.Run("deserializer_decorator_wrap_error_closes_earlier_decorator", func(t *testing.T) {
+		tc := &trackCloser{Reader: bytes.NewReader([]byte("test"))}
+		dec1 := func(r io.Reader) (io.Reader, error) {
+			return tc, nil
+		}
+		dec2 := func(r io.Reader) (io.Reader, error) {
+			return nil, io.ErrUnexpectedEOF
+		}
+
+		decoder := func(ctx context.Context, r io.Reader, sink flowziospec.Sink[string]) error {
+			return nil
+		}
+
+		deserial := flowzio.NewDeserial(decoder, dec1, dec2)
+		err := deserial.Deserial(context.Background(), bytes.NewReader([]byte("data")), func(ctx context.Context, values ...string) error {
+			return nil
+		})
+		require.Error(t, err)
+		require.True(t, tc.closed, "deferz must close earlier decorator reader on subsequent decorator wrap failure")
+	})
+
+	t.Run("deserializer_decoder_error_closes_decorator", func(t *testing.T) {
+		tc := &trackCloser{Reader: bytes.NewReader([]byte("test"))}
+		dec := func(r io.Reader) (io.Reader, error) {
+			return tc, nil
+		}
+
+		decoder := func(ctx context.Context, r io.Reader, sink flowziospec.Sink[string]) error {
+			return io.ErrClosedPipe
+		}
+
+		deserial := flowzio.NewDeserial(decoder, dec)
+		err := deserial.Deserial(context.Background(), bytes.NewReader([]byte("data")), func(ctx context.Context, values ...string) error {
+			return nil
+		})
+		require.Error(t, err)
+		require.True(t, tc.closed, "deferz must close decorator reader when decoder returns error")
+	})
+
+	t.Run("serializer_decorator_wrap_error_closes_earlier_decorator", func(t *testing.T) {
+		twc := &trackWriteCloser{Writer: &bytes.Buffer{}}
+		dec1 := func(w io.Writer) (io.WriteCloser, error) {
+			return twc, nil
+		}
+		dec2 := func(w io.Writer) (io.WriteCloser, error) {
+			return nil, io.ErrUnexpectedEOF
+		}
+
+		encoder := func(ctx context.Context, src flowziospec.Source[string], w io.Writer) error {
+			return nil
+		}
+
+		serial := flowzio.NewSerial(encoder, dec1, dec2)
+		source := func(ctx context.Context, out []string) (int, error) {
+			return 0, io.EOF
+		}
+		var buf bytes.Buffer
+		err := serial.Serial(context.Background(), source, &buf)
+		require.Error(t, err)
+		require.True(t, twc.closed, "deferz must close earlier decorator writer on subsequent decorator wrap failure")
+	})
+
+	t.Run("serializer_encoder_error_closes_decorator", func(t *testing.T) {
+		twc := &trackWriteCloser{Writer: &bytes.Buffer{}}
+		dec := func(w io.Writer) (io.WriteCloser, error) {
+			return twc, nil
+		}
+
+		encoder := func(ctx context.Context, src flowziospec.Source[string], w io.Writer) error {
+			return io.ErrClosedPipe
+		}
+
+		serial := flowzio.NewSerial(encoder, dec)
+		source := func(ctx context.Context, out []string) (int, error) {
+			return 0, io.EOF
+		}
+		var buf bytes.Buffer
+		err := serial.Serial(context.Background(), source, &buf)
+		require.Error(t, err)
+		require.True(t, twc.closed, "deferz must close decorator writer when encoder returns error")
+	})
+}
