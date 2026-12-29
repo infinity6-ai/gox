@@ -18,14 +18,10 @@ import (
 )
 
 func providerFile() FsProvider {
-	ff := &fileFs{}
-	ff.FszDownloadAdapter = NewDownloadAdapter(ff)
-	return ff
+	return &fileFs{}
 }
 
-type fileFs struct {
-	FszDownloadAdapter
-}
+type fileFs struct{}
 
 func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
 	p := url.Path.String()

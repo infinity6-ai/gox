@@ -1180,9 +1180,6 @@ func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat
 func (m *mockFsProvider) Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
 	return nil
 }
-func (m *mockFsProvider) Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error {
-	return callback(true, nil, strings.NewReader("mock"))
-}
 func (m *mockFsProvider) Delete(ctx context.Context, url *urlz.Url) error { return nil }
 func (m *mockFsProvider) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
 	return nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -107,11 +108,15 @@ func MustDownload(ctx context.Context, url *urlz.Url, callback func(found bool, 
 }
 
 func Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error {
-	p, err := getProvider(url.Scheme)
+	rc, headers, err := Get(ctx, url)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNotFound) {
+		return callback(false, nil, nil)
+	}
 	if err != nil {
 		return err
 	}
-	return p.Download(ctx, url, callback)
+	defer rc.Close()
+	return callback(true, headers, rc)
 }
 
 func MustRead(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header) {
@@ -289,10 +294,13 @@ func Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
 			return err
 		}
 
-		return srcProvider.Download(ctx, src, func(found bool, headers http.Header, reader io.Reader) error {
-			// headers = CopyHeaders(headers, nil)
-			return destProvider.Upload(ctx, dest, headers, reader)
-		})
+		rc, headers, err := srcProvider.Get(ctx, src)
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+
+		return destProvider.Upload(ctx, dest, headers, rc)
 	}
 
 	prv, err := getProvider(src.Scheme)

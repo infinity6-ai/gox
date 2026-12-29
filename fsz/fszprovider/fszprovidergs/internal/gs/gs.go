@@ -25,13 +25,10 @@ type Options struct {
 }
 
 func New(opts Options) fsz.FsProvider {
-	gf := &gsFs{options: opts}
-	gf.FszDownloadAdapter = fsz.NewDownloadAdapter(gf)
-	return gf
+	return &gsFs{options: opts}
 }
 
 type gsFs struct {
-	fsz.FszDownloadAdapter
 	options Options
 }
 
