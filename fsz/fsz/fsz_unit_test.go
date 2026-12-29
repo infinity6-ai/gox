@@ -1011,3 +1011,82 @@ func TestUnitFszStatDirectory(t *testing.T) {
 	require.True(t, stat.Url.Path.HasEndingSlash())
 	require.Equal(t, uint64(0), stat.Size)
 }
+
+type mockFsProvider struct{}
+
+func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat, error) {
+	return &fsz.FileStat{Url: url, Size: 42}, nil
+}
+func (m *mockFsProvider) Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
+	return nil
+}
+func (m *mockFsProvider) Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error {
+	return callback(true, nil, strings.NewReader("mock"))
+}
+func (m *mockFsProvider) Delete(ctx context.Context, url *urlz.Url) error { return nil }
+func (m *mockFsProvider) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
+	return nil
+}
+func (m *mockFsProvider) Lister(ctx context.Context, prefix *urlz.Url, walker fsz.Walker) error {
+	return nil
+}
+func (m *mockFsProvider) Finder(ctx context.Context, prefix *urlz.Url, walker fsz.Walker) error {
+	return nil
+}
+func (m *mockFsProvider) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
+	return "signed", nil
+}
+func (m *mockFsProvider) RmTree(ctx context.Context, url *urlz.Url) error              { return nil }
+func (m *mockFsProvider) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url) error { return nil }
+
+func TestUnitFszUnknownScheme(t *testing.T) {
+	ctx := context.Background()
+
+	uUnknown := &urlz.Url{Scheme: "unknown"}
+	_, err := fsz.Stat(ctx, uUnknown)
+	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
+
+	uGs, err := urlz.Parse("gs://test-bucket/path")
+	require.NoError(t, err)
+	_, err = fsz.Stat(ctx, uGs)
+	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
+	require.Contains(t, err.Error(), "did you forget to import _ \"github.com/infinity6-ai/gox/fsz/fszprovider/fszprovidergs\"?")
+}
+
+func TestUnitFszRegister(t *testing.T) {
+	ctx := context.Background()
+	scheme := "custommock"
+	mock := &mockFsProvider{}
+
+	fsz.Register(scheme, mock)
+
+	u := &urlz.Url{Scheme: scheme}
+	stat, err := fsz.Stat(ctx, u)
+	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, uint64(42), stat.Size)
+}
+
+func TestUnitFszRegisterFS(t *testing.T) {
+	ctx := context.Background()
+	scheme := "scopedmock"
+	mock := &mockFsProvider{}
+
+	u := &urlz.Url{Scheme: scheme}
+
+	// Before registration
+	_, err := fsz.Stat(ctx, u)
+	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
+
+	// Scoped registration
+	closer := fsz.RegisterFS(ctx, scheme, mock)
+	stat, err := fsz.Stat(ctx, u)
+	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, uint64(42), stat.Size)
+
+	// After closing
+	require.NoError(t, closer.Close())
+	_, err = fsz.Stat(ctx, u)
+	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
+}

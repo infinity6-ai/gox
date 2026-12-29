@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/infinity6-ai/gox/commonz/deferz"
@@ -14,28 +15,51 @@ import (
 	"github.com/infinity6-ai/gox/fsz/fsz/fszsignmethod"
 )
 
-var providers = map[string]FsProvider{
-	"file": providerFile(),
-	"gs":   providerGs(),
+var (
+	providersMu sync.RWMutex
+	providers   = map[string]FsProvider{
+		"file": providerFile(),
+	}
+)
+
+// Register registers a filesystem provider globally for the given scheme.
+func Register(scheme string, fs FsProvider) {
+	providersMu.Lock()
+	defer providersMu.Unlock()
+	providers[scheme] = fs
 }
 
+// RegisterFS registers a filesystem provider scoped to the lifetime of the returned io.Closer.
 func RegisterFS(ctx context.Context, scheme string, fs FsProvider) io.Closer {
 	dfz := deferz.New(ctx)
 	defer dfz.Close()
 
-	old := providers[scheme]
-	if old != nil {
-		dfz.Add(func() {
-			providers[scheme] = old
-		})
-	}
+	providersMu.Lock()
+	old, hasOld := providers[scheme]
 	providers[scheme] = fs
+	providersMu.Unlock()
+
+	dfz.Add(func() {
+		providersMu.Lock()
+		defer providersMu.Unlock()
+		if hasOld {
+			providers[scheme] = old
+		} else {
+			delete(providers, scheme)
+		}
+	})
+
 	return dfz.Detach()
 }
 
 func getProvider(scheme string) (FsProvider, error) {
+	providersMu.RLock()
 	prv, ok := providers[scheme]
+	providersMu.RUnlock()
 	if !ok {
+		if scheme == "gs" {
+			return nil, fmt.Errorf("%w: gs (did you forget to import _ \"github.com/infinity6-ai/gox/fsz/fszprovider/fszprovidergs\"?)", ErrUnknownScheme)
+		}
 		return nil, fmt.Errorf("%w: %s", ErrUnknownScheme, scheme)
 	}
 	return prv, nil

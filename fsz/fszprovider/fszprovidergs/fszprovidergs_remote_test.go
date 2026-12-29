@@ -1,4 +1,4 @@
-package fsz_test
+package fszprovidergs_test
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 	"github.com/infinity6-ai/gox/fsz/fsz/fszsignmethod"
+	_ "github.com/infinity6-ai/gox/fsz/fszprovider/fszprovidergs"
 	"github.com/stretchr/testify/require"
 )
 
