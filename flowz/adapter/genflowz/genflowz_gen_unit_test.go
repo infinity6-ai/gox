@@ -93,9 +93,9 @@ func TestUnitGenPipeSingleSplit(t *testing.T) {
 
 func TestUnitGenPipeLifecycleHooks(t *testing.T) {
 	type testScenario struct {
-		name        string
-		splitCount  int
-		itemsPer    int
+		name       string
+		splitCount int
+		itemsPer   int
 	}
 
 	check := func(t *testing.T, s testScenario) {

@@ -119,7 +119,7 @@ func TestUnitReduceDiskSpill(t *testing.T) {
 
 		srcPipe := sliceflowz.NewPipe(items, 64)
 		reduced := runReduceTest(ctx, t, srcPipe, flowztkreduce.Options[entry]{
-			Less: func(a, b entry) bool { return a.Key < b.Key },
+			Less:  func(a, b entry) bool { return a.Key < b.Key },
 			Equal: func(a, b entry) bool { return a.Key == b.Key },
 			Reduce: func(a, b entry) entry {
 				return entry{Key: a.Key, Val: a.Val + b.Val}

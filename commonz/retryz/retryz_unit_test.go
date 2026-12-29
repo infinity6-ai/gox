@@ -1,6 +1,4 @@
-package retry_test
-
-import . "github.com/infinity6-ai/gox/flowz/retry"
+package retryz_test
 
 import (
 	"context"
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	. "github.com/infinity6-ai/gox/commonz/retryz"
 	"github.com/stretchr/testify/require"
 )
 

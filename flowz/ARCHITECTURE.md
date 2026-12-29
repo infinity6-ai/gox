@@ -56,7 +56,6 @@ flowz/
 ### Dependency Graph (Strictly Acyclic, Bottom-Up)
 
 ```text
-retry                   → stdlib only
 metric                  → stdlib only
 element                 → stdlib only
 observer                → metric
@@ -67,7 +66,7 @@ control                 → metric
 task                    → flowz, control, metric, internal/mustenvelop
 scheduler               → task, observer, internal/mustenvelop
 registry                → flowz, task, element
-cluster                 → registry, task, flowz, element, retry, internal/mustenvelop
+cluster                 → registry, task, flowz, element, internal/mustenvelop
 flowziospec             → stdlib only
 flowzio/*               → flowziospec, internal/mustenvelop
 flowztk/*               → task, flowz, control, element, dynchan, metric, internal/mustenvelop
@@ -372,7 +371,7 @@ Tasks are the sole decision boundary for error recovery:
   1. The task catches `PartialHandledError` via `errors.As`.
   2. Advances its cursor by `HandledCount`.
   3. Retries the remaining elements within the **same active `RunOne` execution**, preserving strict stream ordering.
-- **Context-Aware Retries ([`retry`](retry/retry.go)):** Tasks manage transient failures (HTTP 503, socket drops) using exponential backoff and jitter with [`retry.Do`](retry/retry.go) or [`retry.Poll`](retry/retry.go). Both primitives listen to `ctx.Done()`, unblocking immediately upon pipeline cancellation.
+- **Context-Aware Retries (`commonz/retryz`):** Tasks manage transient failures (HTTP 503, socket drops) using exponential backoff and jitter with `retryz.Do` or `retryz.Poll`. Both primitives listen to `ctx.Done()`, unblocking immediately upon pipeline cancellation.
 
 ### 12.2 Central Panic Barrier & Enveloping (`internal/mustenvelop`)
 Every worker goroutine dispatched by the `Scheduler` wraps `task.RunOne(ctx)` in an automatic panic recovery barrier:

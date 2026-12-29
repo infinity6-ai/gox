@@ -10,15 +10,15 @@ import (
 
 // Options configures the autonomic adaptive controller parameters.
 type Options struct {
-	InitialConcurrency int           // Starting worker concurrency (default: 4)
-	MinConcurrency     int           // Minimum concurrency floor (default: 1)
-	MaxConcurrency     int           // Maximum concurrency ceiling (default: 64)
-	InitialBufferBytes int64                               // Starting buffer limit in bytes (default: 1 MB)
-	MinBufferBytes     int64                               // Minimum buffer limit floor (default: 64 KB)
-	MaxBufferBytes     int64                               // Maximum buffer limit ceiling (default: 50 MB)
-	LatencyBaseline    optionalz.Optional[time.Duration]   // Target latency baseline (e.g. 50ms)
-	ErrorThreshold     float64                             // Error ratio triggering decrease (default: 0.05)
-	CooldownTicks      int                                 // Ticks to pause increases after decrease (default: 3)
+	InitialConcurrency int                               // Starting worker concurrency (default: 4)
+	MinConcurrency     int                               // Minimum concurrency floor (default: 1)
+	MaxConcurrency     int                               // Maximum concurrency ceiling (default: 64)
+	InitialBufferBytes int64                             // Starting buffer limit in bytes (default: 1 MB)
+	MinBufferBytes     int64                             // Minimum buffer limit floor (default: 64 KB)
+	MaxBufferBytes     int64                             // Maximum buffer limit ceiling (default: 50 MB)
+	LatencyBaseline    optionalz.Optional[time.Duration] // Target latency baseline (e.g. 50ms)
+	ErrorThreshold     float64                           // Error ratio triggering decrease (default: 0.05)
+	CooldownTicks      int                               // Ticks to pause increases after decrease (default: 3)
 }
 
 // Recommendation captures the output of one evaluation cycle of the controller.

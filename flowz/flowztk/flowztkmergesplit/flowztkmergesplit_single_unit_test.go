@@ -5,12 +5,12 @@ import (
 	"io"
 	"testing"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkreconfig"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmergesplit"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkreconfig"
 	"github.com/stretchr/testify/require"
-	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 )
 
 func TestUnitSingleEmpty(t *testing.T) {
@@ -27,7 +27,7 @@ func TestUnitSingleEmpty(t *testing.T) {
 
 		require.True(t, single.IsElementsOrdered())
 		require.False(t, single.IsSplitsOrdered())
-		
+
 		total, ok := single.GetSplitTotal().Get()
 		require.True(t, ok)
 		require.Equal(t, 1, total)
@@ -73,7 +73,7 @@ func TestUnitSingleOrderingRules(t *testing.T) {
 
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
-		
+
 		single := flowztkmergesplit.Single(s.pipes...)
 		require.Equal(t, s.wantSplitsOrder, single.IsSplitsOrdered())
 		require.Equal(t, s.wantElementOrder, single.IsElementsOrdered())
@@ -208,7 +208,7 @@ func TestUnitSinglePeekAndDiscard(t *testing.T) {
 		require.Equal(t, 1, n)
 
 		sp := splitBuf[0]
-		
+
 		// Peek first 2 items
 		peekBuf := make([]int, 2)
 		pN, pErr := sp.Peek(ctx, peekBuf)

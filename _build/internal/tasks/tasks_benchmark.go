@@ -88,7 +88,7 @@ func BenchmarkRun(r *execllel.Runner, repoDir, comp string, args []string) {
 }
 
 type scenarioEngineMetrics struct {
-	ComputeDurationMS int64  `json:"compute_duration_ms"`
+	ComputeDurationMS  int64  `json:"compute_duration_ms"`
 	ComputeDurationStr string `json:"compute_duration_str"`
 	ItemsCount         int    `json:"items_count"`
 }

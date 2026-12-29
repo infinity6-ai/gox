@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/flowz/monitor/monitorconsole"
 	"github.com/infinity6-ai/gox/flowz/observer"
-	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/flowz/task"
 )
@@ -46,11 +46,11 @@ func (e EnrichedEvent) ByteSize() int {
 
 // Summary models an aggregated window batch.
 type Summary struct {
-	BatchID     int64     `json:"batch_id"`
-	EventCount  int       `json:"event_count"`
-	TotalScore  float64   `json:"total_score"`
-	FlaggedCount int      `json:"flagged_count"`
-	Timestamp   time.Time `json:"timestamp"`
+	BatchID      int64     `json:"batch_id"`
+	EventCount   int       `json:"event_count"`
+	TotalScore   float64   `json:"total_score"`
+	FlaggedCount int       `json:"flagged_count"`
+	Timestamp    time.Time `json:"timestamp"`
 }
 
 // ByteSize estimates the memory footprint of Summary.

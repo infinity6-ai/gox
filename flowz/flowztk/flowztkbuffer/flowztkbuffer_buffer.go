@@ -6,9 +6,9 @@ import (
 	"io"
 	"sync"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/dynchan"
 	"github.com/infinity6-ai/gox/flowz/flowz"
-	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
