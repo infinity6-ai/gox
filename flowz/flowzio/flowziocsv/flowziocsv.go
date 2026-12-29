@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/csvz"
@@ -66,7 +67,7 @@ func (o Options) toCsvz() csvz.Options {
 	}
 }
 
-// Encoder returns an Encoder that serializes elements from source into CSV written to w.
+// Encoder returns an Encoder that encodes elements from source as CSV to w.
 func Encoder[T any](opts Options) flowziospec.Encoder[T] {
 	csvOpts := opts.toCsvz()
 
@@ -74,7 +75,7 @@ func Encoder[T any](opts Options) flowziospec.Encoder[T] {
 		buf := make([]T, 256)
 		idx := 0
 		count := 0
-		eof := false
+		hitEOF := false
 
 		gen := func() (T, bool, error) {
 			select {
@@ -85,17 +86,22 @@ func Encoder[T any](opts Options) flowziospec.Encoder[T] {
 			}
 
 			if idx >= count {
-				if eof {
+				if hitEOF {
 					var zero T
 					return zero, false, nil
 				}
 				n, err := source(ctx, buf)
-				if err != nil && !errors.Is(err, io.EOF) {
-					var zero T
-					return zero, false, fmt.Errorf("source read failed: %w", err)
-				}
-				if errors.Is(err, io.EOF) {
-					eof = true
+				if err != nil {
+					if errors.Is(err, io.EOF) {
+						hitEOF = true
+						if n == 0 {
+							var zero T
+							return zero, false, nil
+						}
+					} else {
+						var zero T
+						return zero, false, err
+					}
 				}
 				if n == 0 {
 					var zero T
@@ -117,31 +123,67 @@ func Encoder[T any](opts Options) flowziospec.Encoder[T] {
 	}
 }
 
-// Decoder returns a Decoder that parses CSV from r and delivers elements to sink.
+type csvStreamDecoder[T any] struct {
+	next func() (T, error, bool)
+	stop func()
+}
+
+func (d *csvStreamDecoder[T]) Read(ctx context.Context, values []T) (int, error) {
+	if len(values) == 0 {
+		return 0, nil
+	}
+	n := 0
+	for n < len(values) {
+		select {
+		case <-ctx.Done():
+			return n, ctx.Err()
+		default:
+		}
+
+		v, err, ok := d.next()
+		if !ok {
+			if n > 0 {
+				return n, io.EOF
+			}
+			return 0, io.EOF
+		}
+		if err != nil {
+			return n, fmt.Errorf("csv parse failed: %w", err)
+		}
+		values[n] = v
+		n++
+	}
+	return n, nil
+}
+
+func (d *csvStreamDecoder[T]) Close() error {
+	if d.stop != nil {
+		d.stop()
+		d.stop = nil
+	}
+	return nil
+}
+
+// Decoder returns a pull-based Decoder that parses CSV from r.
 func Decoder[T any](opts Options) flowziospec.Decoder[T] {
 	csvOpts := opts.toCsvz()
 
-	return func(ctx context.Context, r io.Reader, sink flowziospec.Sink[T]) error {
-		err := csvz.Parse(r, csvOpts, func(v T) (bool, error) {
-			select {
-			case <-ctx.Done():
-				return false, ctx.Err()
-			default:
+	return func(r io.Reader) (flowziospec.StreamDecoder[T], error) {
+		seq := func(yield func(T, error) bool) {
+			err := csvz.Parse(r, csvOpts, func(v T) (bool, error) {
+				return yield(v, nil), nil
+			})
+			if err != nil {
+				var zero T
+				yield(zero, err)
 			}
-
-			if err := sink(ctx, v); err != nil {
-				var stopErr *flowziospec.ErrStop
-				if errors.As(err, &stopErr) {
-					return false, nil
-				}
-				return false, fmt.Errorf("sink failed: %w", err)
-			}
-			return true, nil
-		})
-		if err != nil {
-			return fmt.Errorf("csv parse failed: %w", err)
 		}
-		return nil
+
+		next, stop := iter.Pull2(seq)
+		return &csvStreamDecoder[T]{
+			next: next,
+			stop: stop,
+		}, nil
 	}
 }
 

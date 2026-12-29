@@ -51,38 +51,56 @@ func Encoder[T any]() flowziospec.Encoder[T] {
 	}
 }
 
-// Decoder returns a Decoder that parses newline-delimited JSON (NDJSON) from r and sends items to sink.
+type ndjsonStreamDecoder[T any] struct {
+	scanner *bufio.Scanner
+}
+
+func (d *ndjsonStreamDecoder[T]) Read(ctx context.Context, values []T) (int, error) {
+	if len(values) == 0 {
+		return 0, nil
+	}
+	n := 0
+	for n < len(values) {
+		select {
+		case <-ctx.Done():
+			return n, ctx.Err()
+		default:
+		}
+
+		if !d.scanner.Scan() {
+			if err := d.scanner.Err(); err != nil {
+				return n, fmt.Errorf("scan failed: %w", err)
+			}
+			if n > 0 {
+				return n, io.EOF
+			}
+			return 0, io.EOF
+		}
+
+		line := bytes.TrimSpace(d.scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+
+		if err := json.Unmarshal(line, &values[n]); err != nil {
+			return n, fmt.Errorf("json unmarshal failed: %w", err)
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (d *ndjsonStreamDecoder[T]) Close() error {
+	return nil
+}
+
+// Decoder returns a pull-based Decoder that parses newline-delimited JSON (NDJSON) from r.
 func Decoder[T any]() flowziospec.Decoder[T] {
-	return func(ctx context.Context, r io.Reader, sink flowziospec.Sink[T]) error {
+	return func(r io.Reader) (flowziospec.StreamDecoder[T], error) {
 		scanner := bufio.NewScanner(r)
 		buf := make([]byte, 64*1024)
 		scanner.Buffer(buf, 10*1024*1024)
-
-		for scanner.Scan() {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			default:
-			}
-
-			line := bytes.TrimSpace(scanner.Bytes())
-			if len(line) == 0 {
-				continue
-			}
-
-			var val T
-			if err := json.Unmarshal(line, &val); err != nil {
-				return fmt.Errorf("json unmarshal failed: %w", err)
-			}
-
-			if err := sink(ctx, val); err != nil {
-				return fmt.Errorf("sink failed: %w", err)
-			}
-		}
-		if err := scanner.Err(); err != nil {
-			return fmt.Errorf("scan failed: %w", err)
-		}
-		return nil
+		return &ndjsonStreamDecoder[T]{scanner: scanner}, nil
 	}
 }
 
