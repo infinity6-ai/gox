@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/flowz/task"
 )
@@ -145,4 +146,27 @@ func (c *Collector[T]) RunOne(ctx context.Context) error {
 	c.storeItems(mySeq, splitItems)
 
 	return err
+}
+
+// StageSnapshot produces point-in-time telemetry for the scheduler observer and console monitor.
+func (c *Collector[T]) StageSnapshot() metric.StageSnapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var snap metric.TelemetrySnapshot
+	if c.inPipe != nil {
+		snap = c.inPipe.GetMetrics()
+		snap.Pipes = []metric.PipeSnapshot{
+			flowz.InPipeSnapshot(c.inPipe),
+		}
+	}
+	count := int64(len(c.items))
+	snap.ElementsIn = count
+	snap.ElementsOut = count
+
+	stageName := "collector"
+	if c.inPipe != nil {
+		stageName = c.inPipe.GetName()
+	}
+	return metric.NewStageSnapshot(stageName, snap)
 }

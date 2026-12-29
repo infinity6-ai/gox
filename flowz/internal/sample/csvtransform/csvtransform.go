@@ -5,8 +5,10 @@ package csvtransform
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
@@ -14,6 +16,8 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadtable"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszwrite"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
+	"github.com/infinity6-ai/gox/flowz/monitor/monitorconsole"
+	"github.com/infinity6-ai/gox/flowz/observer"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 )
@@ -35,22 +39,74 @@ type EmployeeProcessed struct {
 	Bonus      int    `json:"bonus" csv:"bonus"`
 }
 
-// DefaultEmployees returns a sample slice of raw employees partitioned into splits.
-func DefaultEmployees() []EmployeeRaw {
-	return []EmployeeRaw{
-		{ID: 1, Name: "Alice", Department: "Engineering", Salary: 100000},
-		{ID: 2, Name: "Bob", Department: "Engineering", Salary: 90000},
-		{ID: 3, Name: "Charlie", Department: "Marketing", Salary: 80000},
-		{ID: 4, Name: "Dave", Department: "Marketing", Salary: 85000},
+// Options configures the CsvTransform sample execution.
+type Options struct {
+	// RecordCount specifies the number of raw records to generate. Defaults to 5,000 if <= 0.
+	RecordCount int
+
+	// BatchSize specifies the number of records per split file. Defaults to 250 if <= 0.
+	BatchSize int
+
+	// Latency adds a simulated per-record computation delay in the transform stage. Defaults to 300µs.
+	Latency time.Duration
+
+	// Monitor enables live in-place telemetry saturation gauges on MonitorWriter. Defaults to true.
+	Monitor bool
+
+	// MonitorWriter specifies destination for live gauge rendering. Defaults to os.Stderr if nil.
+	MonitorWriter io.Writer
+
+	// MonitorInPlace enables ANSI in-place cursor rewinds. Defaults to true.
+	MonitorInPlace bool
+
+	// MaxRoutines limits scheduler worker concurrency. Defaults to 4 if <= 0.
+	MaxRoutines int
+}
+
+// GenerateEmployees creates count synthetic employee records.
+func GenerateEmployees(count int) []EmployeeRaw {
+	if count <= 0 {
+		count = 5000
 	}
+	departments := []string{"Engineering", "Marketing", "Sales", "Finance", "Legal", "Operations"}
+	firstNames := []string{"Alice", "Bob", "Charlie", "Dave", "Eve", "Frank", "Grace", "Heidi", "Ivan", "Judy"}
+
+	items := make([]EmployeeRaw, count)
+	for i := 0; i < count; i++ {
+		dept := departments[i%len(departments)]
+		name := fmt.Sprintf("%s_%d", firstNames[i%len(firstNames)], i+1)
+		salary := 60000 + (i%50)*1000
+		items[i] = EmployeeRaw{
+			ID:         i + 1,
+			Name:       name,
+			Department: dept,
+			Salary:     salary,
+		}
+	}
+	return items
 }
 
 // GenerateSampleData writes raw employee CSV files into the specified directory.
-func GenerateSampleData(ctx context.Context, inputDir string) ([]*fsz.FileStat, error) {
-	employees := DefaultEmployees()
-	rawPipe := sliceflowz.NewPipe(employees, 2) // 2 splits -> 2 CSV files
+func GenerateSampleData(ctx context.Context, inputDir string, opts Options) ([]*fsz.FileStat, error) {
+	recordCount := opts.RecordCount
+	if recordCount <= 0 {
+		recordCount = 5000
+	}
+	batchSize := opts.BatchSize
+	if batchSize <= 0 {
+		batchSize = 250
+	}
+	maxRoutines := opts.MaxRoutines
+	if maxRoutines <= 0 {
+		maxRoutines = 4
+	}
+
+	employees := GenerateEmployees(recordCount)
+	rawPipe := sliceflowz.NewPipe(employees, batchSize)
 
 	genPipe := flowztkfszwrite.New(rawPipe, flowztkfszwrite.Options[EmployeeRaw]{
+		Name:          "csv_generator",
+		TotalElements: int64(recordCount),
 		Split: func(ctx context.Context, splitIndex int, tap []EmployeeRaw) (*flowztkfszwrite.File[EmployeeRaw], error) {
 			filePath := filepath.Join(inputDir, fmt.Sprintf("raw_%05d.csv", splitIndex))
 			return &flowztkfszwrite.File[EmployeeRaw]{
@@ -59,16 +115,28 @@ func GenerateSampleData(ctx context.Context, inputDir string) ([]*fsz.FileStat, 
 		},
 	})
 
-	stats, err := flowztkcollect.Collect(ctx, genPipe, scheduler.Options{MaxRoutines: 2})
+	var obs observer.Observer
+	if opts.Monitor {
+		obs = monitorconsole.New(monitorconsole.Options{
+			Writer:        opts.MonitorWriter,
+			InPlace:       opts.MonitorInPlace,
+			ForceTerminal: opts.MonitorInPlace,
+		})
+	}
+
+	stats, err := flowztkcollect.Collect(ctx, genPipe, scheduler.Options{
+		MaxRoutines: maxRoutines,
+		Observer:    obs,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("generate sample data: %w", err)
 	}
 	return stats, nil
 }
 
-// Transform streams CSV records from inputUrl, transforms each line on the fly,
-// and writes compressed .csv.gz files to outputUrl.
-func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url) ([]*fsz.FileStat, error) {
+// Transform streams CSV records from inputUrl, transforms each line on the fly with simulated latency,
+// and writes compressed .csv.gz files to outputUrl with live console telemetry gauges.
+func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url, opts Options) ([]*fsz.FileStat, error) {
 	if inputUrl == nil {
 		return nil, fmt.Errorf("input url cannot be nil")
 	}
@@ -76,13 +144,30 @@ func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url) ([]*fsz.FileS
 		return nil, fmt.Errorf("output url cannot be nil")
 	}
 
+	maxRoutines := opts.MaxRoutines
+	if maxRoutines <= 0 {
+		maxRoutines = 4
+	}
+	latency := opts.Latency
+	if latency <= 0 {
+		latency = 300 * time.Microsecond
+	}
+	batchSize := opts.BatchSize
+	if batchSize <= 0 {
+		batchSize = 250
+	}
+
 	// 1. Stream read table files
 	tableReadPipe := flowztkfszreadtable.Read[EmployeeRaw](inputUrl, flowztkfszreadtable.Options[EmployeeRaw]{
-		BatchSize: 10,
+		Name:      "csv_reader",
+		BatchSize: batchSize,
 	})
 
-	// 2. Transform each record
+	// 2. Transform each record with latency
 	transformedPipe := flowztkmap.Map(tableReadPipe, func(el flowztkfszreadtable.Element[EmployeeRaw]) EmployeeProcessed {
+		if latency > 0 {
+			time.Sleep(latency)
+		}
 		emp := el.Element
 		return EmployeeProcessed{
 			ID:         emp.ID,
@@ -96,6 +181,8 @@ func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url) ([]*fsz.FileS
 	// 3. Write back to outputUrl as compressed CSV (.csv.gz)
 	outputDir := outputUrl.Path.String()
 	writeBackPipe := flowztkfszwrite.New(transformedPipe, flowztkfszwrite.Options[EmployeeProcessed]{
+		Name:          "csv_gzip_writer",
+		TotalElements: int64(opts.RecordCount),
 		Split: func(ctx context.Context, splitIndex int, tap []EmployeeProcessed) (*flowztkfszwrite.File[EmployeeProcessed], error) {
 			filePath := filepath.Join(outputDir, fmt.Sprintf("processed_%05d.csv.gz", splitIndex))
 			return &flowztkfszwrite.File[EmployeeProcessed]{
@@ -104,7 +191,19 @@ func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url) ([]*fsz.FileS
 		},
 	})
 
-	stats, err := flowztkcollect.Collect(ctx, writeBackPipe, scheduler.Options{MaxRoutines: 2})
+	var obs observer.Observer
+	if opts.Monitor {
+		obs = monitorconsole.New(monitorconsole.Options{
+			Writer:        opts.MonitorWriter,
+			InPlace:       opts.MonitorInPlace,
+			ForceTerminal: opts.MonitorInPlace,
+		})
+	}
+
+	stats, err := flowztkcollect.Collect(ctx, writeBackPipe, scheduler.Options{
+		MaxRoutines: maxRoutines,
+		Observer:    obs,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("transform and write back: %w", err)
 	}
@@ -112,12 +211,12 @@ func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url) ([]*fsz.FileS
 }
 
 // Run executes the complete generate -> read -> transform -> write-back cycle.
-func Run(ctx context.Context, inputDir, outputDir string) ([]*fsz.FileStat, error) {
-	if _, err := GenerateSampleData(ctx, inputDir); err != nil {
+func Run(ctx context.Context, inputDir, outputDir string, opts Options) ([]*fsz.FileStat, error) {
+	if _, err := GenerateSampleData(ctx, inputDir, opts); err != nil {
 		return nil, err
 	}
 
 	inputUrl := urlz.MustParse("file://" + inputDir)
 	outputUrl := urlz.MustParse("file://" + outputDir)
-	return Transform(ctx, inputUrl, outputUrl)
+	return Transform(ctx, inputUrl, outputUrl, opts)
 }

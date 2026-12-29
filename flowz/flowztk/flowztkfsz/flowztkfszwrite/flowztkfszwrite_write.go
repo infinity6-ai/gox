@@ -17,8 +17,44 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
+	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 )
+
+type countingWriter struct {
+	w       io.Writer
+	counter *atomic.Int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	if n > 0 && c.counter != nil {
+		c.counter.Add(int64(n))
+	}
+	return n, err
+}
+
+type writePipe struct {
+	flowz.Pipe[*fsz.FileStat]
+	totalElements atomic.Pointer[int64]
+	elementsIn    atomic.Int64
+	bytesOut      atomic.Int64
+	activeSplits  atomic.Int64
+}
+
+func (w *writePipe) GetMetrics() metric.TelemetrySnapshot {
+	snap := w.Pipe.GetMetrics()
+	count := w.elementsIn.Load()
+	snap.ElementsIn = count
+	snap.ElementsOut = count
+	snap.BytesOut = w.bytesOut.Load()
+	snap.InFlight = w.activeSplits.Load()
+	if tot := w.totalElements.Load(); tot != nil {
+		val := *tot
+		snap.TotalElements = &val
+	}
+	return snap
+}
 
 type splitWriteState[T any] struct {
 	splitIndex int
@@ -142,13 +178,17 @@ func resolveSerializer[T any](file *File[T]) (*flowzio.Serializer[T], error) {
 	}
 }
 
-func uploadFile[T any](ctx context.Context, file *File[T], serializer *flowzio.Serializer[T], source flowziospec.Source[T]) (*fsz.FileStat, error) {
+func uploadFile[T any](ctx context.Context, file *File[T], serializer *flowzio.Serializer[T], source flowziospec.Source[T], bytesCounter *atomic.Int64) (*fsz.FileStat, error) {
 	pr, pw := io.Pipe()
 	errCh := make(chan error, 1)
 
 	go func() {
 		defer pw.Close()
-		err := serializer.Serial(ctx, source, pw)
+		var writer io.Writer = pw
+		if bytesCounter != nil {
+			writer = &countingWriter{w: pw, counter: bytesCounter}
+		}
+		err := serializer.Serial(ctx, source, writer)
 		if err != nil {
 			_ = pw.CloseWithError(err)
 			errCh <- err
@@ -194,8 +234,16 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 	}
 
 	var nextSplitIndex atomic.Int64
+	wp := &writePipe{}
+	if opts.TotalElements > 0 {
+		val := opts.TotalElements
+		wp.totalElements.Store(&val)
+	} else if tot := in.GetMetrics().TotalElements; tot != nil {
+		val := *tot
+		wp.totalElements.Store(&val)
+	}
 
-	return flowztktransform.New(in, flowztktransform.Options[T, *fsz.FileStat, *splitWriteState[T], any]{
+	wp.Pipe = flowztktransform.New(in, flowztktransform.Options[T, *fsz.FileStat, *splitWriteState[T], any]{
 		Name: stageName,
 		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[any], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitWriteState[T]]) (int, error) {
 			for i := range out {
@@ -220,6 +268,9 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 			if s.uploaded {
 				return 0, io.EOF
 			}
+
+			wp.activeSplits.Add(1)
+			defer wp.activeSplits.Add(-1)
 
 			var tap []T
 			if opts.TapCount > 0 {
@@ -276,12 +327,17 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 				if tapCursor < len(tap) {
 					n := copy(values, tap[tapCursor:])
 					tapCursor += n
+					wp.elementsIn.Add(int64(n))
 					return n, nil
 				}
-				return state.Fetch(ctx, values, len(values))
+				n, err := state.Fetch(ctx, values, len(values))
+				if n > 0 {
+					wp.elementsIn.Add(int64(n))
+				}
+				return n, err
 			}
 
-			stat, err := uploadFile(ctx, file, serializer, source)
+			stat, err := uploadFile(ctx, file, serializer, source, &wp.bytesOut)
 			if err != nil {
 				if opts.OnError != nil {
 					handledErr := opts.OnError(file.Url, err)
@@ -299,4 +355,6 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 			return 1, io.EOF
 		},
 	})
+
+	return wp
 }

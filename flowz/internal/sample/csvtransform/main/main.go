@@ -1,4 +1,4 @@
-// Package main provides a standalone CLI command to run the flowz csvtransform pipeline.
+// Package main provides a standalone CLI command to run the flowz csvtransform pipeline with live gauges.
 package main
 
 import (
@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/infinity6-ai/gox/commonz/filez"
+	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/internal/sample/csvtransform"
 	"github.com/spf13/cobra"
 )
@@ -44,16 +46,23 @@ func readGzipFile(path string) (string, error) {
 func Prepare(ctx context.Context, opts PrepareOptions) *cobra.Command {
 	var inputDir string
 	var outputDir string
+	var records int
+	var batchSize int
+	var latency time.Duration
+	var routines int
+	var monitor bool
+	var inPlace bool
 
 	cmd := &cobra.Command{
 		Use:   "csvtransform",
 		Short: "Sample data pipeline generating CSVs, streaming them, transforming records, and persisting compressed CSVs",
 		Long: `Csvtransform is an end-to-end sample data pipeline built on flowz and fsz.
 It generates multi-split CSV files on disk, streams them via flowztkfszreadtable,
-transforms each record with flowztkmap, and persists them back to disk as compressed
-.csv.gz files using flowztkfszwrite.`,
+transforms each record with flowztkmap (with simulated latency), and persists them back
+as compressed .csv.gz files using flowztkfszwrite while rendering live telemetry gauges.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
+			errWriter := cmd.ErrOrStderr()
 
 			cleanup := false
 			if inputDir == "" || outputDir == "" {
@@ -72,35 +81,53 @@ transforms each record with flowztkmap, and persists them back to disk as compre
 				}()
 			}
 
-			fmt.Fprintf(out, "=== 1. Generating Raw CSV Files in %s ===\n", inputDir)
-			genStats, err := csvtransform.GenerateSampleData(cmd.Context(), inputDir)
+			cOpts := csvtransform.Options{
+				RecordCount:    records,
+				BatchSize:      batchSize,
+				Latency:        latency,
+				Monitor:        monitor,
+				MonitorWriter:  errWriter,
+				MonitorInPlace: inPlace,
+				MaxRoutines:    routines,
+			}
+
+			fmt.Fprintf(out, "=== Phase 1: Generating %d Raw CSV Records into %s ===\n", records, inputDir)
+			genStart := time.Now()
+			genStats, err := csvtransform.GenerateSampleData(cmd.Context(), inputDir, cOpts)
 			if err != nil {
 				return fmt.Errorf("generate: %w", err)
 			}
-			for _, stat := range genStats {
-				content, _ := os.ReadFile(stat.Url.Path.String())
-				fmt.Fprintf(out, "Created: %s (%d bytes)\n", stat.Url.String(), stat.Size)
-				fmt.Fprintf(out, "--- Content ---\n%s", string(content))
-			}
+			fmt.Fprintf(out, "Phase 1 Complete: Generated %d part files in %v\n", len(genStats), time.Since(genStart).Round(time.Millisecond))
 
-			fmt.Fprintf(out, "\n=== 2. Transforming & Writing Back Compressed to %s ===\n", outputDir)
-			outStats, err := csvtransform.Run(cmd.Context(), inputDir, outputDir)
+			fmt.Fprintf(out, "\n=== Phase 2: Streaming Read -> Transform -> Write Back (.csv.gz) into %s ===\n", outputDir)
+			txStart := time.Now()
+			inputUrl := urlz.MustParse("file://" + inputDir)
+			outputUrl := urlz.MustParse("file://" + outputDir)
+			outStats, err := csvtransform.Transform(cmd.Context(), inputUrl, outputUrl, cOpts)
 			if err != nil {
 				return fmt.Errorf("transform: %w", err)
 			}
-			for _, stat := range outStats {
-				decompressed, _ := readGzipFile(stat.Url.Path.String())
-				fmt.Fprintf(out, "Wrote: %s (compressed size: %d bytes)\n", stat.Url.String(), stat.Size)
-				fmt.Fprintf(out, "--- Decompressed Content ---\n%s", decompressed)
+			fmt.Fprintf(out, "Phase 2 Complete: Written %d compressed files in %v\n", len(outStats), time.Since(txStart).Round(time.Millisecond))
+
+			if len(outStats) > 0 {
+				sampleContent, _ := readGzipFile(outStats[0].Url.Path.String())
+				lines := splitLines(sampleContent, 5)
+				fmt.Fprintf(out, "\nSample Output Preview (%s):\n%s\n", outStats[0].Url.String(), lines)
 			}
 
-			fmt.Fprintln(out, "=== Sample Completed Successfully ===")
+			fmt.Fprintln(out, "=== Pipeline Completed Successfully ===")
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVar(&inputDir, "input", "", "Optional input directory for generated CSVs")
-	cmd.Flags().StringVar(&outputDir, "output", "", "Optional output directory for transformed CSVs")
+	cmd.Flags().StringVar(&inputDir, "input", "", "Input directory for generated CSVs")
+	cmd.Flags().StringVar(&outputDir, "output", "", "Output directory for transformed CSVs")
+	cmd.Flags().IntVarP(&records, "records", "n", 3000, "Total number of records to process")
+	cmd.Flags().IntVarP(&batchSize, "batch-size", "b", 150, "Records per split batch")
+	cmd.Flags().DurationP("latency", "l", 500*time.Microsecond, "Simulated per-record processing latency")
+	cmd.Flags().IntVarP(&routines, "routines", "j", 4, "Number of concurrent scheduler worker routines")
+	cmd.Flags().BoolVarP(&monitor, "monitor", "M", true, "Enable live console telemetry gauges on stderr")
+	cmd.Flags().BoolVarP(&inPlace, "in-place", "I", true, "Render gauges in place using ANSI cursor rewinds")
 
 	if opts.In != nil {
 		cmd.SetIn(opts.In)
@@ -113,6 +140,43 @@ transforms each record with flowztkmap, and persists them back to disk as compre
 	}
 
 	return cmd
+}
+
+func splitLines(content string, maxLines int) string {
+	var out []string
+	count := 0
+	for _, l := range splitByLine(content) {
+		if count >= maxLines {
+			out = append(out, "...")
+			break
+		}
+		out = append(out, l)
+		count++
+	}
+	return joinLines(out)
+}
+
+func splitByLine(s string) []string {
+	var lines []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' {
+			lines = append(lines, s[start:i])
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		lines = append(lines, s[start:])
+	}
+	return lines
+}
+
+func joinLines(lines []string) string {
+	res := ""
+	for _, l := range lines {
+		res += l + "\n"
+	}
+	return res
 }
 
 func main() {
