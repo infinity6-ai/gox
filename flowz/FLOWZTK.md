@@ -61,7 +61,6 @@ These stages manage active background worker routines registered with and schedu
 | **`flowztkresplit`** | `Resplit`, `ResplitHash`, `ResplitBalance`, `ResplitRandom` | `task.Base` + `PipeWriter` | Re-partitions stream elements into $N$ output splits via hash, round-robin, or custom routing |
 | **`flowztktopn`** | `TopN`, `New` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
 | **`flowztkchan`** | `ToChan` | `task.Base` | Drains pipe elements into native Go receive channels (`chan<- T`) |
-| **`flowztkio`** | `FromLines` | `task.Base` + `PipeWriter` | Background I/O scanner pushing lines into an asynchronous buffered pipe |
 | **`flowztkcluster`** | `NewTask` | `task.Base` + Frame IO | Distributes work splits over network frames to remote cluster workers |
 | **`flowztkcloudrun`** | `NewTask` | `task.Base` + HTTP/2 | Dispatches work splits over HTTP to Google Cloud Run instances |
 

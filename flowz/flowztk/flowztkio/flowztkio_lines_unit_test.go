@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUnitLineScanner(t *testing.T) {
+func TestUnitLinesPull(t *testing.T) {
 	type testScenario struct {
 		name          string
 		input         string
@@ -27,13 +27,13 @@ func TestUnitLineScanner(t *testing.T) {
 		defer cancel()
 
 		reader := strings.NewReader(s.input)
-		task, pipe := FromLines(reader, LineOptions{BatchSize: s.batchSize})
+		pipe := Lines(reader, s.batchSize)
 		collector := flowztkcollect.New(pipe)
 
 		sched := scheduler.New(scheduler.Options{
 			MaxRoutines: 2,
 		})
-		sched.Register(task, collector)
+		sched.Register(collector)
 
 		err := sched.Run(ctx)
 		require.NoError(t, err)
@@ -65,54 +65,6 @@ func TestUnitLineScanner(t *testing.T) {
 			input:         "line 1\nline 2\nline 3\nline 4\nline 5",
 			batchSize:     2,
 			expectedLines: []string{"line 1", "line 2", "line 3", "line 4", "line 5"},
-		})
-	})
-}
-
-func TestUnitLinesPull(t *testing.T) {
-	type testScenario struct {
-		name          string
-		input         string
-		batchSize     int
-		expectedLines []string
-	}
-
-	check := func(t *testing.T, s testScenario) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		reader := strings.NewReader(s.input)
-		pipe := Lines(reader, s.batchSize)
-		collector := flowztkcollect.New(pipe)
-
-		sched := scheduler.New(scheduler.Options{
-			MaxRoutines: 2,
-		})
-		// Notice: Only collector is registered, no producer task!
-		sched.Register(collector)
-
-		err := sched.Run(ctx)
-		require.NoError(t, err)
-
-		require.Equal(t, s.expectedLines, collector.Items())
-	}
-
-	t.Run("Scenario_Lines_Pull_Stream", func(t *testing.T) {
-		check(t, testScenario{
-			name:          "pull stream lines without task",
-			input:         "apple\nbanana\ncherry\ndate",
-			batchSize:     2,
-			expectedLines: []string{"apple", "banana", "cherry", "date"},
-		})
-	})
-
-	t.Run("Scenario_Lines_Pull_Empty", func(t *testing.T) {
-		check(t, testScenario{
-			name:          "pull stream empty",
-			input:         "",
-			batchSize:     2,
-			expectedLines: []string{},
 		})
 	})
 }

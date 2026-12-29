@@ -237,3 +237,24 @@ func TestUnitDeserialPeekAndRead(t *testing.T) {
 	require.Equal(t, sampleUser{ID: 1, Name: "A"}, readBuf[0])
 	require.Equal(t, sampleUser{ID: 2, Name: "B"}, readBuf[1])
 }
+
+func TestUnitDeserialTextLines(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	_, err := gw.Write([]byte("line 1: start\nline 2: middle\nline 3: end"))
+	require.NoError(t, err)
+	require.NoError(t, gw.Close())
+
+	chunks := []flowztkfszreadchunk.Chunk{
+		makeChunk(urlz.MustParse("file:///app.log.gz"), buf.Bytes(), true),
+	}
+	in := sliceflowz.NewPipe(chunks, 1)
+	p := New[string](in, Options[string]{})
+
+	results, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"line 1: start", "line 2: middle", "line 3: end"}, results)
+}
