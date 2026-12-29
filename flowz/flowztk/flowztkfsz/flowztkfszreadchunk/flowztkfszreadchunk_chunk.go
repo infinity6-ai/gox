@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
 
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
@@ -41,9 +43,8 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 
 	readerFn := opts.Reader
 	if readerFn == nil {
-		readerFn = func(ctx context.Context, u *urlz.Url) (io.ReadCloser, error) {
-			rc, _, err := fsz.Read(ctx, u)
-			return rc, err
+		readerFn = func(ctx context.Context, u *urlz.Url) (io.ReadCloser, http.Header, error) {
+			return fsz.Read(ctx, u)
 		}
 	}
 
@@ -81,15 +82,54 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 						continue
 					}
 
-					rc, err := readerFn(ctx, u)
+					var rc io.ReadCloser
+					openRc, headers, err := readerFn(ctx, u)
 					if err != nil {
-						if opts.OnError != nil {
-							if err = opts.OnError(u, err); err == nil {
+						isNotFound := errors.Is(err, fsz.ErrNotFound) || errors.Is(err, os.ErrNotExist)
+						if isNotFound && opts.OnLoad != nil {
+							fallbackRc, loadErr := opts.OnLoad(ctx, u, headers, nil)
+							if loadErr != nil {
+								if opts.OnError != nil {
+									if err = opts.OnError(u, loadErr); err == nil {
+										continue
+									}
+								}
+								return written, fmt.Errorf("chunk on load %s: %w", u.String(), loadErr)
+							}
+							if fallbackRc == nil {
 								continue
 							}
+							rc = fallbackRc
+						} else {
+							if opts.OnError != nil {
+								if err = opts.OnError(u, err); err == nil {
+									continue
+								}
+							}
+							return written, fmt.Errorf("chunk open %s: %w", u.String(), err)
 						}
-						return written, fmt.Errorf("chunk open %s: %w", u.String(), err)
+					} else {
+						if opts.OnLoad != nil {
+							loadedRc, loadErr := opts.OnLoad(ctx, u, headers, openRc)
+							if loadErr != nil {
+								_ = openRc.Close()
+								if opts.OnError != nil {
+									if err = opts.OnError(u, loadErr); err == nil {
+										continue
+									}
+								}
+								return written, fmt.Errorf("chunk on load %s: %w", u.String(), loadErr)
+							}
+							if loadedRc == nil {
+								_ = openRc.Close()
+								continue
+							}
+							rc = loadedRc
+						} else {
+							rc = openRc
+						}
 					}
+
 					s.currentUrl = u
 					s.currentReader = rc
 					s.chunkIndex = 0

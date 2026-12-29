@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
@@ -16,15 +20,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func mockReader(ctx context.Context, u *urlz.Url) (io.ReadCloser, error) {
+func mockReader(ctx context.Context, u *urlz.Url) (io.ReadCloser, http.Header, error) {
 	if u == nil {
-		return nil, errors.New("nil url")
+		return nil, nil, errors.New("nil url")
 	}
 	content := strings.TrimPrefix(u.Path.String(), "/") // Use path as mock content
 	if content == "error" {
-		return nil, errors.New("mock open error")
+		return nil, nil, errors.New("mock open error")
 	}
-	return io.NopCloser(strings.NewReader(content)), nil
+	if content == "notfound" {
+		return nil, nil, fsz.ErrNotFound
+	}
+	h := http.Header{}
+	h.Set("X-Mock-File", content)
+	return io.NopCloser(strings.NewReader(content)), h, nil
 }
 
 func TestUnitChunkBasic(t *testing.T) {
@@ -225,4 +234,187 @@ func TestUnitChunkNilUrls(t *testing.T) {
 
 	require.Len(t, chunks, 1)
 	require.Equal(t, []byte("a"), chunks[0].Data)
+}
+
+type upperReadCloser struct {
+	r io.ReadCloser
+}
+
+func (u upperReadCloser) Read(p []byte) (int, error) {
+	n, err := u.r.Read(p)
+	for i := 0; i < n; i++ {
+		if p[i] >= 'a' && p[i] <= 'z' {
+			p[i] -= 32
+		}
+	}
+	return n, err
+}
+
+func (u upperReadCloser) Close() error {
+	return u.r.Close()
+}
+
+func TestUnitChunkOnLoadHeadersAndDecorate(t *testing.T) {
+	ctx := context.Background()
+	u1 := urlz.MustParse("file:///hello")
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u1}, 1)
+
+	var inspectedHeader string
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 10,
+		Reader:    mockReader,
+		OnLoad: func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error) {
+			inspectedHeader = headers.Get("X-Mock-File")
+			return upperReadCloser{r: rc}, nil
+		},
+	}
+
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+
+	require.Equal(t, "hello", inspectedHeader)
+	require.Len(t, chunks, 1)
+	require.Equal(t, []byte("HELLO"), chunks[0].Data)
+}
+
+func TestUnitChunkOnLoadSkipFound(t *testing.T) {
+	ctx := context.Background()
+	u1 := urlz.MustParse("file:///skipme")
+	u2 := urlz.MustParse("file:///keepme")
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
+
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 10,
+		Reader:    mockReader,
+		OnLoad: func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error) {
+			if strings.Contains(u.Path.String(), "skipme") {
+				return nil, nil // Skip this file
+			}
+			return rc, nil
+		},
+	}
+
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+
+	require.Len(t, chunks, 1)
+	require.Equal(t, []byte("keepme"), chunks[0].Data)
+}
+
+func TestUnitChunkOnLoadNotFoundSkip(t *testing.T) {
+	ctx := context.Background()
+	u1 := urlz.MustParse("file:///notfound")
+	u2 := urlz.MustParse("file:///ok")
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
+
+	onErrorCalled := false
+	onLoadNotFoundCalled := false
+
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 10,
+		Reader:    mockReader,
+		OnLoad: func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error) {
+			if rc == nil {
+				onLoadNotFoundCalled = true
+				return nil, nil // Skip missing file without calling OnError
+			}
+			return rc, nil
+		},
+		OnError: func(u *urlz.Url, err error) error {
+			onErrorCalled = true
+			return err
+		},
+	}
+
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+
+	require.True(t, onLoadNotFoundCalled)
+	require.False(t, onErrorCalled, "OnError must NOT be called for missing files handled by OnLoad")
+	require.Len(t, chunks, 1)
+	require.Equal(t, []byte("ok"), chunks[0].Data)
+}
+
+func TestUnitChunkOnLoadNotFoundFallback(t *testing.T) {
+	ctx := context.Background()
+	u1 := urlz.MustParse("file:///notfound")
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u1}, 1)
+
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 10,
+		Reader:    mockReader,
+		OnLoad: func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error) {
+			if rc == nil {
+				// Provide fallback content for missing file
+				return io.NopCloser(strings.NewReader("fallback-data")), nil
+			}
+			return rc, nil
+		},
+	}
+
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+
+	require.Len(t, chunks, 2)
+	require.Equal(t, []byte("fallback-d"), chunks[0].Data)
+	require.Equal(t, []byte("ata"), chunks[1].Data)
+}
+
+func TestUnitChunkOnLoadNotFoundHalt(t *testing.T) {
+	ctx := context.Background()
+	u1 := urlz.MustParse("file:///notfound")
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u1}, 1)
+
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 10,
+		Reader:    mockReader,
+		OnLoad: func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error) {
+			if rc == nil {
+				return nil, errors.New("required file not found")
+			}
+			return rc, nil
+		},
+	}
+
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	_, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "required file not found")
+}
+
+func TestUnitChunkRealFszRead(t *testing.T) {
+	tmpDir := filez.CreateTempDir("flowztkfszreadchunk-test")
+	defer os.RemoveAll(tmpDir)
+
+	filePath := filepath.Join(tmpDir, "real_test.txt")
+	require.NoError(t, os.WriteFile(filePath, []byte("abcdefghij"), 0644))
+
+	u := urlz.MustParse("file://" + filePath)
+	ctx := context.Background()
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u}, 1)
+
+	// Reader is nil -> exercises fsz.Read end-to-end
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 4,
+	}
+
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+
+	require.Len(t, chunks, 3)
+	require.Equal(t, []byte("abcd"), chunks[0].Data)
+	require.Equal(t, []byte("efgh"), chunks[1].Data)
+	require.Equal(t, []byte("ij"), chunks[2].Data)
+	require.True(t, chunks[2].IsLast)
 }
