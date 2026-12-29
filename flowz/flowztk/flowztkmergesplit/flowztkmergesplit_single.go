@@ -12,9 +12,9 @@ import (
 )
 
 var (
-	_ flowz.Pipe[any]       = (*SinglePipe[any])(nil)
-	_ flowz.ReadinessAware  = (*SinglePipe[any])(nil)
-	_ flowz.Split[any]      = (*singleSplit[any])(nil)
+	_ flowz.Pipe[any]      = (*SinglePipe[any])(nil)
+	_ flowz.ReadinessAware = (*SinglePipe[any])(nil)
+	_ flowz.Split[any]     = (*singleSplit[any])(nil)
 )
 
 // Options configures the Single merge split operator.

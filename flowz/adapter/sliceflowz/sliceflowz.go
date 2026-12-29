@@ -6,9 +6,9 @@ import (
 	"io"
 	"sync"
 
-	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
 // NewSplit creates a Split backed by the provided in-memory slice.

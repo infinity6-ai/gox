@@ -6,8 +6,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
@@ -214,11 +214,11 @@ func (EmptyPipe[T]) GetName() string { return "empty" }
 func (EmptyPipe[T]) ReadSplits(context.Context, []flowz.Split[T]) (int, error) {
 	return 0, io.EOF
 }
-func (EmptyPipe[T]) GetSplitTotal() optionalz.Optional[int]           { return optionalz.Present(0) }
-func (EmptyPipe[T]) IsSplitsOrdered() bool                { return true }
-func (EmptyPipe[T]) IsSplitsStatic() bool                 { return true }
-func (EmptyPipe[T]) IsElementsOrdered() bool              { return true }
-func (EmptyPipe[T]) GetMetrics() metric.TelemetrySnapshot { return metric.TelemetrySnapshot{} }
-func (EmptyPipe[T]) IsReadyNewSplits() int               { return 0 }
-func (EmptyPipe[T]) IsReadyToRead() int                  { return 0 }
-func (EmptyPipe[T]) IsFull() bool                         { return false }
+func (EmptyPipe[T]) GetSplitTotal() optionalz.Optional[int] { return optionalz.Present(0) }
+func (EmptyPipe[T]) IsSplitsOrdered() bool                  { return true }
+func (EmptyPipe[T]) IsSplitsStatic() bool                   { return true }
+func (EmptyPipe[T]) IsElementsOrdered() bool                { return true }
+func (EmptyPipe[T]) GetMetrics() metric.TelemetrySnapshot   { return metric.TelemetrySnapshot{} }
+func (EmptyPipe[T]) IsReadyNewSplits() int                  { return 0 }
+func (EmptyPipe[T]) IsReadyToRead() int                     { return 0 }
+func (EmptyPipe[T]) IsFull() bool                           { return false }

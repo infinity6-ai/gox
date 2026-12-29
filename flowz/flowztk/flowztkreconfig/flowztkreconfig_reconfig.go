@@ -67,7 +67,7 @@ type reconfigPipe[T any] struct {
 	needsSplitWrap bool
 }
 
-func (p *reconfigPipe[T]) GetName() string                       { return p.name }
+func (p *reconfigPipe[T]) GetName() string                      { return p.name }
 func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot { return p.in.GetMetrics() }
 func (p *reconfigPipe[T]) IsReadyNewSplits() int                { return p.in.IsReadyNewSplits() }
 func (p *reconfigPipe[T]) IsReadyToRead() int                   { return p.in.IsReadyToRead() }

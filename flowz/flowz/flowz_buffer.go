@@ -6,8 +6,8 @@ import (
 	"io"
 	"sync/atomic"
 
-	"github.com/infinity6-ai/gox/flowz/dynchan"
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/flowz/dynchan"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
 

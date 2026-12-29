@@ -1,4 +1,4 @@
-package retry
+package retryz
 
 import (
 	"context"
@@ -18,7 +18,7 @@ type Options struct {
 }
 
 // ErrMaxAttemptsExceeded is returned by Poll when max attempts is reached without success.
-var ErrMaxAttemptsExceeded = errors.New("retry: max attempts exceeded")
+var ErrMaxAttemptsExceeded = errors.New("retryz: max attempts exceeded")
 
 // Do executes fn with exponential backoff until it returns nil or ctx is cancelled.
 func Do(ctx context.Context, opts Options, fn func(attempt int) error) error {
@@ -27,7 +27,7 @@ func Do(ctx context.Context, opts Options, fn func(attempt int) error) error {
 	currentDelay := initial
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("retry do context: %w", err)
+			return fmt.Errorf("retryz do context: %w", err)
 		}
 
 		err := fn(attempt)
@@ -36,12 +36,12 @@ func Do(ctx context.Context, opts Options, fn func(attempt int) error) error {
 		}
 
 		if opts.MaxAttempts > 0 && attempt >= opts.MaxAttempts {
-			return fmt.Errorf("retry max attempts exceeded: %w", err)
+			return fmt.Errorf("retryz max attempts exceeded: %w", err)
 		}
 
 		sleepDuration := calculateDelay(currentDelay, maxDelay, opts.Jitter)
 		if sleepErr := sleepWithContext(ctx, sleepDuration); sleepErr != nil {
-			return fmt.Errorf("retry do sleep: %w", sleepErr)
+			return fmt.Errorf("retryz do sleep: %w", sleepErr)
 		}
 
 		currentDelay = time.Duration(float64(currentDelay) * mult)
@@ -58,12 +58,12 @@ func Poll(ctx context.Context, opts Options, check func(attempt int) (bool, erro
 	currentDelay := initial
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("retry poll context: %w", err)
+			return fmt.Errorf("retryz poll context: %w", err)
 		}
 
 		ok, err := check(attempt)
 		if err != nil {
-			return fmt.Errorf("retry poll check: %w", err)
+			return fmt.Errorf("retryz poll check: %w", err)
 		}
 		if ok {
 			return nil
@@ -75,7 +75,7 @@ func Poll(ctx context.Context, opts Options, check func(attempt int) (bool, erro
 
 		sleepDuration := calculateDelay(currentDelay, maxDelay, opts.Jitter)
 		if sleepErr := sleepWithContext(ctx, sleepDuration); sleepErr != nil {
-			return fmt.Errorf("retry poll sleep: %w", sleepErr)
+			return fmt.Errorf("retryz poll sleep: %w", sleepErr)
 		}
 
 		currentDelay = time.Duration(float64(currentDelay) * mult)
@@ -125,7 +125,7 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("retry sleep cancelled: %w", ctx.Err())
+		return fmt.Errorf("retryz sleep cancelled: %w", ctx.Err())
 	case <-timer.C:
 		return nil
 	}
