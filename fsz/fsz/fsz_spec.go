@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/infinity6-ai/gox/commonz/urlz"
@@ -51,7 +52,32 @@ type Paginator interface {
 	SetCursor(cursor string)
 }
 
+type FsGetter interface {
+	Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error)
+}
+
+type FszDownloadAdapter struct {
+	getter FsGetter
+}
+
+func NewDownloadAdapter(getter FsGetter) FszDownloadAdapter {
+	return FszDownloadAdapter{getter: getter}
+}
+
+func (a FszDownloadAdapter) Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error {
+	rc, headers, err := a.getter.Get(ctx, url)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNotFound) {
+		return callback(false, nil, nil)
+	}
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	return callback(true, headers, rc)
+}
+
 type FsProvider interface {
+	Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error)
 	Stat(ctx context.Context, url *urlz.Url) (*FileStat, error)
 	Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error
 	Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error

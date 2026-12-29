@@ -1171,6 +1171,9 @@ func TestUnitFszStatDirectory(t *testing.T) {
 
 type mockFsProvider struct{}
 
+func (m *mockFsProvider) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
+	return io.NopCloser(strings.NewReader("mock")), nil, nil
+}
 func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat, error) {
 	return &fsz.FileStat{Url: url, Size: 42}, nil
 }
@@ -1246,4 +1249,42 @@ func TestUnitFszRegisterFS(t *testing.T) {
 	require.NoError(t, closer.Close())
 	_, err = fsz.Stat(ctx, u)
 	require.ErrorIs(t, err, fsz.ErrUnknownScheme)
+}
+
+func TestUnitFszGet(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-get-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+	content := "hello fsz get"
+	filePath := filepath.Join(tmpDir, "get_test.txt")
+	u, err := urlz.Parse("file://" + filePath)
+	require.NoError(t, err)
+
+	err = fsz.Upload(ctx, u, nil, strings.NewReader(content))
+	require.NoError(t, err)
+
+	rc, headers, err := fsz.Get(ctx, u)
+	require.NoError(t, err)
+	require.NotNil(t, rc)
+	defer rc.Close()
+
+	data, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.Equal(t, content, string(data))
+	_ = headers
+
+	// Test MustGet
+	rc2, _ := fsz.MustGet(ctx, u)
+	defer rc2.Close()
+	data2, err := io.ReadAll(rc2)
+	require.NoError(t, err)
+	require.Equal(t, content, string(data2))
+
+	// Test not found
+	uNotFound, err := urlz.Parse("file://" + filepath.Join(tmpDir, "nonexistent.txt"))
+	require.NoError(t, err)
+	rc3, _, err := fsz.Get(ctx, uNotFound)
+	require.ErrorIs(t, err, fsz.ErrNotFound)
+	require.Nil(t, rc3)
 }

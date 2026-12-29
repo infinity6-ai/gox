@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -122,84 +121,49 @@ func MustRead(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header) {
 }
 
 func Read(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
-	pr, pw := io.Pipe()
-
-	type initResult struct {
-		found   bool
-		headers http.Header
-		err     error
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
-	initChan := make(chan initResult, 1)
-
-	go func() {
-		var downloadErr error
-		defer func() {
-			if downloadErr != nil && !errors.Is(downloadErr, io.ErrClosedPipe) {
-				pw.CloseWithError(downloadErr)
-			} else {
-				pw.Close()
-			}
-		}()
-
-		var called bool
-		downloadErr = Download(ctx, url, func(found bool, headers http.Header, reader io.Reader) error {
-			called = true
-			if !found {
-				initChan <- initResult{found: false}
-				return nil
-			}
-
-			initChan <- initResult{found: true, headers: headers}
-			_, copyErr := io.Copy(pw, reader)
-			if copyErr != nil {
-				return fmt.Errorf("failed to stream data to pipe: %w", copyErr)
-			}
-			return nil
-		})
-
-		if !called && downloadErr == nil {
-			downloadErr = errors.New("download provider completed without invoking callback")
-		}
-
-		if downloadErr != nil {
-			select {
-			case initChan <- initResult{err: downloadErr}:
-			default:
-			}
-		}
-	}()
-
+	p, err := getProvider(url.Scheme)
+	if err != nil {
+		return nil, nil, err
+	}
+	rc, headers, err := p.Get(ctx, url)
+	if err != nil {
+		return nil, nil, err
+	}
 	stop := context.AfterFunc(ctx, func() {
-		pr.CloseWithError(ctx.Err())
+		_ = rc.Close()
 	})
-
-	select {
-	case <-ctx.Done():
-		pr.Close()
-		return nil, nil, fmt.Errorf("context cancelled before read started: %w", ctx.Err())
-	case res := <-initChan:
-		if res.err != nil {
-			pr.Close()
-			return nil, nil, fmt.Errorf("failed to read %s: %w", url.String(), res.err)
-		}
-		if !res.found {
-			pr.Close()
-			return nil, nil, fmt.Errorf("%w: %w: %s", ErrNotFound, os.ErrNotExist, url.String())
-		}
-		return &pipeReadCloser{PipeReader: pr, stop: stop}, res.headers, nil
-	}
+	return &contextReadCloser{rc: rc, ctx: ctx, stop: stop}, headers, nil
 }
 
-type pipeReadCloser struct {
-	*io.PipeReader
+type contextReadCloser struct {
+	rc   io.ReadCloser
+	ctx  context.Context
 	stop func() bool
 }
 
-func (p *pipeReadCloser) Close() error {
-	if p.stop != nil {
-		p.stop()
+func (c *contextReadCloser) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
 	}
-	return p.PipeReader.Close()
+	return c.rc.Read(p)
+}
+
+func (c *contextReadCloser) Close() error {
+	if c.stop != nil {
+		c.stop()
+	}
+	return c.rc.Close()
+}
+
+func MustGet(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header) {
+	return MustRead(ctx, url)
+}
+
+func Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
+	return Read(ctx, url)
 }
 
 type walkerPaginator struct {
