@@ -307,7 +307,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 
 				wordRegex := regexp.MustCompile(`[a-zA-Z0-9]+`)
 
-				lineTask, linePipe := flowztkio.FromLines(reader, flowztkio.LineOptions{BatchSize: 1})
+				linePipe := flowztkio.Lines(reader, 1)
 
 				wordsPipe := flowztkflatmap.FlatMap(linePipe, func(line string) []string {
 					matches := wordRegex.FindAllString(line, -1)
@@ -345,7 +345,6 @@ func TestUnitPipelineScenarios(t *testing.T) {
 				sched := scheduler.New(scheduler.Options{
 					MaxRoutines: 4,
 				})
-				sched.Register(lineTask)
 				sched.Register(reduceTask)
 				sched.Register(topTask)
 				sched.Register(collector)
@@ -374,7 +373,7 @@ func TestUnitPipelineScenarios(t *testing.T) {
 			run: func(ctx context.Context, t *testing.T) {
 				reader := strings.NewReader("")
 
-				lineTask, linePipe := flowztkio.FromLines(reader, flowztkio.LineOptions{BatchSize: 1})
+				linePipe := flowztkio.Lines(reader, 1)
 
 				wordsPipe := flowztkflatmap.FlatMap(linePipe, func(line string) []string {
 					return strings.Fields(line)
@@ -427,7 +426,6 @@ func TestUnitPipelineScenarios(t *testing.T) {
 				sched := scheduler.New(scheduler.Options{
 					MaxRoutines: 4,
 				})
-				sched.Register(lineTask)
 				sched.Register(wrappedReduce)
 				sched.Register(wrappedTop)
 				sched.Register(wrappedCollector)

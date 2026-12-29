@@ -51,12 +51,8 @@ func RunPipeline(ctx context.Context, r io.Reader, opts PipelineOptions) ([]Word
 
 	start := time.Now()
 
-	// 1. Ingress: Stream lines from reader using cooperative worker task
-	lineTask, linePipe := flowztkio.FromLines(r, flowztkio.LineOptions{
-		BatchSize:      256,
-		BufferMinBytes: 64 * 1024,
-		BufferMaxBytes: 8 * 1024 * 1024,
-	})
+	// 1. Ingress: Stream lines from reader using pure pull pipe
+	linePipe := flowztkio.Lines(r, 256)
 
 	// 2. Tokenize lines into lowercase (word, 1) KV pairs
 	kvPipe := flowztkflatmap.FlatMap(linePipe, func(line string) []flowztkkey.KV[string, int] {
@@ -101,7 +97,7 @@ func RunPipeline(ctx context.Context, r io.Reader, opts PipelineOptions) ([]Word
 	sched := scheduler.New(scheduler.Options{
 		MaxRoutines: opts.Routines,
 	})
-	sched.Register(lineTask, reduceTask, topTask, collector)
+	sched.Register(reduceTask, topTask, collector)
 
 	if err := sched.Run(ctx); err != nil {
 		return nil, 0, fmt.Errorf("scheduler run: %w", err)

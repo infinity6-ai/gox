@@ -45,7 +45,8 @@ flowz/
 ├── monitor/              # Monitoring exporters (e.g. live console dashboard)
 │
 ├── flowzio/              # io.Reader / io.Writer streaming bridges and auto-discovery
-│   └── flowziospec/      # Streaming contracts: Source[T], Sink[T], Encoder[T], Decoder[T], Decorators
+│   ├── flowziospec/      # Streaming contracts: Source[T], StreamDecoder[T], Encoder[T], Decoder[T], Decorators
+│   └── flowziochunk/     # Pure raw byte Chunk and pull-based io.ReadCloser adapters
 │
 ├── flowztk/              # Toolkit of Pipe transforms and runnable task.Task stages (operators, I/O bridges, aggregations)
 ├── adapter/              # Concrete pipe adapters (e.g. slice, channel)
@@ -114,12 +115,12 @@ For reading and writing continuous streams (files on disk, cloud storage objects
                          ▼
 ┌────────────────────────────────────────────────────────┐
 │ 3. Format Decoder Layer                                │
-│    format decoder ──► pushes typed items to Sink[T]    │
+│    format decoder ──► yields typed StreamDecoder[T]    │
 └────────────────────────────────────────────────────────┘
 ```
 
 #### Functional Contracts ([`flowziospec`](flowzio/flowziospec/flowziospec.go))
-- **`Source[T]` / `Sink[T]`:** Decoupled pull-based element generators (`Source[T]`) and push-based element consumers (`Sink[T]`). Early termination is signaled using `ErrStop`.
+- **`Source[T]` / `StreamDecoder[T]`:** Pure pull-based element generators (`Source[T]`) and streaming decoders (`StreamDecoder[T]`). Consumers pull batches directly into caller-provided slices without background goroutines or channels.
 - **`Encoder[T]` / `Decoder[T]`:** Format serialization bridges mapping typed elements between streams and readers/writers.
 - **`WriterDecorator` / `ReaderDecorator`:** Middleware wrapping `io.Writer` and `io.Reader` (e.g. transparent compression, encryption).
 - **Extension Auto-Discovery:** [`flowzio.ByExt[T]`](flowzio/flowzio_registry.go) and [`flowzio.MustByExt[T]`](flowzio/flowzio_registry.go) recursively resolve decorators and format coders by peeling filename extensions right-to-left, automatically prepending high-throughput buffered I/O.

@@ -3,13 +3,10 @@ package flowziondjson_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"testing"
 
-	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziondjson"
-	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,16 +44,24 @@ func TestUnitNDJSONRoundTrip(t *testing.T) {
 		err := encoder(ctx, source, &buf)
 		require.NoError(t, err)
 
-		// 3. Decode from buffer into sink
-		decoded := []userRecord{}
-		sink := func(ctx context.Context, values ...userRecord) error {
-			decoded = append(decoded, values...)
-			return nil
-		}
-
+		// 3. Decode from buffer via pull StreamDecoder
 		decoder := flowziondjson.Decoder[userRecord]()
-		err = decoder(ctx, &buf, sink)
+		stream, err := decoder(&buf)
 		require.NoError(t, err)
+		defer stream.Close()
+
+		decoded := []userRecord{}
+		readBuf := make([]userRecord, 2)
+		for {
+			n, rErr := stream.Read(ctx, readBuf)
+			if n > 0 {
+				decoded = append(decoded, readBuf[:n]...)
+			}
+			if rErr == io.EOF {
+				break
+			}
+			require.NoError(t, rErr)
+		}
 		require.Equal(t, s.items, decoded)
 	}
 
@@ -79,11 +84,11 @@ func TestUnitNDJSONRoundTrip(t *testing.T) {
 	})
 }
 
-func TestUnitNDJSONEarlyStop(t *testing.T) {
+func TestUnitNDJSONPartialRead(t *testing.T) {
 	type testScenario struct {
 		name      string
 		total     int
-		stopAfter int
+		readCount int
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -95,36 +100,23 @@ func TestUnitNDJSONEarlyStop(t *testing.T) {
 			buf.WriteString(`{"id":` + string(rune('0'+i)) + `,"name":"user"}` + "\n")
 		}
 
-		// Sink stops after stopAfter items
-		var received []userRecord
-		written := 0
-		sink := func(ctx context.Context, values ...userRecord) error {
-			for _, v := range values {
-				received = append(received, v)
-				written++
-				if written >= s.stopAfter {
-					return &flowziospec.ErrStop{Written: optionalz.Present(written)}
-				}
-			}
-			return nil
-		}
-
 		decoder := flowziondjson.Decoder[userRecord]()
-		err := decoder(ctx, &buf, sink)
+		stream, err := decoder(&buf)
+		require.NoError(t, err)
 
-		var stopErr *flowziospec.ErrStop
-		require.Error(t, err)
-		require.True(t, errors.As(err, &stopErr))
-		require.NotNil(t, stopErr.Written)
-		require.Equal(t, s.stopAfter, stopErr.Written.Must())
-		require.Equal(t, s.stopAfter, len(received))
+		// Read only readCount items then close
+		received := make([]userRecord, s.readCount)
+		n, err := stream.Read(ctx, received)
+		require.NoError(t, err)
+		require.Equal(t, s.readCount, n)
+		require.NoError(t, stream.Close())
 	}
 
-	t.Run("stop_at_second_item", func(t *testing.T) {
+	t.Run("read_partial_items", func(t *testing.T) {
 		check(t, testScenario{
-			name:      "stop early at 2 items out of 5",
+			name:      "read only 2 items out of 5",
 			total:     5,
-			stopAfter: 2,
+			readCount: 2,
 		})
 	})
 }

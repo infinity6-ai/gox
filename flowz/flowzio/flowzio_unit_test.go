@@ -62,14 +62,22 @@ func TestUnitPipeIOSerializerDeserializer(t *testing.T) {
 			flowziogzip.ReaderDecorator(),
 		)
 
-		decoded := []sampleEvent{}
-		sink := func(ctx context.Context, values ...sampleEvent) error {
-			decoded = append(decoded, values...)
-			return nil
-		}
-
-		err = deserializer.Deserial(ctx, bytes.NewReader(data), sink)
+		stream, err := deserializer.Deserial(bytes.NewReader(data))
 		require.NoError(t, err)
+		defer stream.Close()
+
+		var decoded []sampleEvent
+		readBuf := make([]sampleEvent, 2)
+		for {
+			n, rErr := stream.Read(ctx, readBuf)
+			if n > 0 {
+				decoded = append(decoded, readBuf[:n]...)
+			}
+			if rErr == io.EOF {
+				break
+			}
+			require.NoError(t, rErr)
+		}
 		require.Equal(t, s.events, decoded)
 	}
 
@@ -130,14 +138,22 @@ func TestUnitPipeIORegistryByExt(t *testing.T) {
 			require.Equal(t, []byte{0x1F, 0x8B}, buf.Bytes()[:2])
 		}
 
-		decoded := []sampleEvent{}
-		sink := func(ctx context.Context, values ...sampleEvent) error {
-			decoded = append(decoded, values...)
-			return nil
-		}
-
-		err = serial.Deserializer.Deserial(ctx, bytes.NewReader(buf.Bytes()), sink)
+		stream, err := serial.Deserializer.Deserial(bytes.NewReader(buf.Bytes()))
 		require.NoError(t, err)
+		defer stream.Close()
+
+		var decoded []sampleEvent
+		readBuf := make([]sampleEvent, 2)
+		for {
+			n, rErr := stream.Read(ctx, readBuf)
+			if n > 0 {
+				decoded = append(decoded, readBuf[:n]...)
+			}
+			if rErr == io.EOF {
+				break
+			}
+			require.NoError(t, rErr)
+		}
 		require.Equal(t, events, decoded)
 	}
 
@@ -270,17 +286,17 @@ func TestUnitPipeIOCustomRegistration(t *testing.T) {
 					}
 				}
 			},
-			Decoder: func(ctx context.Context, r io.Reader, sink flowziospec.Sink[customItem]) error {
+			Decoder: func(r io.Reader) (flowziospec.StreamDecoder[customItem], error) {
 				data, err := io.ReadAll(r)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				raw := string(data)
 				// Strip ITEM: and \n
 				if len(raw) >= 6 && raw[:5] == "ITEM:" {
 					raw = raw[5 : len(raw)-1]
 				}
-				return sink(ctx, customItem{Value: raw})
+				return &customItemStream[customItem]{val: customItem{Value: raw}}, nil
 			},
 		}
 
@@ -348,21 +364,40 @@ func TestUnitPipeIOCustomRegistration(t *testing.T) {
 		require.Contains(t, wire.String(), "HEADER\n")
 		require.Contains(t, wire.String(), "ITEM:hello_custom\n")
 
-		var decoded []customItem
-		sink := func(ctx context.Context, values ...customItem) error {
-			decoded = append(decoded, values...)
-			return nil
-		}
-
-		err = serial.Deserializer.Deserial(ctx, bytes.NewReader(wire.Bytes()), sink)
+		stream, err := serial.Deserializer.Deserial(bytes.NewReader(wire.Bytes()))
 		require.NoError(t, err)
-		require.Len(t, decoded, 1)
+		defer stream.Close()
+
+		decoded := make([]customItem, 1)
+		n, err := stream.Read(ctx, decoded)
+		if err != io.EOF {
+			require.NoError(t, err)
+		}
+		require.Equal(t, 1, n)
 		require.Equal(t, original, decoded[0])
 	}
 
 	t.Run("custom_decorator_and_coder_registration", func(t *testing.T) {
 		check(t, testScenario{name: "register, retrieve, and round-trip custom decorator and coder"})
 	})
+}
+
+type customItemStream[T any] struct {
+	val  T
+	done bool
+}
+
+func (s *customItemStream[T]) Read(ctx context.Context, values []T) (int, error) {
+	if s.done || len(values) == 0 {
+		return 0, io.EOF
+	}
+	values[0] = s.val
+	s.done = true
+	return 1, io.EOF
+}
+
+func (s *customItemStream[T]) Close() error {
+	return nil
 }
 
 func TestUnitPipeIORegistryErrors(t *testing.T) {
@@ -433,16 +468,15 @@ func TestUnitPipeIODeferzDecoratorCleanup(t *testing.T) {
 			return nil, io.ErrUnexpectedEOF
 		}
 
-		decoder := func(ctx context.Context, r io.Reader, sink flowziospec.Sink[string]) error {
-			return nil
+		decoder := func(r io.Reader) (flowziospec.StreamDecoder[string], error) {
+			return nil, nil
 		}
 
 		deserial := flowzio.NewDeserial(decoder, dec1, dec2)
-		err := deserial.Deserial(context.Background(), bytes.NewReader([]byte("data")), func(ctx context.Context, values ...string) error {
-			return nil
-		})
+		stream, err := deserial.Deserial(bytes.NewReader([]byte("data")))
 		require.Error(t, err)
-		require.True(t, tc.closed, "deferz must close earlier decorator reader on subsequent decorator wrap failure")
+		require.Nil(t, stream)
+		require.True(t, tc.closed, "must close earlier decorator reader on subsequent decorator wrap failure")
 	})
 
 	t.Run("deserializer_decoder_error_closes_decorator", func(t *testing.T) {
@@ -451,16 +485,15 @@ func TestUnitPipeIODeferzDecoratorCleanup(t *testing.T) {
 			return tc, nil
 		}
 
-		decoder := func(ctx context.Context, r io.Reader, sink flowziospec.Sink[string]) error {
-			return io.ErrClosedPipe
+		decoder := func(r io.Reader) (flowziospec.StreamDecoder[string], error) {
+			return nil, io.ErrClosedPipe
 		}
 
 		deserial := flowzio.NewDeserial(decoder, dec)
-		err := deserial.Deserial(context.Background(), bytes.NewReader([]byte("data")), func(ctx context.Context, values ...string) error {
-			return nil
-		})
+		stream, err := deserial.Deserial(bytes.NewReader([]byte("data")))
 		require.Error(t, err)
-		require.True(t, tc.closed, "deferz must close decorator reader when decoder returns error")
+		require.Nil(t, stream)
+		require.True(t, tc.closed, "must close decorator reader when decoder returns error")
 	})
 
 	t.Run("serializer_decorator_wrap_error_closes_earlier_decorator", func(t *testing.T) {

@@ -1,6 +1,7 @@
 package fsz
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,10 +11,16 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/commonz/encz/enczb64"
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 )
+
+type limitReadCloser struct {
+	io.Reader
+	io.Closer
+}
 
 func providerFile() FsProvider {
 	return &fileFs{}
@@ -81,6 +88,10 @@ func (ff *fileFs) Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*Fil
 		return nil, nil, fmt.Errorf("failed to open file %s: %w", p, err)
 	}
 
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+	dfz.Add(func() { _ = file.Close() })
+
 	stat := &FileStat{
 		Typ:       TypFile,
 		Url:       url,
@@ -90,7 +101,28 @@ func (ff *fileFs) Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*Fil
 		Headers:   make(http.Header),
 	}
 
-	return stat, file, nil
+	var rc io.ReadCloser = file
+
+	if opts.Range != nil {
+		if opts.Range.Offset > 0 {
+			if _, err := file.Seek(int64(opts.Range.Offset), io.SeekStart); err != nil {
+				return nil, nil, fmt.Errorf("failed to seek to offset %d for %s: %w", opts.Range.Offset, p, err)
+			}
+		}
+
+		if limit, ok := opts.Range.Length.Get(); ok {
+			if limit == 0 {
+				return stat, io.NopCloser(bytes.NewReader(nil)), nil
+			}
+			rc = &limitReadCloser{
+				Reader: io.LimitReader(file, int64(limit)),
+				Closer: file,
+			}
+		}
+	}
+
+	dfz.Detach()
+	return stat, rc, nil
 }
 
 func (ff *fileFs) Delete(ctx context.Context, url *urlz.Url, opts DeleteOptions) error {

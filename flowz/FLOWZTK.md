@@ -27,7 +27,8 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztkfszfind`** | `Find` | **`genflowz.New`** | Pure pull-based recursive directory finder streaming local disk (`file://`) and cloud (`gs://`) into `Pipe[*fsz.FileStat]` without background goroutines |
 | **`flowztkfszreadchunk`** | `New` | **`flowztktransform.New`** | Pull-based streaming chunk reader from `Pipe[*urlz.Url]` via `fsz.Read` |
-| **`flowztkdeserial`** | `New` | **`flowztktransform.New`** | Pull-based byte chunk deserializer converting `Pipe[Chunk]` into `Pipe[T]` with per-URL format auto-discovery |
+| **`flowztkdeserial`** | `New` | **`flowztktransform.New`** | Pull-based byte chunk deserializer converting `Pipe[flowztkfszreadchunk.Chunk]` into `Pipe[T]` with per-URL format auto-discovery |
+| **`flowztkfszreadtable`** | `Read` | **`genflowz.New` + `flowztktransform.New`** | Pull-based partitioned table reader streaming typed `Element[T]` with File metadata and Hive partition keys |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkkey`** | `Map`, `KeyBy`, `KeyByOptional` | **`flowztktransform.New`** | Context- and error-aware key mapping and key extraction producing `KV[K, T]` pairs |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
@@ -61,7 +62,6 @@ These stages manage active background worker routines registered with and schedu
 | **`flowztkresplit`** | `Resplit`, `ResplitHash`, `ResplitBalance`, `ResplitRandom` | `task.Base` + `PipeWriter` | Re-partitions stream elements into $N$ output splits via hash, round-robin, or custom routing |
 | **`flowztktopn`** | `TopN`, `New` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
 | **`flowztkchan`** | `ToChan` | `task.Base` | Drains pipe elements into native Go receive channels (`chan<- T`) |
-| **`flowztkio`** | `FromLines` | `task.Base` + `PipeWriter` | Background I/O scanner pushing lines into an asynchronous buffered pipe |
 | **`flowztkcluster`** | `NewTask` | `task.Base` + Frame IO | Distributes work splits over network frames to remote cluster workers |
 | **`flowztkcloudrun`** | `NewTask` | `task.Base` + HTTP/2 | Dispatches work splits over HTTP to Google Cloud Run instances |
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 )
 
@@ -31,36 +30,76 @@ func (me *Deserializer[T]) Decorate(decorators ...flowziospec.ReaderDecorator) *
 	}
 }
 
-// Deserial streams bytes from r through ReaderDecorators, parses them via decoder, and pushes items to sink.
-func (me *Deserializer[T]) Deserial(ctx context.Context, r io.Reader, sink flowziospec.Sink[T]) error {
+// Deserial prepares a pull-based StreamDecoder that streams bytes from r through ReaderDecorators
+// and parses them via the underlying Decoder.
+func (me *Deserializer[T]) Deserial(r io.Reader) (flowziospec.StreamDecoder[T], error) {
 	if me == nil || me.decoder == nil {
-		return fmt.Errorf("deserializer decoder is nil")
-	}
-	if sink == nil {
-		return fmt.Errorf("sink is nil")
+		return nil, fmt.Errorf("deserializer decoder is nil")
 	}
 	if r == nil {
-		return fmt.Errorf("reader is nil")
+		return nil, fmt.Errorf("reader is nil")
 	}
 
-	dfz := deferz.New(ctx)
-	defer dfz.Close()
+	var closers []io.Closer
+	cleanup := func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			_ = closers[i].Close()
+		}
+	}
 
 	for _, wrap := range me.decorators {
 		reader, err := wrap(r)
 		if err != nil {
-			return fmt.Errorf("decorator failed: %w", err)
+			cleanup()
+			return nil, fmt.Errorf("decorator failed: %w", err)
 		}
 		if c, ok := reader.(io.Closer); ok {
-			dfz.AddCloserS(c)
+			closers = append(closers, c)
 		}
 		r = reader
 	}
 
-	if err := me.decoder(ctx, r, sink); err != nil {
-		return fmt.Errorf("decoder failed: %w", err)
+	stream, err := me.decoder(r)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("decoder failed: %w", err)
 	}
-	return nil
+
+	return &compositeStreamDecoder[T]{
+		inner:   stream,
+		closers: closers,
+	}, nil
+}
+
+type compositeStreamDecoder[T any] struct {
+	inner   flowziospec.StreamDecoder[T]
+	closers []io.Closer
+	closed  bool
+}
+
+func (c *compositeStreamDecoder[T]) Read(ctx context.Context, values []T) (int, error) {
+	if c.closed {
+		return 0, io.EOF
+	}
+	return c.inner.Read(ctx, values)
+}
+
+func (c *compositeStreamDecoder[T]) Close() error {
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+
+	var firstErr error
+	if err := c.inner.Close(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	for i := len(c.closers) - 1; i >= 0; i-- {
+		if err := c.closers[i].Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // NewDeserial constructs a Deserializer with decoder and optional ReaderDecorators.

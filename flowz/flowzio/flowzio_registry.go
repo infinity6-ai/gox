@@ -13,6 +13,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziogzip"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziondjson"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
+	"github.com/infinity6-ai/gox/flowz/flowzio/flowziotext"
 )
 
 type coderKey struct {
@@ -116,6 +117,8 @@ func GetCoderByName[T any](name string) (*flowziospec.Coder[T], error) {
 		return flowziocsv.NewCoder[T](flowziocsv.Options{}), nil
 	case "tsv":
 		return flowziocsv.NewCoder[T](flowziocsv.Options{Comma: optionalz.Present[rune]('\t')}), nil
+	case "txt", "text", "log", "lines":
+		return flowziotext.NewCoder[T](), nil
 	}
 
 	return nil, fmt.Errorf("coder not found for format %q and type %v", name, typ)

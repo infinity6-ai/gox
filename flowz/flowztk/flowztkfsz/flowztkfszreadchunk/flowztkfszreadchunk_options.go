@@ -6,25 +6,16 @@ import (
 	"net/http"
 
 	"github.com/infinity6-ai/gox/commonz/urlz"
+	"github.com/infinity6-ai/gox/flowz/flowzio/flowziochunk"
 )
 
 // Chunk represents a streamable slice of bytes bounded by a source URL.
 type Chunk struct {
 	// Url is the source URL this chunk was read from.
 	Url *urlz.Url
-	// Data contains the raw bytes read from the stream.
-	Data []byte
-	// Index is the 0-based sequence index of this chunk within the Url.
-	Index int
-	// Offset is the absolute byte offset of this chunk within the Url.
-	Offset int64
-	// IsLast is true if this chunk represents the final bytes before EOF.
-	IsLast bool
-}
 
-// Len returns the length of the chunk data.
-func (c Chunk) Len() int {
-	return len(c.Data)
+	// Chunk embeds the raw streamable byte slice and sequence metadata.
+	flowziochunk.Chunk
 }
 
 // Options configures the flowztkfszreadchunk streaming pipeline stages.
@@ -44,11 +35,8 @@ type Options struct {
 	// Handlers can:
 	//   - Return (rc, nil) to proceed reading normally.
 	//   - Return a decorated (wrappedRc, nil) to decompress, inspect, or transform the byte stream.
-	//   - Return (nil, nil) to skip reading this URL (any active non-nil rc will be safely closed).
-	//   - Return a fallback (fallbackRc, nil) when rc == nil to stream fallback content for missing files.
-	//   - Return (nil, err) to signal an error for this URL.
-	//
-	// If OnLoad is nil and a file is not found, it is treated as an open error and routed to OnError.
+	//   - Return (nil, nil) to skip reading this URL (any active non-nil rc will be closed).
+	//   - Return (nil, err) to trigger OnError.
 	OnLoad func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error)
 
 	// OnError optionally handles errors encountered when opening or reading a Url.

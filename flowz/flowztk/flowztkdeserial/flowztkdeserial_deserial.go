@@ -2,183 +2,33 @@ package flowztkdeserial
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowzio"
+	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
 )
 
 type splitDeserialState[T any] struct {
-	cancel  context.CancelFunc
-	doneCh  chan struct{}
-	itemCh  chan T
-	errMu   sync.Mutex
-	err     error
-	started sync.Once
-	closed  sync.Once
-}
-
-func newSplitDeserialState[T any](batchSize int) *splitDeserialState[T] {
-	return &splitDeserialState[T]{
-		itemCh: make(chan T, batchSize),
-		doneCh: make(chan struct{}),
-	}
-}
-
-func (s *splitDeserialState[T]) setErr(err error) {
-	s.errMu.Lock()
-	defer s.errMu.Unlock()
-	if s.err == nil {
-		s.err = err
-	}
-}
-
-func (s *splitDeserialState[T]) getErr() error {
-	s.errMu.Lock()
-	defer s.errMu.Unlock()
-	return s.err
-}
-
-func (s *splitDeserialState[T]) ensureStarted(ctx context.Context, fetch flowz.Fetch[flowztkfszreadchunk.Chunk], opts Options[T]) {
-	s.started.Do(func() {
-		baseCtx := context.WithoutCancel(ctx)
-		splitCtx, cancel := context.WithCancel(baseCtx)
-		s.cancel = cancel
-		go s.run(splitCtx, fetch, opts)
-	})
+	currentReader *urlChunkReader
+	currentStream flowziospec.StreamDecoder[T]
+	currentUrl    *urlz.Url
+	stashedChunk  *flowztkfszreadchunk.Chunk
 }
 
 func (s *splitDeserialState[T]) close() {
-	s.closed.Do(func() {
-		if s.cancel != nil {
-			s.cancel()
-		}
-		if s.doneCh != nil {
-			// Fast-drain itemCh if worker is blocked on sending
-			go func() {
-				for range s.itemCh {
-				}
-			}()
-			<-s.doneCh
-		}
-	})
-}
-
-func (s *splitDeserialState[T]) run(ctx context.Context, fetch flowz.Fetch[flowztkfszreadchunk.Chunk], opts Options[T]) {
-	defer close(s.itemCh)
-	defer close(s.doneCh)
-
-	var stashedChunk *flowztkfszreadchunk.Chunk
-	var chunkBuf [1]flowztkfszreadchunk.Chunk
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-
-		if stashedChunk == nil {
-			n, err := fetch(ctx, chunkBuf[:], 1)
-			if err == io.EOF && n == 0 {
-				return
-			}
-			if err != nil && err != io.EOF {
-				s.setErr(fmt.Errorf("deserial fetch chunk: %w", err))
-				return
-			}
-			if n == 0 {
-				continue
-			}
-			stashedChunk = &chunkBuf[0]
-		}
-
-		u := stashedChunk.Url
-
-		deserializer, err := resolveDeserializer(ctx, u, opts)
-		if err != nil {
-			if opts.OnError != nil {
-				handledErr := opts.OnError(u, err)
-				if handledErr == nil {
-					stashedChunk, err = drainRemainingChunks(ctx, fetch, u, stashedChunk)
-					if err != nil {
-						s.setErr(fmt.Errorf("deserial drain chunks for %v: %w", u, err))
-						return
-					}
-					continue
-				}
-				s.setErr(fmt.Errorf("resolve deserializer for %v: %w", u, handledErr))
-				return
-			}
-			s.setErr(fmt.Errorf("resolve deserializer for %v: %w", u, err))
-			return
-		}
-
-		reader := &urlChunkReader{
-			ctx:        ctx,
-			fetch:      fetch,
-			url:        u,
-			firstChunk: stashedChunk,
-		}
-		stashedChunk = nil
-
-		sink := func(sinkCtx context.Context, values ...T) error {
-			for _, val := range values {
-				select {
-				case <-sinkCtx.Done():
-					return sinkCtx.Err()
-				case <-ctx.Done():
-					return ctx.Err()
-				case s.itemCh <- val:
-				}
-			}
-			return nil
-		}
-
-		err = deserializer.Deserial(ctx, reader, sink)
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return
-			}
-			if opts.OnError != nil {
-				handledErr := opts.OnError(u, err)
-				if handledErr == nil {
-					if !reader.hitEOF {
-						stashedChunk, err = drainRemainingChunks(ctx, fetch, u, nil)
-						if err != nil {
-							s.setErr(fmt.Errorf("deserial drain chunks for %v: %w", u, err))
-							return
-						}
-					} else {
-						stashedChunk = reader.stashedNext
-					}
-					continue
-				}
-				s.setErr(fmt.Errorf("deserial %v: %w", u, handledErr))
-				return
-			}
-			s.setErr(fmt.Errorf("deserial %v: %w", u, err))
-			return
-		}
-
-		if !reader.hitEOF {
-			stashedChunk, err = drainRemainingChunks(ctx, fetch, u, nil)
-			if err != nil {
-				s.setErr(fmt.Errorf("deserial drain chunks for %v: %w", u, err))
-				return
-			}
-		} else {
-			stashedChunk = reader.stashedNext
-		}
+	if s.currentStream != nil {
+		_ = s.currentStream.Close()
+		s.currentStream = nil
 	}
+	s.currentReader = nil
+	s.stashedChunk = nil
 }
 
 type urlChunkReader struct {
@@ -310,18 +160,13 @@ func New[T any](in flowz.Pipe[flowztkfszreadchunk.Chunk], opts Options[T]) flowz
 		}
 	}
 
-	batchSize := opts.BatchSize
-	if batchSize <= 0 {
-		batchSize = 256
-	}
-
 	return flowztktransform.New(in, flowztktransform.Options[flowztkfszreadchunk.Chunk, T, *splitDeserialState[T], any]{
 		Name: name,
 		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[any], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitDeserialState[T]]) (int, error) {
 			for i := range out {
 				out[i] = flowztktransform.SplitConfig[*splitDeserialState[T]]{
 					ElementTotal: optionalz.Empty[int](),
-					State:        newSplitDeserialState[T](batchSize),
+					State:        &splitDeserialState[T]{},
 				}
 			}
 			return len(out), nil
@@ -331,40 +176,109 @@ func New[T any](in flowz.Pipe[flowztkfszreadchunk.Chunk], opts Options[T]) flowz
 				return 0, fmt.Errorf("deserial emit context: %w", err)
 			}
 			s := state.State
-			s.ensureStarted(ctx, state.Fetch, opts)
 
 			written := 0
 			for written < len(out) {
-				if written > 0 {
-					select {
-					case val, ok := <-s.itemCh:
-						if ok {
-							out[written] = val
-							written++
+				if s.currentStream == nil {
+					if s.stashedChunk == nil {
+						var chunkBuf [1]flowztkfszreadchunk.Chunk
+						n, err := state.Fetch(ctx, chunkBuf[:], 1)
+						if err == io.EOF && n == 0 {
+							if written > 0 {
+								return written, nil
+							}
+							return 0, io.EOF
+						}
+						if err != nil && err != io.EOF {
+							return written, fmt.Errorf("deserial fetch chunk: %w", err)
+						}
+						if n == 0 {
 							continue
 						}
-						if err := s.getErr(); err != nil {
-							return written, err
-						}
-						return written, nil
-					default:
-						return written, nil
+						s.stashedChunk = &chunkBuf[0]
 					}
+
+					u := s.stashedChunk.Url
+					deserializer, err := resolveDeserializer(ctx, u, opts)
+					if err != nil {
+						if opts.OnError != nil {
+							handledErr := opts.OnError(u, err)
+							if handledErr == nil {
+								s.stashedChunk, err = drainRemainingChunks(ctx, state.Fetch, u, s.stashedChunk)
+								if err != nil {
+									return written, fmt.Errorf("deserial drain chunks for %v: %w", u, err)
+								}
+								continue
+							}
+							return written, fmt.Errorf("resolve deserializer for %v: %w", u, handledErr)
+						}
+						return written, fmt.Errorf("resolve deserializer for %v: %w", u, err)
+					}
+
+					reader := &urlChunkReader{
+						ctx:        ctx,
+						fetch:      state.Fetch,
+						url:        u,
+						firstChunk: s.stashedChunk,
+					}
+					s.stashedChunk = nil
+
+					stream, err := deserializer.Deserial(reader)
+					if err != nil {
+						if opts.OnError != nil {
+							handledErr := opts.OnError(u, err)
+							if handledErr == nil {
+								if !reader.hitEOF {
+									s.stashedChunk, err = drainRemainingChunks(ctx, state.Fetch, u, nil)
+									if err != nil {
+										return written, fmt.Errorf("deserial drain chunks for %v: %w", u, err)
+									}
+								} else {
+									s.stashedChunk = reader.stashedNext
+								}
+								continue
+							}
+							return written, fmt.Errorf("deserial init %v: %w", u, handledErr)
+						}
+						return written, fmt.Errorf("deserial init %v: %w", u, err)
+					}
+
+					s.currentReader = reader
+					s.currentStream = stream
+					s.currentUrl = u
 				}
 
-				select {
-				case <-ctx.Done():
-					return 0, fmt.Errorf("deserial emit context: %w", ctx.Err())
-				case val, ok := <-s.itemCh:
-					if ok {
-						out[written] = val
-						written++
-						continue
+				n, err := s.currentStream.Read(ctx, out[written:])
+				if n > 0 {
+					written += n
+				}
+				if err == io.EOF {
+					_ = s.currentStream.Close()
+					s.currentStream = nil
+					s.stashedChunk = s.currentReader.stashedNext
+					s.currentReader = nil
+					continue
+				}
+				if err != nil {
+					if opts.OnError != nil {
+						handledErr := opts.OnError(s.currentUrl, err)
+						if handledErr == nil {
+							_ = s.currentStream.Close()
+							s.currentStream = nil
+							if !s.currentReader.hitEOF {
+								s.stashedChunk, err = drainRemainingChunks(ctx, state.Fetch, s.currentUrl, nil)
+								if err != nil {
+									return written, fmt.Errorf("deserial drain chunks for %v: %w", s.currentUrl, err)
+								}
+							} else {
+								s.stashedChunk = s.currentReader.stashedNext
+							}
+							s.currentReader = nil
+							continue
+						}
+						return written, fmt.Errorf("deserial %v: %w", s.currentUrl, handledErr)
 					}
-					if err := s.getErr(); err != nil {
-						return 0, err
-					}
-					return 0, io.EOF
+					return written, fmt.Errorf("deserial %v: %w", s.currentUrl, err)
 				}
 			}
 			return written, nil

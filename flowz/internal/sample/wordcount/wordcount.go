@@ -44,10 +44,8 @@ func Run(ctx context.Context, in flowz.Pipe[string], opts Options) ([]WordCount,
 
 // RunStream streams lines from reader into the declarative WordCount pipeline and returns ranked results.
 func RunStream(ctx context.Context, reader io.Reader, opts Options) ([]WordCount, error) {
-	lineTask, linePipe := flowztkio.FromLines(reader, flowztkio.LineOptions{
-		BatchSize: batchSize,
-	})
-	return runPipeline(ctx, lineTask, linePipe)
+	linePipe := flowztkio.Lines(reader, batchSize)
+	return runPipeline(ctx, nil, linePipe)
 }
 
 // Print streams lines from reader, runs word count, and prints the top 10 ranked results to w.
