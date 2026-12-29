@@ -33,7 +33,34 @@ type FileStat struct {
 	Etag        string       `json:"etag"`
 	CreatedAt   *time.Time   `json:"created_at"`
 	UpdatedAt   *time.Time   `json:"updated_at"`
+	Headers     http.Header  `json:"headers,omitempty"`
 }
+
+type GetOptions struct{}
+
+type StatOptions struct{}
+
+type UploadOptions struct {
+	Headers     http.Header
+	ContentType string
+}
+
+type DeleteOptions struct{}
+
+type CopyOptions struct{}
+
+type ListerOptions struct{}
+
+type FinderOptions struct{}
+
+type SignOptions struct {
+	Method   fszsignmethod.SignMethod
+	Duration time.Duration
+}
+
+type RmTreeOptions struct{}
+
+type MoveOptions struct{}
 
 type Walker struct {
 	StartCursor string
@@ -52,18 +79,18 @@ type Paginator interface {
 }
 
 type FsProvider interface {
-	Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error)
-	Stat(ctx context.Context, url *urlz.Url) (*FileStat, error)
-	Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error
-	Delete(ctx context.Context, url *urlz.Url) error
+	Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error)
+	Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error)
+	Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error
+	Delete(ctx context.Context, url *urlz.Url, opts DeleteOptions) error
 
-	Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error
+	Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts CopyOptions) error
 
-	Lister(ctx context.Context, prefix *urlz.Url, walker Walker) error
-	Finder(ctx context.Context, prefix *urlz.Url, walker Walker) error
+	Lister(ctx context.Context, prefix *urlz.Url, walker Walker, opts ListerOptions) error
+	Finder(ctx context.Context, prefix *urlz.Url, walker Walker, opts FinderOptions) error
 
-	Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error)
+	Sign(ctx context.Context, url *urlz.Url, opts SignOptions) (string, error)
 
-	RmTree(ctx context.Context, url *urlz.Url) error
-	Move(ctx context.Context, src *urlz.Url, dest *urlz.Url) error
+	RmTree(ctx context.Context, url *urlz.Url, opts RmTreeOptions) error
+	Move(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts MoveOptions) error
 }

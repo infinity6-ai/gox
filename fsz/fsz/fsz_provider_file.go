@@ -9,12 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/infinity6-ai/gox/commonz/encz/enczb64"
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
-	"github.com/infinity6-ai/gox/fsz/fsz/fszsignmethod"
 )
 
 func providerFile() FsProvider {
@@ -23,7 +21,7 @@ func providerFile() FsProvider {
 
 type fileFs struct{}
 
-func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
+func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error) {
 	p := url.Path.String()
 	info := filez.Stat(p)
 	if info == nil {
@@ -50,10 +48,11 @@ func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
 		Size:      size,
 		CreatedAt: filez.GetCreatedAt(p),
 		UpdatedAt: filez.GetUpdatedAt(p),
+		Headers:   make(http.Header),
 	}, nil
 }
 
-func (ff *fileFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
+func (ff *fileFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
 	p := url.Path.String()
 	if err := filez.CreateParentDirs(p); err != nil {
 		return fmt.Errorf("failed to create parent directories for %s: %w", p, err)
@@ -64,7 +63,10 @@ func (ff *fileFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header
 	return nil
 }
 
-func (ff *fileFs) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
+func (ff *fileFs) Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	p := url.Path.String()
 	info := filez.Stat(p)
 	if info == nil {
@@ -79,10 +81,19 @@ func (ff *fileFs) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.H
 		return nil, nil, fmt.Errorf("failed to open file %s: %w", p, err)
 	}
 
-	return file, make(http.Header), nil
+	stat := &FileStat{
+		Typ:       TypFile,
+		Url:       url,
+		Size:      uint64(info.Size()),
+		CreatedAt: filez.GetCreatedAt(p),
+		UpdatedAt: filez.GetUpdatedAt(p),
+		Headers:   make(http.Header),
+	}
+
+	return stat, file, nil
 }
 
-func (ff *fileFs) Delete(ctx context.Context, url *urlz.Url) error {
+func (ff *fileFs) Delete(ctx context.Context, url *urlz.Url, opts DeleteOptions) error {
 	p := url.Path.String()
 	return filez.Remove(p)
 }
@@ -167,7 +178,7 @@ func (c *filePageCollector) Finish() error {
 }
 
 // Lister implements real performant directory listing
-func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) error {
+func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker, opts ListerOptions) error {
 	if walker.Pager == nil {
 		return nil
 	}
@@ -242,7 +253,7 @@ func (ff *fileFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker) e
 }
 
 // Finder implements real performant recursive directory walking
-func (ff *fileFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker) error {
+func (ff *fileFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker, opts FinderOptions) error {
 	if walker.Pager == nil {
 		return nil
 	}
@@ -439,11 +450,11 @@ func shouldSkipDir(dirRelPath string, cursor string) bool {
 	return false
 }
 
-func (ff *fileFs) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
+func (ff *fileFs) Sign(ctx context.Context, url *urlz.Url, opts SignOptions) (string, error) {
 	return "", ErrUnsupportedOperation
 }
 
-func (ff *fileFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
+func (ff *fileFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts CopyOptions) error {
 	srcPath := src.Path.String()
 	destPath := dest.Path.String()
 
@@ -471,12 +482,12 @@ func (ff *fileFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error
 	return nil
 }
 
-func (ff *fileFs) RmTree(ctx context.Context, url *urlz.Url) error {
+func (ff *fileFs) RmTree(ctx context.Context, url *urlz.Url, opts RmTreeOptions) error {
 	p := url.Path.String()
 	return os.RemoveAll(p)
 }
 
-func (ff *fileFs) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
+func (ff *fileFs) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts MoveOptions) error {
 	srcPath := src.Path.String()
 	destPath := dest.Path.String()
 
