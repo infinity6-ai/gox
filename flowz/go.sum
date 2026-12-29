@@ -70,6 +70,8 @@ github.com/infinity6-ai/gox/commonz v0.0.106-0.20261228211944-7760e218f1cc h1:gY
 github.com/infinity6-ai/gox/commonz v0.0.106-0.20261228211944-7760e218f1cc/go.mod h1:MI8EHfraOs47bHfC0UevJp5fDn8ekwxRh69t5kMiiqA=
 github.com/infinity6-ai/gox/fsz v0.0.106-0.20261228211944-7760e218f1cc h1:UBcuYlzJBgkic9IsUdqHSS8rXsopJlH/UwKlnwtakTM=
 github.com/infinity6-ai/gox/fsz v0.0.106-0.20261228211944-7760e218f1cc/go.mod h1:9e44oxcBxSXDqPBVsVexh4wjR0NxdxNemziUit7OWF0=
+github.com/infinity6-ai/gox/msgz v0.0.106-0.20261228211944-7760e218f1cc h1:ijND229kSSd401dGJAuOTy/e1X6JJXgsHFduqbqDSZU=
+github.com/infinity6-ai/gox/msgz v0.0.106-0.20261228211944-7760e218f1cc/go.mod h1:3uRYaXD1uDLWnO1KSaQBztFsaCrNkvwtc+WPkSR+6cc=
 github.com/infinity6-ai/gox/versionz v0.0.105 h1:HBWZd+Ieho7Yn/nXVW15g8P51O8Fzmg8P8VPmsnZg+Y=
 github.com/infinity6-ai/gox/versionz v0.0.105/go.mod h1:/wIO1egpVS5CZ8hdbGDIeItr54luGEOcqcb7TnMUqsY=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
