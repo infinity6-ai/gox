@@ -1,4 +1,4 @@
-package flowztkfszread
+package flowztkfszreadchunk
 
 import (
 	"context"
@@ -26,7 +26,7 @@ func (c Chunk) Len() int {
 	return len(c.Data)
 }
 
-// Options configures the flowztkfszread streaming pipeline stages.
+// Options configures the flowztkfszreadchunk streaming pipeline stages.
 type Options struct {
 	// ChunkSize specifies the maximum size of each byte chunk.
 	// Defaults to 64KB (65536 bytes) if <= 0.

@@ -9,7 +9,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
-	"github.com/infinity6-ai/gox/flowz/flowztk/fsz/flowztkfszfind"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszfind"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 	"github.com/stretchr/testify/require"

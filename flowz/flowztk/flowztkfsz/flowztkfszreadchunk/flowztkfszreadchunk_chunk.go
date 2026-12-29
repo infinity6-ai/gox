@@ -1,4 +1,4 @@
-package flowztkfszread
+package flowztkfszreadchunk
 
 import (
 	"context"
@@ -26,6 +26,11 @@ type splitChunkState struct {
 }
 
 const defaultChunkSize = 64 * 1024
+
+// New reads a stream of *urlz.Url elements and lazily produces Chunk objects containing raw bytes.
+func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
+	return Chunks(in, opts)
+}
 
 // Chunks reads a stream of *urlz.Url elements and lazily produces Chunk objects containing raw bytes.
 func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
