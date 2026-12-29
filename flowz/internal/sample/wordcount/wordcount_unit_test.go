@@ -101,14 +101,22 @@ func TestUnitWordCountSerialization(t *testing.T) {
 			{Word: "beta", Count: 50},
 			{Word: "gamma", Count: 25},
 		}
-		var decoded []WordCount
-		sink := func(ctx context.Context, values ...WordCount) error {
-			decoded = append(decoded, values...)
-			return nil
-		}
-
-		err = serial.Deserializer.Deserial(ctx, bytes.NewReader(buf.Bytes()), sink)
+		stream, err := serial.Deserializer.Deserial(bytes.NewReader(buf.Bytes()))
 		require.NoError(t, err)
+		defer stream.Close()
+
+		var decoded []WordCount
+		readBuf := make([]WordCount, 10)
+		for {
+			n, rErr := stream.Read(ctx, readBuf)
+			if n > 0 {
+				decoded = append(decoded, readBuf[:n]...)
+			}
+			if rErr == io.EOF {
+				break
+			}
+			require.NoError(t, rErr)
+		}
 		require.Equal(t, results, decoded)
 	}
 

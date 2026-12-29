@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
-	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,14 +52,22 @@ func TestUnitCsvRoundTrip(t *testing.T) {
 
 		// 2. Decode
 		dec := Decoder[userRow](s.opts)
-		var decoded []userRow
-		sink := func(ctx context.Context, values ...userRow) error {
-			decoded = append(decoded, values...)
-			return nil
-		}
-
-		err = dec(ctx, &buf, sink)
+		stream, err := dec(&buf)
 		require.NoError(t, err)
+		defer stream.Close()
+
+		var decoded []userRow
+		readBuf := make([]userRow, 2)
+		for {
+			n, rErr := stream.Read(ctx, readBuf)
+			if n > 0 {
+				decoded = append(decoded, readBuf[:n]...)
+			}
+			if rErr == io.EOF {
+				break
+			}
+			require.NoError(t, rErr)
+		}
 		require.Equal(t, s.expected, decoded)
 	}
 
@@ -102,7 +109,7 @@ func TestUnitCsvRoundTrip(t *testing.T) {
 	})
 }
 
-func TestUnitCsvErrStop(t *testing.T) {
+func TestUnitCsvPartialRead(t *testing.T) {
 	type testScenario struct {
 		name      string
 		stopAfter int
@@ -133,19 +140,14 @@ func TestUnitCsvErrStop(t *testing.T) {
 
 		// Decode with early stop
 		dec := Decoder[userRow](Options{})
-		var collected []userRow
-		sink := func(ctx context.Context, values ...userRow) error {
-			collected = append(collected, values...)
-			if len(collected) >= s.stopAfter {
-				written := len(collected)
-				return &flowziospec.ErrStop{Written: optionalz.Present(written)}
-			}
-			return nil
-		}
-
-		err = dec(ctx, &buf, sink)
+		stream, err := dec(&buf)
 		require.NoError(t, err)
-		require.Equal(t, s.wantCount, len(collected))
+		defer stream.Close()
+
+		collected := make([]userRow, s.stopAfter)
+		n, err := stream.Read(ctx, collected)
+		require.NoError(t, err)
+		require.Equal(t, s.wantCount, n)
 	}
 
 	t.Run("Early stop after 1 item out of 5", func(t *testing.T) {
@@ -184,11 +186,12 @@ func TestUnitCsvContextCancellation(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 
 		dec := Decoder[userRow](Options{})
-		sink := func(ctx context.Context, values ...userRow) error {
-			return nil
-		}
+		stream, err := dec(bytes.NewReader([]byte("id,name,email\n1,Alice,a@b.com\n")))
+		require.NoError(t, err)
+		defer stream.Close()
 
-		err = dec(ctx, bytes.NewReader([]byte("id,name,email\n1,Alice,a@b.com\n")), sink)
+		dst := make([]userRow, 1)
+		_, err = stream.Read(ctx, dst)
 		require.ErrorIs(t, err, context.Canceled)
 	}
 
