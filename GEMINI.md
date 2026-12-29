@@ -73,6 +73,12 @@ func TestUnitMyFunction(t *testing.T) {
 }
 ```
 
+## API Conventions
+
+### No Redundant Aliases or Overloads
+
+Never introduce redundant function aliases, convenience overloads, or alternative helper entry points (e.g. providing both `New` and a verb alias, or adding type-specialized wrappers like `*FromStat` or format-converting wrappers like `Bytes`). Each package or feature must expose exactly one focused, canonical entry point. Pipeline transformations and data conversions must be composed explicitly via standard primitives (such as `map` transformations) rather than multiplying API surface area.
+
 ## Error Handling Conventions
 
 When handling errors, every `err := ... if (err != nil) return err` must be encapsulated using `fmt.Errorf`. This ensures that errors provide more context as they propagate up the call stack, making debugging easier.

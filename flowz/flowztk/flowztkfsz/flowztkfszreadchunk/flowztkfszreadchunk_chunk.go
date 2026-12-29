@@ -11,7 +11,6 @@ import (
 	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
 	"github.com/infinity6-ai/gox/fsz/fsz"
 )
@@ -39,11 +38,6 @@ const defaultChunkSize = 64 * 1024
 
 // New reads a stream of *urlz.Url elements and lazily produces Chunk objects containing raw bytes.
 func New(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
-	return Chunks(in, opts)
-}
-
-// Chunks reads a stream of *urlz.Url elements and lazily produces Chunk objects containing raw bytes.
-func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 	chunkSize := opts.ChunkSize
 	if chunkSize <= 0 {
 		chunkSize = defaultChunkSize
@@ -280,30 +274,5 @@ func Chunks(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[Chunk] {
 				state.State.closeReader()
 			}
 		},
-	})
-}
-
-// ChunksFromStat is a convenience wrapper that extracts URLs from *fsz.FileStat elements and streams Chunks.
-func ChunksFromStat(in flowz.Pipe[*fsz.FileStat], opts Options) flowz.Pipe[Chunk] {
-	urls := flowztkmap.Map(in, func(s *fsz.FileStat) *urlz.Url {
-		if s == nil {
-			return nil
-		}
-		return s.Url
-	})
-	return Chunks(urls, opts)
-}
-
-// Bytes transforms a Pipe of *urlz.Url into a stream of raw byte slices, omitting chunk metadata.
-func Bytes(in flowz.Pipe[*urlz.Url], opts Options) flowz.Pipe[[]byte] {
-	return flowztkmap.Map(Chunks(in, opts), func(c Chunk) []byte {
-		return c.Data
-	})
-}
-
-// BytesFromStat is a convenience wrapper that extracts URLs from *fsz.FileStat elements and streams raw byte slices.
-func BytesFromStat(in flowz.Pipe[*fsz.FileStat], opts Options) flowz.Pipe[[]byte] {
-	return flowztkmap.Map(ChunksFromStat(in, opts), func(c Chunk) []byte {
-		return c.Data
 	})
 }
