@@ -391,6 +391,59 @@ func TestUnitChunkOnLoadNotFoundHalt(t *testing.T) {
 	require.Contains(t, err.Error(), "required file not found")
 }
 
+type trackCloser struct {
+	io.Reader
+	closed bool
+}
+
+func (t *trackCloser) Close() error {
+	t.closed = true
+	return nil
+}
+
+func TestUnitChunkDeferzClosesOnSkipAndError(t *testing.T) {
+	ctx := context.Background()
+	u1 := urlz.MustParse("file:///skip")
+	u2 := urlz.MustParse("file:///error")
+
+	var tc1, tc2 *trackCloser
+
+	customReader := func(ctx context.Context, u *urlz.Url) (io.ReadCloser, http.Header, error) {
+		if strings.Contains(u.Path.String(), "skip") {
+			tc1 = &trackCloser{Reader: strings.NewReader("skip-content")}
+			return tc1, http.Header{}, nil
+		}
+		tc2 = &trackCloser{Reader: strings.NewReader("error-content")}
+		return tc2, http.Header{}, nil
+	}
+
+	opts := flowztkfszreadchunk.Options{
+		ChunkSize: 10,
+		Reader:    customReader,
+		OnLoad: func(ctx context.Context, u *urlz.Url, headers http.Header, rc io.ReadCloser) (io.ReadCloser, error) {
+			if strings.Contains(u.Path.String(), "skip") {
+				return nil, nil // skip -> deferz must close tc1
+			}
+			return nil, errors.New("abort on load") // error -> deferz must close tc2
+		},
+		OnError: func(u *urlz.Url, err error) error {
+			return nil // suppress error so pipeline completes
+		},
+	}
+
+	in := sliceflowz.NewPipe([]*urlz.Url{u1, u2}, 2)
+	p := flowztkfszreadchunk.Chunks(in, opts)
+	chunks, err := flowztkcollect.Collect(ctx, p, scheduler.Options{})
+	require.NoError(t, err)
+	require.Empty(t, chunks)
+
+	require.NotNil(t, tc1)
+	require.True(t, tc1.closed, "deferz must have closed tc1 when OnLoad returned (nil, nil)")
+
+	require.NotNil(t, tc2)
+	require.True(t, tc2.closed, "deferz must have closed tc2 when OnLoad returned an error")
+}
+
 func TestUnitChunkRealFszRead(t *testing.T) {
 	tmpDir := filez.CreateTempDir("flowztkfszreadchunk-test")
 	defer os.RemoveAll(tmpDir)
