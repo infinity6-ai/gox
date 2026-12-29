@@ -3,6 +3,7 @@ package fsz_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil" // Added
@@ -166,6 +167,162 @@ func TestUnitDownloadCallbackReader(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, content, downloadedData.String())
+}
+
+func TestUnitRead(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-read-test")
+	defer os.RemoveAll(tmpDir)
+
+	existingPath := filepath.Join(tmpDir, "existing.txt")
+	existingContent := "hello fsz read stream"
+	err := os.WriteFile(existingPath, []byte(existingContent), 0644)
+	require.NoError(t, err)
+
+	type testScenario struct {
+		urlStr        string
+		cancelCtx     bool
+		closeEarly    bool
+		wantContent   string
+		wantErrTarget error
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+
+		ctx := context.Background()
+		if s.cancelCtx {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			cancel()
+		}
+
+		u, err := urlz.Parse(s.urlStr)
+		require.NoError(t, err)
+
+		rc, headers, err := fsz.Read(ctx, u)
+		if s.wantErrTarget != nil {
+			require.Error(t, err)
+			require.ErrorIs(t, err, s.wantErrTarget)
+			if errors.Is(s.wantErrTarget, fsz.ErrNotFound) {
+				require.ErrorIs(t, err, os.ErrNotExist)
+			}
+			require.Nil(t, rc)
+			require.Nil(t, headers)
+			return
+		}
+
+		require.NoError(t, err)
+		require.NotNil(t, headers)
+		require.NotNil(t, rc)
+
+		if s.closeEarly {
+			buf := make([]byte, 5)
+			n, readErr := io.ReadFull(rc, buf)
+			require.NoError(t, readErr)
+			require.Equal(t, 5, n)
+			require.Equal(t, s.wantContent[:5], string(buf))
+			require.NoError(t, rc.Close())
+			return
+		}
+
+		defer rc.Close()
+		gotBytes, readErr := io.ReadAll(rc)
+		require.NoError(t, readErr)
+		require.Equal(t, s.wantContent, string(gotBytes))
+	}
+
+	t.Run("Read existing file returns stream content and headers", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:      "file://" + existingPath,
+			wantContent: existingContent,
+		})
+	})
+
+	t.Run("Read non-existent file returns ErrNotFound and os.ErrNotExist", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:        "file://" + filepath.Join(tmpDir, "missing.txt"),
+			wantErrTarget: fsz.ErrNotFound,
+		})
+	})
+
+	t.Run("Read unknown scheme returns ErrUnknownScheme", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:        "http://example.com/path",
+			wantErrTarget: fsz.ErrUnknownScheme,
+		})
+	})
+
+	t.Run("Read partial stream and early close cleans up without hang", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:      "file://" + existingPath,
+			closeEarly:  true,
+			wantContent: existingContent,
+		})
+	})
+
+	t.Run("Read with cancelled context returns error", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:        "file://" + existingPath,
+			cancelCtx:     true,
+			wantErrTarget: context.Canceled,
+		})
+	})
+}
+
+func TestUnitMustRead(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-mustread-test")
+	defer os.RemoveAll(tmpDir)
+
+	existingPath := filepath.Join(tmpDir, "must_existing.txt")
+	existingContent := "must read content"
+	err := os.WriteFile(existingPath, []byte(existingContent), 0644)
+	require.NoError(t, err)
+
+	type testScenario struct {
+		urlStr      string
+		wantPanic   bool
+		wantContent string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+		u, err := urlz.Parse(s.urlStr)
+		require.NoError(t, err)
+
+		if s.wantPanic {
+			require.Panics(t, func() {
+				rc, _ := fsz.MustRead(ctx, u)
+				if rc != nil {
+					_ = rc.Close()
+				}
+			})
+			return
+		}
+
+		rc, headers := fsz.MustRead(ctx, u)
+		require.NotNil(t, headers)
+		require.NotNil(t, rc)
+		defer rc.Close()
+
+		data, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.Equal(t, s.wantContent, string(data))
+	}
+
+	t.Run("MustRead on existing file returns content", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:      "file://" + existingPath,
+			wantContent: existingContent,
+		})
+	})
+
+	t.Run("MustRead on non-existent file panics", func(t *testing.T) {
+		check(t, testScenario{
+			urlStr:    "file://" + filepath.Join(tmpDir, "missing.txt"),
+			wantPanic: true,
+		})
+	})
 }
 
 func TestUnitFszCopy(t *testing.T) {

@@ -15,6 +15,7 @@ var ErrUnknownScheme = errors.New("unknown scheme")
 var ErrUnsupportedOperation = errors.New("unsupported operation")
 var ErrStop = errors.New("Stop")
 var ErrSkipDir = errors.New("SkipDir")
+var ErrNotFound = errors.New("not found")
 
 type FileStatType string
 

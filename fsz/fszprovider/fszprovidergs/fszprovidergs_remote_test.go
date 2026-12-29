@@ -82,6 +82,46 @@ func TestRemoteGsDownloadNotFound(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRemoteGsRead(t *testing.T) {
+	ctx := context.Background()
+
+	testObjectName := fmt.Sprintf("test-read-%d", time.Now().UnixNano())
+	testUrl, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", testBucket, testObjectName))
+	require.NoError(t, err)
+
+	defer func() {
+		_ = fsz.Delete(ctx, testUrl)
+	}()
+
+	content := "hello gcs read stream"
+	err = fsz.Upload(ctx, testUrl, nil, strings.NewReader(content))
+	require.NoError(t, err)
+
+	rc, headers, err := fsz.Read(ctx, testUrl)
+	require.NoError(t, err)
+	require.NotNil(t, headers)
+	require.NotNil(t, rc)
+	defer rc.Close()
+
+	gotBytes, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.Equal(t, content, string(gotBytes))
+}
+
+func TestRemoteGsReadNotFound(t *testing.T) {
+	ctx := context.Background()
+
+	testObjectName := fmt.Sprintf("test-read-notfound-%d", time.Now().UnixNano())
+	testUrl, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", testBucket, testObjectName))
+	require.NoError(t, err)
+
+	rc, headers, err := fsz.Read(ctx, testUrl)
+	require.Error(t, err)
+	require.ErrorIs(t, err, fsz.ErrNotFound)
+	require.Nil(t, rc)
+	require.Nil(t, headers)
+}
+
 func TestRemoteGsStatNotFound(t *testing.T) {
 	ctx := context.Background()
 
