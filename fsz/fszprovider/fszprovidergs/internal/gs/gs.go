@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -29,6 +30,17 @@ func New(opts Options) fsz.FsProvider {
 
 type gsFs struct {
 	options Options
+}
+
+type gsReadCloser struct {
+	io.ReadCloser
+	cleanup func()
+}
+
+func (r *gsReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	r.cleanup()
+	return err
 }
 
 func (gf *gsFs) openClient(ctx context.Context) (*storage.Client, func(), error) {
@@ -111,28 +123,28 @@ func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header, 
 	return nil
 }
 
-func (gf *gsFs) Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error {
+func (gf *gsFs) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer cleanup()
 
 	bucket, object := bucketz.Url(url)
 
 	rc, err := client.Bucket(bucket.Get()).Object(object.String()).NewReader(ctx)
 	if errors.Is(err, storage.ErrObjectNotExist) {
-		return callback(false, nil, nil)
+		cleanup()
+		return nil, nil, fmt.Errorf("%w: %w: %s", fsz.ErrNotFound, os.ErrNotExist, url.String())
 	}
 	if err != nil {
-		return fmt.Errorf("failed to create gcs reader for gs://%s/%s: %w", bucket, object, err)
+		cleanup()
+		return nil, nil, fmt.Errorf("failed to create gcs reader for gs://%s/%s: %w", bucket, object, err)
 	}
-	defer rc.Close()
 
 	headers := make(http.Header)
 	headers.Set("Content-Type", rc.Attrs.ContentType)
 
-	return callback(true, headers, rc)
+	return &gsReadCloser{ReadCloser: rc, cleanup: cleanup}, headers, nil
 }
 
 func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url) error {

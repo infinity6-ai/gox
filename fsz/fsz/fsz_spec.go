@@ -52,9 +52,9 @@ type Paginator interface {
 }
 
 type FsProvider interface {
+	Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error)
 	Stat(ctx context.Context, url *urlz.Url) (*FileStat, error)
 	Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error
-	Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error
 	Delete(ctx context.Context, url *urlz.Url) error
 
 	Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error

@@ -64,23 +64,22 @@ func (ff *fileFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header
 	return nil
 }
 
-func (ff *fileFs) Download(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader) error) error {
+func (ff *fileFs) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
 	p := url.Path.String()
 	info := filez.Stat(p)
 	if info == nil {
-		callback(false, nil, nil)
-		return nil
+		return nil, nil, fmt.Errorf("%w: %w: %s", ErrNotFound, os.ErrNotExist, p)
 	}
 
 	file, err := os.Open(p)
 	if err != nil {
-		return fmt.Errorf("failed to open file %s: %w", p, err)
+		if os.IsNotExist(err) {
+			return nil, nil, fmt.Errorf("%w: %w: %s", ErrNotFound, os.ErrNotExist, p)
+		}
+		return nil, nil, fmt.Errorf("failed to open file %s: %w", p, err)
 	}
-	defer file.Close()
 
-	headers := make(http.Header)
-
-	return callback(true, headers, file)
+	return file, make(http.Header), nil
 }
 
 func (ff *fileFs) Delete(ctx context.Context, url *urlz.Url) error {
