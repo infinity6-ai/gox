@@ -1,4 +1,4 @@
-package gs
+package fsz
 
 import (
 	"bytes"
@@ -15,22 +15,21 @@ import (
 	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/bucketz"
-	"github.com/infinity6-ai/gox/fsz/fsz"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 )
 
-type Options struct {
+type GsOptions struct {
 	Client        *storage.Client
 	ClientOptions []option.ClientOption
 }
 
-func New(opts Options) fsz.FsProvider {
+func NewProviderGs(opts GsOptions) FsProvider {
 	return &gsFs{options: opts}
 }
 
 type gsFs struct {
-	options Options
+	options GsOptions
 }
 
 type gsReadCloser struct {
@@ -61,7 +60,7 @@ func (gf *gsFs) openClient(ctx context.Context) (*storage.Client, func(), error)
 	return client, func() { _ = client.Close() }, nil
 }
 
-func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (*fsz.FileStat, error) {
+func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return nil, err
@@ -79,11 +78,11 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (
 	}
 
 	isDir := strings.HasSuffix(attrs.Name, "/")
-	typ := fsz.TypFile
+	typ := TypFile
 	size := uint64(attrs.Size)
 	statUrl := url
 	if isDir {
-		typ = fsz.TypDir
+		typ = TypDir
 		size = 0
 		if !statUrl.Path.HasEndingSlash() {
 			cloned := statUrl.Clone()
@@ -95,7 +94,7 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (
 	headers := make(http.Header)
 	headers.Set("Content-Type", attrs.ContentType)
 
-	return &fsz.FileStat{
+	return &FileStat{
 		Typ:         typ,
 		Url:         statUrl,
 		ContentType: attrs.ContentType,
@@ -108,7 +107,7 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (
 	}, nil
 }
 
-func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts fsz.UploadOptions) error {
+func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return err
@@ -133,7 +132,7 @@ func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opt
 	return nil
 }
 
-func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*fsz.FileStat, io.ReadCloser, error) {
+func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -147,8 +146,8 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*f
 
 	if opts.Range != nil {
 		if limit, ok := opts.Range.Length.Get(); ok && limit == 0 {
-			return &fsz.FileStat{
-				Typ:     fsz.TypFile,
+			return &FileStat{
+				Typ:     TypFile,
 				Url:     url,
 				Headers: make(http.Header),
 			}, io.NopCloser(bytes.NewReader(nil)), nil
@@ -168,7 +167,7 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*f
 	}
 
 	if errors.Is(err, storage.ErrObjectNotExist) {
-		return nil, nil, fmt.Errorf("%w: %w: %s", fsz.ErrNotFound, os.ErrNotExist, url.String())
+		return nil, nil, fmt.Errorf("%w: %w: %s", ErrNotFound, os.ErrNotExist, url.String())
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create gcs reader for gs://%s/%s: %w", bucket, object, err)
@@ -177,8 +176,8 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*f
 	headers := make(http.Header)
 	headers.Set("Content-Type", rc.Attrs.ContentType)
 
-	stat := &fsz.FileStat{
-		Typ:         fsz.TypFile,
+	stat := &FileStat{
+		Typ:         TypFile,
 		Url:         url,
 		ContentType: rc.Attrs.ContentType,
 		Size:        uint64(rc.Attrs.Size),
@@ -190,7 +189,7 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*f
 	return stat, &gsReadCloser{ReadCloser: rc, cleanup: cleanup}, nil
 }
 
-func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url, opts fsz.DeleteOptions) error {
+func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url, opts DeleteOptions) error {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return err
@@ -209,21 +208,21 @@ func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url, opts fsz.DeleteOption
 	return nil
 }
 
-func (gf *gsFs) Lister(ctx context.Context, prefix *urlz.Url, walker fsz.Walker, opts fsz.ListerOptions) error {
+func (gf *gsFs) Lister(ctx context.Context, prefix *urlz.Url, walker Walker, opts ListerOptions) error {
 	bucket := prefix.Host
 	path := prefix.Path.ForceCurrent().SetEndingSlash(true).String()
 	q := &storage.Query{Prefix: path, Delimiter: "/"}
 	return gf.runGsWalker(ctx, bucket, q, false, walker)
 }
 
-func (gf *gsFs) Finder(ctx context.Context, prefix *urlz.Url, walker fsz.Walker, opts fsz.FinderOptions) error {
+func (gf *gsFs) Finder(ctx context.Context, prefix *urlz.Url, walker Walker, opts FinderOptions) error {
 	bucket := prefix.Host
 	path := prefix.Path.ForceCurrent().SetEndingSlash(true).String()
 	q := &storage.Query{Prefix: path}
 	return gf.runGsWalker(ctx, bucket, q, true, walker)
 }
 
-func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*fsz.FileStat, error) {
+func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, error) {
 	if attrs.Prefix != "" {
 		prefixStr := attrs.Prefix
 		if !strings.HasSuffix(prefixStr, "/") {
@@ -233,8 +232,8 @@ func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*fsz.FileStat, er
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse prefix URL: %w", err)
 		}
-		return &fsz.FileStat{
-			Typ: fsz.TypDir,
+		return &FileStat{
+			Typ: TypDir,
 			Url: u,
 		}, nil
 	}
@@ -245,14 +244,14 @@ func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*fsz.FileStat, er
 		return nil, fmt.Errorf("failed to parse object URL: %w", err)
 	}
 
-	typ := fsz.TypFile
+	typ := TypFile
 	size := uint64(attrs.Size)
 	if isDir {
-		typ = fsz.TypDir
+		typ = TypDir
 		size = 0
 	}
 
-	stat := &fsz.FileStat{
+	stat := &FileStat{
 		Typ:         typ,
 		Url:         u,
 		ContentType: attrs.ContentType,
@@ -265,7 +264,7 @@ func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*fsz.FileStat, er
 	return stat, nil
 }
 
-func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query, isFind bool, walker fsz.Walker) error {
+func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query, isFind bool, walker Walker) error {
 	if walker.Pager == nil {
 		return nil
 	}
@@ -296,7 +295,7 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 			return fmt.Errorf("failed to retrieve next page from gcs: %w", err)
 		}
 
-		page := make([]*fsz.FileStat, 0, len(items))
+		page := make([]*FileStat, 0, len(items))
 		for _, attrs := range items {
 			if skippedPrefix != "" {
 				if strings.HasPrefix(attrs.Name, skippedPrefix) {
@@ -310,13 +309,13 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 				return err
 			}
 
-			omit := isFind && stat.Typ == fsz.TypDir
+			omit := isFind && stat.Typ == TypDir
 			var filterErr error
 			if walker.Filter != nil {
 				omit, filterErr = walker.Filter(stat)
 			}
 
-			if isFind && stat.Typ == fsz.TypDir && filterErr != nil && errors.Is(filterErr, fsz.ErrSkipDir) {
+			if isFind && stat.Typ == TypDir && filterErr != nil && errors.Is(filterErr, ErrSkipDir) {
 				skippedPrefix = attrs.Name
 			}
 
@@ -325,13 +324,13 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 			}
 
 			if filterErr != nil {
-				if errors.Is(filterErr, fsz.ErrStop) {
+				if errors.Is(filterErr, ErrStop) {
 					if len(page) > 0 {
 						_ = walker.Pager(page, "")
 					}
 					return nil
 				}
-				if isFind && stat.Typ == fsz.TypDir && errors.Is(filterErr, fsz.ErrSkipDir) {
+				if isFind && stat.Typ == TypDir && errors.Is(filterErr, ErrSkipDir) {
 					continue
 				}
 				return filterErr
@@ -341,7 +340,7 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 		if len(page) > 0 {
 			err = walker.Pager(page, nextToken)
 			if err != nil {
-				if errors.Is(err, fsz.ErrStop) {
+				if errors.Is(err, ErrStop) {
 					return nil
 				}
 				return err
@@ -357,7 +356,7 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 	return nil
 }
 
-func (gf *gsFs) Sign(ctx context.Context, url *urlz.Url, opts fsz.SignOptions) (string, error) {
+func (gf *gsFs) Sign(ctx context.Context, url *urlz.Url, opts SignOptions) (string, error) {
 	if !opts.Method.Optional().IsPresent() {
 		return "", fmt.Errorf("sign method is required")
 	}
@@ -382,7 +381,7 @@ func (gf *gsFs) Sign(ctx context.Context, url *urlz.Url, opts fsz.SignOptions) (
 	return ret, nil
 }
 
-func (gf *gsFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fsz.CopyOptions) error {
+func (gf *gsFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts CopyOptions) error {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return err
@@ -405,10 +404,10 @@ func (gf *gsFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fs
 	return nil
 }
 
-func (gf *gsFs) RmTree(ctx context.Context, url *urlz.Url, opts fsz.RmTreeOptions) error {
-	return fsz.ErrUnsupportedOperation
+func (gf *gsFs) RmTree(ctx context.Context, url *urlz.Url, opts RmTreeOptions) error {
+	return ErrUnsupportedOperation
 }
 
-func (gf *gsFs) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fsz.MoveOptions) error {
-	return fsz.ErrUnsupportedOperation
+func (gf *gsFs) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts MoveOptions) error {
+	return ErrUnsupportedOperation
 }
