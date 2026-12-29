@@ -14,7 +14,6 @@ import (
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/bucketz"
 	"github.com/infinity6-ai/gox/fsz/fsz"
-	"github.com/infinity6-ai/gox/fsz/fsz/fszsignmethod"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 )
@@ -60,7 +59,7 @@ func (gf *gsFs) openClient(ctx context.Context) (*storage.Client, func(), error)
 	return client, func() { _ = client.Close() }, nil
 }
 
-func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat, error) {
+func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (*fsz.FileStat, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return nil, err
@@ -91,6 +90,9 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat, error) 
 		}
 	}
 
+	headers := make(http.Header)
+	headers.Set("Content-Type", attrs.ContentType)
+
 	return &fsz.FileStat{
 		Typ:         typ,
 		Url:         statUrl,
@@ -100,10 +102,11 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat, error) 
 		Etag:        attrs.Etag,
 		CreatedAt:   &attrs.Created,
 		UpdatedAt:   &attrs.Updated,
+		Headers:     headers,
 	}, nil
 }
 
-func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
+func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts fsz.UploadOptions) error {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return err
@@ -113,6 +116,11 @@ func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header, 
 	bucket, object := bucketz.Url(url)
 
 	wc := client.Bucket(bucket.Get()).Object(object.String()).NewWriter(ctx)
+	if opts.ContentType != "" {
+		wc.ContentType = opts.ContentType
+	} else if ct := opts.Headers.Get("Content-Type"); ct != "" {
+		wc.ContentType = ct
+	}
 	if _, err := io.Copy(wc, reader); err != nil {
 		return fmt.Errorf("failed to upload to gs://%s/%s: %w", bucket, object, err)
 	}
@@ -123,7 +131,7 @@ func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, headers http.Header, 
 	return nil
 }
 
-func (gf *gsFs) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
+func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*fsz.FileStat, io.ReadCloser, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -144,10 +152,19 @@ func (gf *gsFs) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Hea
 	headers := make(http.Header)
 	headers.Set("Content-Type", rc.Attrs.ContentType)
 
-	return &gsReadCloser{ReadCloser: rc, cleanup: cleanup}, headers, nil
+	stat := &fsz.FileStat{
+		Typ:         fsz.TypFile,
+		Url:         url,
+		ContentType: rc.Attrs.ContentType,
+		Size:        uint64(rc.Attrs.Size),
+		UpdatedAt:   &rc.Attrs.LastModified,
+		Headers:     headers,
+	}
+
+	return stat, &gsReadCloser{ReadCloser: rc, cleanup: cleanup}, nil
 }
 
-func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url) error {
+func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url, opts fsz.DeleteOptions) error {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return err
@@ -166,14 +183,14 @@ func (gf *gsFs) Delete(ctx context.Context, url *urlz.Url) error {
 	return nil
 }
 
-func (gf *gsFs) Lister(ctx context.Context, prefix *urlz.Url, walker fsz.Walker) error {
+func (gf *gsFs) Lister(ctx context.Context, prefix *urlz.Url, walker fsz.Walker, opts fsz.ListerOptions) error {
 	bucket := prefix.Host
 	path := prefix.Path.ForceCurrent().SetEndingSlash(true).String()
 	q := &storage.Query{Prefix: path, Delimiter: "/"}
 	return gf.runGsWalker(ctx, bucket, q, false, walker)
 }
 
-func (gf *gsFs) Finder(ctx context.Context, prefix *urlz.Url, walker fsz.Walker) error {
+func (gf *gsFs) Finder(ctx context.Context, prefix *urlz.Url, walker fsz.Walker, opts fsz.FinderOptions) error {
 	bucket := prefix.Host
 	path := prefix.Path.ForceCurrent().SetEndingSlash(true).String()
 	q := &storage.Query{Prefix: path}
@@ -314,8 +331,8 @@ func (gf *gsFs) runGsWalker(ctx context.Context, bucket string, q *storage.Query
 	return nil
 }
 
-func (gf *gsFs) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
-	if !signMethod.Optional().IsPresent() {
+func (gf *gsFs) Sign(ctx context.Context, url *urlz.Url, opts fsz.SignOptions) (string, error) {
+	if !opts.Method.Optional().IsPresent() {
 		return "", fmt.Errorf("sign method is required")
 	}
 
@@ -328,8 +345,8 @@ func (gf *gsFs) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, u
 	bucket, object := bucketz.Url(url)
 	o := &storage.SignedURLOptions{
 		Scheme:  storage.SigningSchemeV4,
-		Method:  signMethod.Get(),
-		Expires: time.Now().Add(duration),
+		Method:  opts.Method.Get(),
+		Expires: time.Now().Add(opts.Duration),
 	}
 
 	ret, err := client.Bucket(bucket.Get()).SignedURL(object.String(), o)
@@ -339,7 +356,7 @@ func (gf *gsFs) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, u
 	return ret, nil
 }
 
-func (gf *gsFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
+func (gf *gsFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fsz.CopyOptions) error {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
 		return err
@@ -362,10 +379,10 @@ func (gf *gsFs) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
 	return nil
 }
 
-func (gf *gsFs) RmTree(ctx context.Context, url *urlz.Url) error {
+func (gf *gsFs) RmTree(ctx context.Context, url *urlz.Url, opts fsz.RmTreeOptions) error {
 	return fsz.ErrUnsupportedOperation
 }
 
-func (gf *gsFs) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
+func (gf *gsFs) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fsz.MoveOptions) error {
 	return fsz.ErrUnsupportedOperation
 }

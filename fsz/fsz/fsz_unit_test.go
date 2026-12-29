@@ -1171,30 +1171,36 @@ func TestUnitFszStatDirectory(t *testing.T) {
 
 type mockFsProvider struct{}
 
-func (m *mockFsProvider) Get(ctx context.Context, url *urlz.Url) (io.ReadCloser, http.Header, error) {
-	return io.NopCloser(strings.NewReader("mock")), nil, nil
+func (m *mockFsProvider) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*fsz.FileStat, io.ReadCloser, error) {
+	return &fsz.FileStat{Url: url, Size: 42, Headers: make(http.Header)}, io.NopCloser(strings.NewReader("mock")), nil
 }
-func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url) (*fsz.FileStat, error) {
+func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (*fsz.FileStat, error) {
 	return &fsz.FileStat{Url: url, Size: 42}, nil
 }
-func (m *mockFsProvider) Upload(ctx context.Context, url *urlz.Url, headers http.Header, reader io.Reader) error {
+func (m *mockFsProvider) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts fsz.UploadOptions) error {
 	return nil
 }
-func (m *mockFsProvider) Delete(ctx context.Context, url *urlz.Url) error { return nil }
-func (m *mockFsProvider) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url) error {
+func (m *mockFsProvider) Delete(ctx context.Context, url *urlz.Url, opts fsz.DeleteOptions) error {
 	return nil
 }
-func (m *mockFsProvider) Lister(ctx context.Context, prefix *urlz.Url, walker fsz.Walker) error {
+func (m *mockFsProvider) Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fsz.CopyOptions) error {
 	return nil
 }
-func (m *mockFsProvider) Finder(ctx context.Context, prefix *urlz.Url, walker fsz.Walker) error {
+func (m *mockFsProvider) Lister(ctx context.Context, prefix *urlz.Url, walker fsz.Walker, opts fsz.ListerOptions) error {
 	return nil
 }
-func (m *mockFsProvider) Sign(ctx context.Context, signMethod fszsignmethod.SignMethod, url *urlz.Url, duration time.Duration) (string, error) {
+func (m *mockFsProvider) Finder(ctx context.Context, prefix *urlz.Url, walker fsz.Walker, opts fsz.FinderOptions) error {
+	return nil
+}
+func (m *mockFsProvider) Sign(ctx context.Context, url *urlz.Url, opts fsz.SignOptions) (string, error) {
 	return "signed", nil
 }
-func (m *mockFsProvider) RmTree(ctx context.Context, url *urlz.Url) error              { return nil }
-func (m *mockFsProvider) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url) error { return nil }
+func (m *mockFsProvider) RmTree(ctx context.Context, url *urlz.Url, opts fsz.RmTreeOptions) error {
+	return nil
+}
+func (m *mockFsProvider) Move(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts fsz.MoveOptions) error {
+	return nil
+}
 
 func TestUnitFszUnknownScheme(t *testing.T) {
 	ctx := context.Background()
@@ -1261,19 +1267,21 @@ func TestUnitFszGet(t *testing.T) {
 	err = fsz.Upload(ctx, u, nil, strings.NewReader(content))
 	require.NoError(t, err)
 
-	rc, headers, err := fsz.Get(ctx, u)
+	stat, rc, err := fsz.Get(ctx, u)
 	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, uint64(len(content)), stat.Size)
 	require.NotNil(t, rc)
 	defer rc.Close()
 
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)
 	require.Equal(t, content, string(data))
-	_ = headers
 
 	// Test MustGet
-	rc2, _ := fsz.MustGet(ctx, u)
+	stat2, rc2 := fsz.MustGet(ctx, u)
 	defer rc2.Close()
+	require.NotNil(t, stat2)
 	data2, err := io.ReadAll(rc2)
 	require.NoError(t, err)
 	require.Equal(t, content, string(data2))
@@ -1281,7 +1289,54 @@ func TestUnitFszGet(t *testing.T) {
 	// Test not found
 	uNotFound, err := urlz.Parse("file://" + filepath.Join(tmpDir, "nonexistent.txt"))
 	require.NoError(t, err)
-	rc3, _, err := fsz.Get(ctx, uNotFound)
+	stat3, rc3, err := fsz.Get(ctx, uNotFound)
 	require.ErrorIs(t, err, fsz.ErrNotFound)
 	require.Nil(t, rc3)
+	require.Nil(t, stat3)
+}
+
+func TestUnitFszWithOptions(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-with-options-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+	content := "testing with options"
+	filePath := filepath.Join(tmpDir, "opts_test.txt")
+	u, err := urlz.Parse("file://" + filePath)
+	require.NoError(t, err)
+
+	// UploadWithOptions
+	err = fsz.UploadWithOptions(ctx, u, strings.NewReader(content), fsz.UploadOptions{})
+	require.NoError(t, err)
+
+	// StatWithOptions
+	stat, err := fsz.StatWithOptions(ctx, u, fsz.StatOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, uint64(len(content)), stat.Size)
+
+	// GetWithOptions
+	statGet, rc, err := fsz.GetWithOptions(ctx, u, fsz.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, statGet)
+	require.NotNil(t, rc)
+	defer rc.Close()
+
+	data, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.Equal(t, content, string(data))
+
+	// MustGetWithOptions
+	statMust, rcMust := fsz.MustGetWithOptions(ctx, u, fsz.GetOptions{})
+	defer rcMust.Close()
+	require.NotNil(t, statMust)
+
+	// DeleteWithOptions
+	err = fsz.DeleteWithOptions(ctx, u, fsz.DeleteOptions{})
+	require.NoError(t, err)
+
+	// Stat after delete
+	statAfter, err := fsz.StatWithOptions(ctx, u, fsz.StatOptions{})
+	require.NoError(t, err)
+	require.Nil(t, statAfter)
 }
