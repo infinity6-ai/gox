@@ -5,11 +5,7 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowzio"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 )
-
-// Chunk represents a streamable slice of bytes bounded by a source URL.
-type Chunk = flowztkfszreadchunk.Chunk
 
 // Options configures the flowztkdeserial streaming pipeline stage.
 type Options[T any] struct {

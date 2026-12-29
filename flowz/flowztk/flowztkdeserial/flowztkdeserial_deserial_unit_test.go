@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	
 	"errors"
 	"io"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowzio"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziondjson"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
 
@@ -30,7 +30,7 @@ type sampleUser struct {
 func TestUnitDeserialBasic(t *testing.T) {
 	type testScenario struct {
 		name     string
-		chunks   []Chunk
+		chunks   []flowztkfszreadchunk.Chunk
 		opts     Options[sampleUser]
 		expected []sampleUser
 		err      error
@@ -59,7 +59,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 {"id": 2, "name": "Bob"}`
 		check(t, testScenario{
 			name: "decodes single ndjson chunk",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///users.ndjson"),
 					Data:   []byte(data),
@@ -76,7 +76,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 	t.Run("decodes_fragmented_ndjson_chunks", func(t *testing.T) {
 		check(t, testScenario{
 			name: "decodes fragmented ndjson chunks",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///users.ndjson"),
 					Data:   []byte(`{"id": 1, "na`),
@@ -106,7 +106,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 20,Dave`
 		check(t, testScenario{
 			name: "decodes csv with headers",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///users.csv"),
 					Data:   []byte(data),
@@ -123,7 +123,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 	t.Run("decodes_multiple_files_seamlessly", func(t *testing.T) {
 		check(t, testScenario{
 			name: "decodes multiple files seamlessly",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///1.ndjson"),
 					Data:   []byte(`{"id": 1, "name": "A"}`),
@@ -151,7 +151,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 
 		check(t, testScenario{
 			name: "handles gzip compression via byext",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///data.ndjson.gz"),
 					Data:   buf.Bytes(),
@@ -167,7 +167,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 	t.Run("handles_empty_file", func(t *testing.T) {
 		check(t, testScenario{
 			name: "handles empty file",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///empty.ndjson"),
 					Data:   []byte(""),
@@ -193,7 +193,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 					return flowzio.NewDeserial(flowziondjson.Decoder[sampleUser]()), nil
 				},
 			},
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    nil, // URL can be nil if resolver handles it
 					Data:   []byte(`{"id": 99, "name": "Unknown"}`),
@@ -209,7 +209,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 	t.Run("propagates_error_on_invalid_format", func(t *testing.T) {
 		check(t, testScenario{
 			name: "propagates error on invalid format",
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///bad.ndjson"),
 					Data:   []byte(`{"id": "not_an_int"}`),
@@ -228,7 +228,7 @@ func TestUnitDeserialBasic(t *testing.T) {
 					return nil // Suppress all errors
 				},
 			},
-			chunks: []Chunk{
+			chunks: []flowztkfszreadchunk.Chunk{
 				{
 					Url:    urlz.MustParse("file:///bad.ndjson"),
 					Data:   []byte(`{"id": "not_an_int"}`),
@@ -251,7 +251,7 @@ func TestUnitDeserialPeekAndRead(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	chunks := []Chunk{
+	chunks := []flowztkfszreadchunk.Chunk{
 		{
 			Url:    urlz.MustParse("file:///users.ndjson"),
 			Data:   []byte(`{"id": 1, "name": "A"}` + "\n" + `{"id": 2, "name": "B"}`),

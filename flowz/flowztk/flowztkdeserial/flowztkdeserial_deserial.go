@@ -12,6 +12,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowzio"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
 )
 
@@ -46,7 +47,7 @@ func (s *splitDeserialState[T]) getErr() error {
 	return s.err
 }
 
-func (s *splitDeserialState[T]) ensureStarted(ctx context.Context, fetch flowz.Fetch[Chunk], opts Options[T]) {
+func (s *splitDeserialState[T]) ensureStarted(ctx context.Context, fetch flowz.Fetch[flowztkfszreadchunk.Chunk], opts Options[T]) {
 	s.started.Do(func() {
 		baseCtx := context.WithoutCancel(ctx)
 		splitCtx, cancel := context.WithCancel(baseCtx)
@@ -71,12 +72,12 @@ func (s *splitDeserialState[T]) close() {
 	})
 }
 
-func (s *splitDeserialState[T]) run(ctx context.Context, fetch flowz.Fetch[Chunk], opts Options[T]) {
+func (s *splitDeserialState[T]) run(ctx context.Context, fetch flowz.Fetch[flowztkfszreadchunk.Chunk], opts Options[T]) {
 	defer close(s.itemCh)
 	defer close(s.doneCh)
 
-	var stashedChunk *Chunk
-	var chunkBuf [1]Chunk
+	var stashedChunk *flowztkfszreadchunk.Chunk
+	var chunkBuf [1]flowztkfszreadchunk.Chunk
 
 	for {
 		select {
@@ -182,13 +183,13 @@ func (s *splitDeserialState[T]) run(ctx context.Context, fetch flowz.Fetch[Chunk
 
 type urlChunkReader struct {
 	ctx         context.Context
-	fetch       flowz.Fetch[Chunk]
+	fetch       flowz.Fetch[flowztkfszreadchunk.Chunk]
 	url         *urlz.Url
-	firstChunk  *Chunk
+	firstChunk  *flowztkfszreadchunk.Chunk
 	currentData []byte
 	hitEOF      bool
-	stashedNext *Chunk
-	chunkBuf    [1]Chunk
+	stashedNext *flowztkfszreadchunk.Chunk
+	chunkBuf    [1]flowztkfszreadchunk.Chunk
 }
 
 func (r *urlChunkReader) Read(p []byte) (int, error) {
@@ -200,7 +201,7 @@ func (r *urlChunkReader) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 
-		var c Chunk
+		var c flowztkfszreadchunk.Chunk
 		if r.firstChunk != nil {
 			c = *r.firstChunk
 			r.firstChunk = nil
@@ -236,11 +237,11 @@ func (r *urlChunkReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func drainRemainingChunks(ctx context.Context, fetch flowz.Fetch[Chunk], currentUrl *urlz.Url, currentChunk *Chunk) (*Chunk, error) {
+func drainRemainingChunks(ctx context.Context, fetch flowz.Fetch[flowztkfszreadchunk.Chunk], currentUrl *urlz.Url, currentChunk *flowztkfszreadchunk.Chunk) (*flowztkfszreadchunk.Chunk, error) {
 	if currentChunk != nil && currentChunk.IsLast {
 		return nil, nil
 	}
-	var chunkBuf [1]Chunk
+	var chunkBuf [1]flowztkfszreadchunk.Chunk
 	for {
 		n, err := fetch(ctx, chunkBuf[:], 1)
 		if err == io.EOF && n == 0 {
@@ -299,7 +300,7 @@ func resolveDeserializer[T any](ctx context.Context, u *urlz.Url, opts Options[T
 
 // New creates a Pipe that consumes raw byte Chunks, decodes them into typed elements T
 // using flowzio deserializers, and lazily streams the elements downstream.
-func New[T any](in flowz.Pipe[Chunk], opts Options[T]) flowz.Pipe[T] {
+func New[T any](in flowz.Pipe[flowztkfszreadchunk.Chunk], opts Options[T]) flowz.Pipe[T] {
 	name := opts.Name
 	if name == "" {
 		if in != nil {
@@ -314,7 +315,7 @@ func New[T any](in flowz.Pipe[Chunk], opts Options[T]) flowz.Pipe[T] {
 		batchSize = 256
 	}
 
-	return flowztktransform.New(in, flowztktransform.Options[Chunk, T, *splitDeserialState[T], any]{
+	return flowztktransform.New(in, flowztktransform.Options[flowztkfszreadchunk.Chunk, T, *splitDeserialState[T], any]{
 		Name: name,
 		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[any], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitDeserialState[T]]) (int, error) {
 			for i := range out {
@@ -325,7 +326,7 @@ func New[T any](in flowz.Pipe[Chunk], opts Options[T]) flowz.Pipe[T] {
 			}
 			return len(out), nil
 		},
-		EmitElements: func(ctx context.Context, state flowztktransform.SplitState[Chunk, *splitDeserialState[T], any], out []T) (int, error) {
+		EmitElements: func(ctx context.Context, state flowztktransform.SplitState[flowztkfszreadchunk.Chunk, *splitDeserialState[T], any], out []T) (int, error) {
 			if err := ctx.Err(); err != nil {
 				return 0, fmt.Errorf("deserial emit context: %w", err)
 			}
@@ -368,7 +369,7 @@ func New[T any](in flowz.Pipe[Chunk], opts Options[T]) flowz.Pipe[T] {
 			}
 			return written, nil
 		},
-		CloseSplit: func(ctx context.Context, state flowztktransform.SplitState[Chunk, *splitDeserialState[T], any]) {
+		CloseSplit: func(ctx context.Context, state flowztktransform.SplitState[flowztkfszreadchunk.Chunk, *splitDeserialState[T], any]) {
 			if state.State != nil {
 				state.State.close()
 			}
