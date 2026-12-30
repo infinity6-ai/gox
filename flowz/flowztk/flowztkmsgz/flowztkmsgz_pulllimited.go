@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sync/atomic"
+	"time"
 
 	"github.com/infinity6-ai/gox/commonz/validation/checker"
 	"github.com/infinity6-ai/gox/flowz/flowz"
@@ -17,6 +18,7 @@ import (
 type PullOptions struct {
 	Sub            string
 	Limit          int
+	HardLimit      time.Time
 	MaxConcurrency flowz.Concurrency
 	BatchSize      int
 	BufferMinBytes int64
@@ -31,6 +33,7 @@ type pullLimitedTask struct {
 	puller         msgz.Puller
 	sub            string
 	limit          int
+	hardLimit      time.Time
 	opts           msgz.PullOptions
 	closePuller    bool
 	writer         flowz.PipeWriter[*msgz.ManagedMessage]
@@ -41,6 +44,7 @@ type pullLimitedTask struct {
 }
 
 // PullLimited creates an active task that pulls up to opts.Limit messages from a msgz.Puller.
+// If opts.HardLimit is set and reached, the task gracefully stops polling and closes the pipe (io.EOF).
 func PullLimited(ctx context.Context, puller msgz.Puller, opts PullOptions) (task.Task, flowz.Pipe[*msgz.ManagedMessage], error) {
 	checker.NotNil(puller, "puller")
 	checker.StrNotEmpty(opts.Sub, "Sub")
@@ -64,6 +68,7 @@ func PullLimited(ctx context.Context, puller msgz.Puller, opts PullOptions) (tas
 		puller:         puller,
 		sub:            opts.Sub,
 		limit:          opts.Limit,
+		hardLimit:      opts.HardLimit,
 		opts:           opts.PullOptions,
 		closePuller:    opts.ClosePuller,
 		writer:         pw,
@@ -78,9 +83,17 @@ func PullLimited(ctx context.Context, puller msgz.Puller, opts PullOptions) (tas
 }
 
 func (t *pullLimitedTask) RoutineDemand(ctx context.Context) int {
-	if ctx.Err() != nil || t.Status() >= task.StatusFinalizing || t.writer.IsFull() || t.stopped.Load() {
+	if ctx.Err() != nil || t.Status() >= task.StatusFinalizing || t.writer.IsFull() {
 		return 0
 	}
+	// If stopped or hard limit reached, claim 1 worker to execute RunOne, return io.EOF, and finalize cleanly.
+	if t.stopped.Load() || (!t.hardLimit.IsZero() && time.Now().After(t.hardLimit)) {
+		if t.ActiveRoutines() == 0 {
+			return 1
+		}
+		return 0
+	}
+
 	target := t.maxConcurrency.Get(1, 10)
 	demand := target - t.ActiveRoutines()
 	if demand < 0 {
@@ -91,6 +104,11 @@ func (t *pullLimitedTask) RoutineDemand(ctx context.Context) int {
 
 func (t *pullLimitedTask) RunOne(ctx context.Context) error {
 	if t.stopped.Load() {
+		return io.EOF
+	}
+
+	if !t.hardLimit.IsZero() && time.Now().After(t.hardLimit) {
+		t.stopped.Store(true)
 		return io.EOF
 	}
 
@@ -120,6 +138,11 @@ func (t *pullLimitedTask) RunOne(ctx context.Context) error {
 	}
 
 	if newTotal >= int64(t.limit) {
+		t.stopped.Store(true)
+		return io.EOF
+	}
+
+	if !t.hardLimit.IsZero() && time.Now().After(t.hardLimit) {
 		t.stopped.Store(true)
 		return io.EOF
 	}
