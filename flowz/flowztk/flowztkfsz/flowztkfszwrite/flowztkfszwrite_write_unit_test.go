@@ -555,6 +555,95 @@ func TestUnitFszWriteCsvTransformPipeline(t *testing.T) {
 	require.Contains(t, fullOutput, "4,DAVE,MARKETING,85000,8500")
 }
 
+func TestUnitFszWriteDuplicateUrl(t *testing.T) {
+	type testScenario struct {
+		name        string
+		splits      int
+		maxRoutines int
+		suppress    bool
+		expectError bool
+		errMsg      string
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		tmpDir := filez.CreateTempDir("flowztkfszwrite-dup")
+		defer func() { _ = os.RemoveAll(tmpDir) }()
+
+		items := make([]sampleUser, s.splits)
+		for i := 0; i < s.splits; i++ {
+			items[i] = sampleUser{ID: i + 1, Name: fmt.Sprintf("User%d", i+1)}
+		}
+		in := sliceflowz.NewPipe(items, 1)
+
+		sharedPath := filepathJoin(tmpDir, "shared.ndjson")
+		sharedUrl := urlz.MustParse("file://" + sharedPath)
+
+		writePipe := flowztkfszwrite.New(in, flowztkfszwrite.Options[sampleUser]{
+			Split: func(ctx context.Context, splitIndex int, tap []sampleUser) (*flowztkfszwrite.File[sampleUser], error) {
+				return &flowztkfszwrite.File[sampleUser]{
+					Url: sharedUrl,
+				}, nil
+			},
+			OnError: func(u *urlz.Url, err error) error {
+				if s.suppress {
+					return nil
+				}
+				return err
+			},
+		})
+
+		stats, err := flowztkcollect.Collect(ctx, writePipe, scheduler.Options{MaxRoutines: s.maxRoutines})
+		if s.expectError {
+			require.Error(t, err)
+			if s.errMsg != "" {
+				require.Contains(t, err.Error(), s.errMsg)
+			}
+			return
+		}
+
+		require.NoError(t, err)
+		require.Len(t, stats, 1)
+		content := readLocalFile(t, sharedPath)
+		require.Contains(t, content, `"id":1`)
+	}
+
+	t.Run("sequential splits with duplicate url fails fast", func(t *testing.T) {
+		check(t, testScenario{
+			name:        "sequential splits with duplicate url fails fast",
+			splits:      2,
+			maxRoutines: 1,
+			suppress:    false,
+			expectError: true,
+			errMsg:      "duplicate destination url",
+		})
+	})
+
+	t.Run("concurrent splits with duplicate url fails fast", func(t *testing.T) {
+		check(t, testScenario{
+			name:        "concurrent splits with duplicate url fails fast",
+			splits:      3,
+			maxRoutines: 3,
+			suppress:    false,
+			expectError: true,
+			errMsg:      "duplicate destination url",
+		})
+	})
+
+	t.Run("suppressed duplicate url cleanly skips duplicate splits", func(t *testing.T) {
+		check(t, testScenario{
+			name:        "suppressed duplicate url cleanly skips duplicate splits",
+			splits:      2,
+			maxRoutines: 1,
+			suppress:    true,
+			expectError: false,
+		})
+	})
+}
+
 func filepathJoin(parts ...string) string {
 	clean := make([]string, 0, len(parts))
 	for _, p := range parts {

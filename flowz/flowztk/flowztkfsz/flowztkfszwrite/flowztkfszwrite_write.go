@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
@@ -40,6 +41,7 @@ type writePipe struct {
 	elementsIn    atomic.Int64
 	bytesOut      atomic.Int64
 	activeSplits  atomic.Int64
+	seenUrls      sync.Map
 }
 
 func (w *writePipe) GetMetrics() metric.TelemetrySnapshot {
@@ -307,6 +309,20 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 			if file == nil || file.Url == nil {
 				s.uploaded = true
 				return 0, io.EOF
+			}
+
+			destUrl := urlString(file.Url)
+			if prevSplit, loaded := wp.seenUrls.LoadOrStore(destUrl, s.splitIndex); loaded {
+				dupErr := fmt.Errorf("duplicate destination url %q for split %d (already assigned to split %v)", destUrl, s.splitIndex, prevSplit)
+				if opts.OnError != nil {
+					handledErr := opts.OnError(file.Url, dupErr)
+					if handledErr == nil {
+						s.uploaded = true
+						return 0, io.EOF
+					}
+					return 0, fmt.Errorf("write split %d: %w", s.splitIndex, handledErr)
+				}
+				return 0, fmt.Errorf("write split %d: %w", s.splitIndex, dupErr)
 			}
 
 			serializer, err := resolveSerializer(file)

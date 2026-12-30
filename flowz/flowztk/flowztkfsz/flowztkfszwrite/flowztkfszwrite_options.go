@@ -41,6 +41,8 @@ type Options[T any] struct {
 	// Split resolves destination File configuration (Url, Header, Serializer) for each split.
 	// It is called with the 0-based splitIndex and the tapped elements (if TapCount > 0).
 	// If Split returns nil, or a File with Url == nil, writing for this split is cleanly skipped.
+	// Each active split must resolve to a unique destination Url; assigning the same destination Url
+	// to multiple splits causes a fail-fast error.
 	Split func(ctx context.Context, splitIndex int, tap []T) (*File[T], error)
 
 	// OnError optionally handles errors encountered during split resolution, serialization, upload, or stat.
