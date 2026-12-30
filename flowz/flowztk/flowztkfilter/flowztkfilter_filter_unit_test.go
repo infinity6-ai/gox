@@ -108,6 +108,13 @@ func TestUnitFilterSchedulerIntegration(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Equal(t, []int{6, 7, 8, 9, 10}, collector.Items())
+
+		snap := filtered.GetMetrics()
+		require.Equal(t, int64(10), snap.ElementsIn)
+		require.Equal(t, int64(5), snap.ElementsOut)
+		require.NotNil(t, snap.TotalElements)
+		require.Equal(t, int64(10), *snap.TotalElements)
+		require.Len(t, snap.Pipes, 1)
 	}
 
 	t.Run("filter_integrates_with_scheduler", func(t *testing.T) {

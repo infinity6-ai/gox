@@ -35,27 +35,10 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-type writePipe struct {
-	flowz.Pipe[*fsz.FileStat]
-	totalElements atomic.Pointer[int64]
-	elementsIn    atomic.Int64
-	bytesOut      atomic.Int64
-	activeSplits  atomic.Int64
-	seenUrls      sync.Map
-}
-
-func (w *writePipe) GetMetrics() metric.TelemetrySnapshot {
-	snap := w.Pipe.GetMetrics()
-	count := w.elementsIn.Load()
-	snap.ElementsIn = count
-	snap.ElementsOut = count
-	snap.BytesOut = w.bytesOut.Load()
-	snap.InFlight = w.activeSplits.Load()
-	if tot := w.totalElements.Load(); tot != nil {
-		val := *tot
-		snap.TotalElements = &val
-	}
-	return snap
+type sharedWriteState struct {
+	activeSplits atomic.Int64
+	bytesOut     atomic.Int64
+	seenUrls     sync.Map
 }
 
 type splitWriteState[T any] struct {
@@ -236,14 +219,15 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 	}
 
 	var nextSplitIndex atomic.Int64
-	wp := &writePipe{}
-	if tot := in.GetMetrics().TotalElements; tot != nil {
-		val := *tot
-		wp.totalElements.Store(&val)
-	}
+	shared := &sharedWriteState{}
 
-	wp.Pipe = flowztktransform.New(in, flowztktransform.Options[T, *fsz.FileStat, *splitWriteState[T], any]{
+	return flowztktransform.New(in, flowztktransform.Options[T, *fsz.FileStat, *splitWriteState[T], any]{
 		Name: stageName,
+		Metrics: func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot {
+			snap.BytesOut = shared.bytesOut.Load()
+			snap.InFlight = shared.activeSplits.Load()
+			return snap
+		},
 		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[any], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitWriteState[T]]) (int, error) {
 			for i := range out {
 				idx := int(nextSplitIndex.Add(1) - 1)
@@ -268,8 +252,8 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 				return 0, io.EOF
 			}
 
-			wp.activeSplits.Add(1)
-			defer wp.activeSplits.Add(-1)
+			shared.activeSplits.Add(1)
+			defer shared.activeSplits.Add(-1)
 
 			var tap []T
 			if opts.TapCount > 0 {
@@ -309,7 +293,7 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 			}
 
 			destUrl := urlString(file.Url)
-			if prevSplit, loaded := wp.seenUrls.LoadOrStore(destUrl, s.splitIndex); loaded {
+			if prevSplit, loaded := shared.seenUrls.LoadOrStore(destUrl, s.splitIndex); loaded {
 				dupErr := fmt.Errorf("duplicate destination url %q for split %d (already assigned to split %v)", destUrl, s.splitIndex, prevSplit)
 				if opts.OnError != nil {
 					handledErr := opts.OnError(file.Url, dupErr)
@@ -340,17 +324,12 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 				if tapCursor < len(tap) {
 					n := copy(values, tap[tapCursor:])
 					tapCursor += n
-					wp.elementsIn.Add(int64(n))
 					return n, nil
 				}
-				n, err := state.Fetch(ctx, values, len(values))
-				if n > 0 {
-					wp.elementsIn.Add(int64(n))
-				}
-				return n, err
+				return state.Fetch(ctx, values, len(values))
 			}
 
-			stat, err := uploadFile(ctx, file, serializer, source, &wp.bytesOut)
+			stat, err := uploadFile(ctx, file, serializer, source, &shared.bytesOut)
 			if err != nil {
 				if opts.OnError != nil {
 					handledErr := opts.OnError(file.Url, err)
@@ -368,6 +347,4 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 			return 1, io.EOF
 		},
 	})
-
-	return wp
 }

@@ -109,6 +109,13 @@ func TestUnitFlatMapSchedulerIntegration(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Equal(t, []string{"hello", "world", "foo", "bar", "baz"}, collector.Items())
+
+		snap := flatMapped.GetMetrics()
+		require.Equal(t, int64(2), snap.ElementsIn)
+		require.Equal(t, int64(5), snap.ElementsOut)
+		require.NotNil(t, snap.TotalElements)
+		require.Equal(t, int64(2), *snap.TotalElements)
+		require.Len(t, snap.Pipes, 1)
 	}
 
 	t.Run("flatmap_integrates_with_scheduler", func(t *testing.T) {
