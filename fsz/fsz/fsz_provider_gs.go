@@ -14,6 +14,7 @@ import (
 
 	"cloud.google.com/go/storage"
 	"github.com/infinity6-ai/gox/commonz/deferz"
+	"github.com/infinity6-ai/gox/commonz/encz/enczb64"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/fsz/bucketz"
 	"google.golang.org/api/iterator"
@@ -83,6 +84,13 @@ func (gf *gsFs) openClient(ctx context.Context) (*storage.Client, func(), error)
 	return client, func() { _ = client.Close() }, nil
 }
 
+func gsMd5String(md5Bytes []byte) string {
+	if len(md5Bytes) == 0 {
+		return ""
+	}
+	return enczb64.StdEncode(md5Bytes).String()
+}
+
 func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
@@ -121,13 +129,56 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*Fil
 		Typ:         typ,
 		Url:         statUrl,
 		ContentType: attrs.ContentType,
-		Md5:         string(attrs.MD5),
+		Md5:         gsMd5String(attrs.MD5),
 		Size:        size,
 		Etag:        attrs.Etag,
 		CreatedAt:   &attrs.Created,
 		UpdatedAt:   &attrs.Updated,
 		Headers:     headers,
 	}, nil
+}
+
+func (gf *gsFs) Digest(ctx context.Context, stat *FileStat, opts DigestOptions) error {
+	if stat == nil {
+		return fmt.Errorf("stat cannot be nil")
+	}
+	if stat.Url == nil {
+		return fmt.Errorf("stat.Url cannot be nil")
+	}
+	if stat.Typ == TypDir {
+		return nil
+	}
+	if stat.Md5 != "" && stat.Etag != "" {
+		return nil
+	}
+
+	headStat, err := gf.Stat(ctx, stat.Url, StatOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to get stat for %s: %w", stat.Url, err)
+	}
+	if headStat == nil {
+		return fmt.Errorf("%w: %s", ErrNotFound, stat.Url)
+	}
+
+	stat.Typ = headStat.Typ
+	stat.Md5 = headStat.Md5
+	stat.Etag = headStat.Etag
+	if stat.Size == 0 && headStat.Size > 0 {
+		stat.Size = headStat.Size
+	}
+	if stat.ContentType == "" {
+		stat.ContentType = headStat.ContentType
+	}
+	if stat.UpdatedAt == nil {
+		stat.UpdatedAt = headStat.UpdatedAt
+	}
+	if stat.CreatedAt == nil {
+		stat.CreatedAt = headStat.CreatedAt
+	}
+	if stat.Headers == nil {
+		stat.Headers = headStat.Headers
+	}
+	return nil
 }
 
 func (gf *gsFs) Write(ctx context.Context, url *urlz.Url, opts WriteOptions) (io.WriteCloser, error) {
@@ -275,7 +326,7 @@ func newGsFileStat(bucket string, attrs *storage.ObjectAttrs) (*FileStat, error)
 		Typ:         typ,
 		Url:         u,
 		ContentType: attrs.ContentType,
-		Md5:         string(attrs.MD5),
+		Md5:         gsMd5String(attrs.MD5),
 		Size:        size,
 		Etag:        attrs.Etag,
 		CreatedAt:   &attrs.Created,

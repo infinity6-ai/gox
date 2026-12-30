@@ -3,6 +3,7 @@ package fsz_test
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"errors"
 	"fmt"
 	"io"
@@ -1188,6 +1189,11 @@ func (m *mockFsProvider) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOpt
 func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatOptions) (*fsz.FileStat, error) {
 	return &fsz.FileStat{Url: url, Size: 42}, nil
 }
+func (m *mockFsProvider) Digest(ctx context.Context, stat *fsz.FileStat, opts fsz.DigestOptions) error {
+	stat.Md5 = "bW9ja01kNQ=="
+	stat.Etag = "bW9ja01kNQ=="
+	return nil
+}
 func (m *mockFsProvider) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts fsz.UploadOptions) error {
 	return nil
 }
@@ -1530,5 +1536,124 @@ func TestUnitFszWriteContext(t *testing.T) {
 		_, err = wc.Write([]byte("after cancel"))
 		require.Error(t, err)
 		require.NoError(t, wc.Close())
+	})
+}
+
+func TestUnitFszDigest(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-digest-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+
+	content := "hello world digest content"
+	filePath := filepath.Join(tmpDir, "test.txt")
+	err := os.WriteFile(filePath, []byte(content), 0644)
+	require.NoError(t, err)
+
+	u, err := urlz.Parse("file://" + filePath)
+	require.NoError(t, err)
+
+	h := md5.Sum([]byte(content))
+	wantMd5 := enczb64.StdEncode(h[:]).String()
+
+	t.Run("Digest computes base64 MD5 and ETag on stat", func(t *testing.T) {
+		stat, err := fsz.Stat(ctx, u)
+		require.NoError(t, err)
+		require.NotNil(t, stat)
+		require.Empty(t, stat.Md5)
+		require.Empty(t, stat.Etag)
+
+		err = fsz.Digest(ctx, stat)
+		require.NoError(t, err)
+		require.Equal(t, wantMd5, stat.Md5)
+		require.Equal(t, wantMd5, stat.Etag)
+		require.Equal(t, uint64(len(content)), stat.Size)
+		require.Equal(t, fsz.TypFile, stat.Typ)
+	})
+
+	t.Run("Digest fills missing fields on minimal stat", func(t *testing.T) {
+		stat := &fsz.FileStat{Url: u}
+		err := fsz.Digest(ctx, stat)
+		require.NoError(t, err)
+		require.Equal(t, wantMd5, stat.Md5)
+		require.Equal(t, wantMd5, stat.Etag)
+		require.Equal(t, uint64(len(content)), stat.Size)
+		require.Equal(t, fsz.TypFile, stat.Typ)
+		require.NotNil(t, stat.UpdatedAt)
+		require.NotNil(t, stat.Headers)
+	})
+
+	t.Run("Digest on directory is a no-op", func(t *testing.T) {
+		dirUrl, err := urlz.Parse("file://" + tmpDir)
+		require.NoError(t, err)
+
+		stat, err := fsz.Stat(ctx, dirUrl)
+		require.NoError(t, err)
+		require.NotNil(t, stat)
+		require.Equal(t, fsz.TypDir, stat.Typ)
+
+		err = fsz.Digest(ctx, stat)
+		require.NoError(t, err)
+		require.Empty(t, stat.Md5)
+		require.Empty(t, stat.Etag)
+	})
+
+	t.Run("Digest on non-existent file returns ErrNotFound", func(t *testing.T) {
+		missingUrl, err := urlz.Parse("file://" + filepath.Join(tmpDir, "does-not-exist.txt"))
+		require.NoError(t, err)
+
+		stat := &fsz.FileStat{Url: missingUrl}
+		err = fsz.Digest(ctx, stat)
+		require.Error(t, err)
+		require.ErrorIs(t, err, fsz.ErrNotFound)
+	})
+
+	t.Run("Digest with canceled context returns error", func(t *testing.T) {
+		canceledCtx, cancel := context.WithCancel(ctx)
+		cancel()
+
+		stat := &fsz.FileStat{Url: u}
+		err := fsz.Digest(canceledCtx, stat)
+		require.Error(t, err)
+	})
+
+	t.Run("Digest with nil stat or nil url returns error", func(t *testing.T) {
+		err := fsz.Digest(ctx, nil)
+		require.Error(t, err)
+
+		err = fsz.Digest(ctx, &fsz.FileStat{Url: nil})
+		require.Error(t, err)
+	})
+
+	t.Run("MustDigest succeeds on valid file", func(t *testing.T) {
+		stat := &fsz.FileStat{Url: u}
+		require.NotPanics(t, func() {
+			fsz.MustDigest(ctx, stat)
+		})
+		require.Equal(t, wantMd5, stat.Md5)
+		require.Equal(t, wantMd5, stat.Etag)
+	})
+
+	t.Run("MustDigest panics on error", func(t *testing.T) {
+		missingUrl, err := urlz.Parse("file://" + filepath.Join(tmpDir, "missing-must.txt"))
+		require.NoError(t, err)
+
+		stat := &fsz.FileStat{Url: missingUrl}
+		require.Panics(t, func() {
+			fsz.MustDigest(ctx, stat)
+		})
+	})
+
+	t.Run("Digest with mock provider sets mock digest", func(t *testing.T) {
+		cleanup := fsz.RegisterFS(ctx, "mockdigest", &mockFsProvider{})
+		defer cleanup.Close()
+
+		mockUrl := &urlz.Url{Scheme: "mockdigest"}
+		stat := &fsz.FileStat{Url: mockUrl}
+
+		err := fsz.Digest(ctx, stat)
+		require.NoError(t, err)
+		require.Equal(t, "bW9ja01kNQ==", stat.Md5)
+		require.Equal(t, "bW9ja01kNQ==", stat.Etag)
 	})
 }

@@ -3,6 +3,7 @@ package fsz
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,87 @@ func providerFile() FsProvider {
 }
 
 type fileFs struct{}
+
+func (ff *fileFs) Digest(ctx context.Context, stat *FileStat, opts DigestOptions) error {
+	if stat == nil {
+		return fmt.Errorf("stat cannot be nil")
+	}
+	if stat.Url == nil {
+		return fmt.Errorf("stat.Url cannot be nil")
+	}
+	if stat.Typ == TypDir {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("context error before digest: %w", err)
+	}
+
+	p := stat.Url.Path.String()
+	file, err := os.Open(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%w: %w: %s", ErrNotFound, os.ErrNotExist, p)
+		}
+		return fmt.Errorf("failed to open file %s for digest: %w", p, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("failed to stat file %s: %w", p, err)
+	}
+
+	if info.IsDir() {
+		stat.Typ = TypDir
+		stat.Size = 0
+		if !stat.Url.Path.HasEndingSlash() {
+			cloned := stat.Url.Clone()
+			cloned.Path = cloned.Path.SetEndingSlash(true)
+			stat.Url = cloned
+		}
+		return nil
+	}
+
+	if stat.Typ == "" {
+		stat.Typ = TypFile
+	}
+	if stat.Size == 0 {
+		stat.Size = uint64(info.Size())
+	}
+	if stat.UpdatedAt == nil {
+		modTime := info.ModTime()
+		stat.UpdatedAt = &modTime
+	}
+	if stat.CreatedAt == nil {
+		stat.CreatedAt = filez.GetCreatedAt(p)
+	}
+	if stat.Headers == nil {
+		stat.Headers = make(http.Header)
+	}
+
+	h := md5.New()
+	buf := make([]byte, 64*1024)
+	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("context error during digest calculation for %s: %w", p, err)
+		}
+		n, err := file.Read(buf)
+		if n > 0 {
+			h.Write(buf[:n])
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return fmt.Errorf("failed to read file %s for digest: %w", p, err)
+		}
+	}
+
+	md5B64 := enczb64.StdEncode(h.Sum(nil)).String()
+	stat.Md5 = md5B64
+	stat.Etag = md5B64
+	return nil
+}
 
 func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error) {
 	p := url.Path.String()

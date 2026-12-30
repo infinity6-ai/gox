@@ -153,6 +153,37 @@ func StatWithOptions(ctx context.Context, url *urlz.Url, opts StatOptions) (*Fil
 	return p.Stat(ctx, url, opts)
 }
 
+func MustDigest(ctx context.Context, stat *FileStat) {
+	err := Digest(ctx, stat)
+	errorz.Check(err)
+}
+
+func MustDigestWithOptions(ctx context.Context, stat *FileStat, opts DigestOptions) {
+	err := DigestWithOptions(ctx, stat, opts)
+	errorz.Check(err)
+}
+
+func Digest(ctx context.Context, stat *FileStat) error {
+	return DigestWithOptions(ctx, stat, DigestOptions{})
+}
+
+func DigestWithOptions(ctx context.Context, stat *FileStat, opts DigestOptions) error {
+	if stat == nil {
+		return fmt.Errorf("stat cannot be nil")
+	}
+	if stat.Url == nil {
+		return fmt.Errorf("stat.Url cannot be nil")
+	}
+	p, err := getProvider(stat.Url.Scheme)
+	if err != nil {
+		return fmt.Errorf("failed to get provider for scheme %s: %w", stat.Url.Scheme, err)
+	}
+	if err := p.Digest(ctx, stat, opts); err != nil {
+		return fmt.Errorf("failed to digest %s: %w", stat.Url, err)
+	}
+	return nil
+}
+
 func MustDownload(ctx context.Context, url *urlz.Url, callback func(found bool, headers http.Header, reader io.Reader)) {
 	err := Download(ctx, url, func(found bool, headers http.Header, reader io.Reader) error {
 		callback(found, headers, reader)

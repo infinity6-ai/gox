@@ -29,6 +29,7 @@ type FileStat struct {
 	Typ         FileStatType `json:"typ,omitempty"`
 	Url         *urlz.Url    `json:"url"`
 	ContentType string       `json:"content_type"`
+	// Md5 is the standard base64-encoded MD5 checksum of the file content (matching GCS representation).
 	Md5         string       `json:"md5"`
 	Size        uint64       `json:"size"`
 	Etag        string       `json:"etag"`
@@ -48,6 +49,8 @@ type GetOptions struct {
 }
 
 type StatOptions struct{}
+
+type DigestOptions struct{}
 
 type UploadOptions struct {
 	Headers     http.Header
@@ -95,6 +98,7 @@ type Paginator interface {
 type FsProvider interface {
 	Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error)
 	Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error)
+	Digest(ctx context.Context, stat *FileStat, opts DigestOptions) error
 	Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error
 	Write(ctx context.Context, url *urlz.Url, opts WriteOptions) (io.WriteCloser, error)
 	Delete(ctx context.Context, url *urlz.Url, opts DeleteOptions) error
