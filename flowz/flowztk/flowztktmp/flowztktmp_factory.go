@@ -2,6 +2,7 @@ package flowztktmp
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -162,7 +163,7 @@ func (p *stagedPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (i
 		}
 
 		if sp.filePath != "" {
-			ds, err := newDiskSplit(sp.filePath, sp.elemCount, sp.ordered, p.factory.codec)
+			ds, err := newDiskSplit(sp.filePath, sp.elemCount, sp.ordered, sp.compressed, p.factory.codec)
 			if err != nil {
 				return n, fmt.Errorf("open disk split: %w", err)
 			}
@@ -235,6 +236,7 @@ func (p *stagedPipe[T]) IsFull() bool {
 type diskSplit[T any] struct {
 	*flowz.MemoryFetcher[T]
 	file       *os.File
+	gzReader   *gzip.Reader
 	reader     *bufio.Reader
 	codec      element.Codec[T]
 	scratch    []byte
@@ -245,15 +247,28 @@ type diskSplit[T any] struct {
 	closeErr   error
 }
 
-func newDiskSplit[T any](path string, elemTotal int, ordered bool, codec element.Codec[T]) (*diskSplit[T], error) {
+func newDiskSplit[T any](path string, elemTotal int, ordered bool, compressed bool, codec element.Codec[T]) (*diskSplit[T], error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open split file %s: %w", path, err)
 	}
 
+	var r io.Reader = f
+	var gzReader *gzip.Reader
+	if compressed {
+		gz, gzErr := gzip.NewReader(f)
+		if gzErr != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("open gzip reader for %s: %w", path, gzErr)
+		}
+		gzReader = gz
+		r = gzReader
+	}
+
 	ds := &diskSplit[T]{
 		file:       f,
-		reader:     bufio.NewReader(f),
+		gzReader:   gzReader,
+		reader:     bufio.NewReader(r),
 		codec:      codec,
 		elemTotal:  elemTotal,
 		elemRemain: elemTotal,
@@ -303,7 +318,12 @@ func (d *diskSplit[T]) IsOrdered() bool {
 
 func (d *diskSplit[T]) Close() error {
 	d.closeOnce.Do(func() {
-		if err := d.file.Close(); err != nil {
+		if d.gzReader != nil {
+			if err := d.gzReader.Close(); err != nil {
+				d.closeErr = fmt.Errorf("close gzip reader: %w", err)
+			}
+		}
+		if err := d.file.Close(); err != nil && d.closeErr == nil {
 			d.closeErr = fmt.Errorf("close split file: %w", err)
 		}
 	})

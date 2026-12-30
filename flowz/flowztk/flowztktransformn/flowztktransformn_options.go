@@ -5,6 +5,7 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
 // ReadinessStrategy defines how upstream branch readiness is combined for scheduling.
@@ -119,6 +120,10 @@ type Options[I, O, S, P any] struct {
 	// CloseSplit is an optional cleanup hook executed unconditionally when split processing finishes (in Split.Close).
 	CloseSplit func(ctx context.Context, state SplitState[I, S, P])
 
-	// ClosePipe is an optional cleanup hook executed unconditionally when all input pipes reach EOF and all splits close.
+	// ClosePipe is an optional cleanup hook executed unconditionally when the pipe reaches EOF or is closed.
 	ClosePipe func(ctx context.Context, state PipeState[P])
-}
+
+	// Metrics optionally intercepts and transforms telemetry snapshots.
+	// If non-nil, it receives the upstream TelemetrySnapshot and returns the modified snapshot.
+	Metrics func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot
+	}

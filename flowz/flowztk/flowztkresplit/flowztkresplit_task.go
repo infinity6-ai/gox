@@ -356,7 +356,21 @@ func (p *resplitPipe[T]) GetName() string {
 }
 
 func (p *resplitPipe[T]) GetMetrics() metric.TelemetrySnapshot {
-	return p.inner.GetMetrics()
+	snap := p.inner.GetMetrics()
+	snap.ElementsIn = p.task.metrics.ElementsIn.Load()
+	snap.ElementsOut = p.task.metrics.ElementsOut.Load()
+	if snap.TotalElements == nil && p.task.inPipe != nil {
+		snap.TotalElements = p.task.inPipe.GetMetrics().TotalElements
+	}
+	if snap.TotalWork == nil && p.task.inPipe != nil {
+		snap.TotalWork = p.task.inPipe.GetMetrics().TotalWork
+	}
+	if p.task.inPipe != nil {
+		snap.Pipes = []metric.PipeSnapshot{
+			flowz.InPipeSnapshot(p.task.inPipe),
+		}
+	}
+	return snap
 }
 
 func (p *resplitPipe[T]) IsReadyNewSplits() int {

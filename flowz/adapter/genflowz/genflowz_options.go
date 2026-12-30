@@ -5,6 +5,7 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
 // PipeParams provides pipe-level context and active metadata to generator hooks.
@@ -26,6 +27,12 @@ type PipeState[P any] struct {
 type PipeConfig[P any] struct {
 	// SplitTotal specifies the total split count if known, or an empty optional if unknown.
 	SplitTotal optionalz.Optional[int]
+
+	// TotalElements optionally specifies the expected total elements for this generator stream.
+	TotalElements optionalz.Optional[int64]
+
+	// TotalWork optionally specifies the expected total work for this generator stream.
+	TotalWork optionalz.Optional[int64]
 
 	// SplitsOrdered indicates whether splits emitted by this pipe maintain sequential ordering.
 	SplitsOrdered bool
@@ -103,4 +110,8 @@ type Options[O, S, P any] struct {
 	// IsFull optionally overrides IsFull calculation.
 	// If omitted, defaults to false (pull generators do not hold internal buffers).
 	IsFull func(state PipeState[P]) bool
+
+	// Metrics optionally intercepts and transforms telemetry snapshots.
+	// If non-nil, it receives the generated TelemetrySnapshot and returns the modified snapshot.
+	Metrics func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot
 }

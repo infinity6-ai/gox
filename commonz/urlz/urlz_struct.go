@@ -24,6 +24,18 @@ type Url struct {
 	Fragment string
 }
 
+func (u *Url) JoinPathString(others ...string) (*Url, error) {
+	paths := make([]*pathz.Path, len(others))
+	for i, other := range others {
+		p, err := pathz.Parse(other)
+		if err != nil {
+			return nil, fmt.Errorf("error parsing path %d: %s, %w", i, other, err)
+		}
+		paths[i] = p
+	}
+	return u.JoinPath(paths...)
+}
+
 func (u *Url) MustJoinPathString(others ...string) *Url {
 	paths := make([]*pathz.Path, len(others))
 	for i, other := range others {

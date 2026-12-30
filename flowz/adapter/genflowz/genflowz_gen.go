@@ -213,7 +213,21 @@ func (p *genPipe[O, S, P]) IsElementsOrdered() bool {
 }
 
 func (p *genPipe[O, S, P]) GetMetrics() metric.TelemetrySnapshot {
-	return p.metrics.Snapshot()
+	snap := p.metrics.Snapshot()
+	if p.hasPipeConfig {
+		if p.pipeConfig.TotalElements.IsPresent() {
+			val := p.pipeConfig.TotalElements.Must()
+			snap.TotalElements = &val
+		}
+		if p.pipeConfig.TotalWork.IsPresent() {
+			val := p.pipeConfig.TotalWork.Must()
+			snap.TotalWork = &val
+		}
+	}
+	if p.opts.Metrics != nil {
+		snap = p.opts.Metrics(snap)
+	}
+	return snap
 }
 
 func (p *genPipe[O, S, P]) IsReadyNewSplits() int {

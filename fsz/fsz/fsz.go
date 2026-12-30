@@ -106,6 +106,41 @@ func UploadWithOptions(ctx context.Context, url *urlz.Url, reader io.Reader, opt
 	return p.Upload(ctx, url, reader, opts)
 }
 
+func MustWrite(ctx context.Context, url *urlz.Url) io.WriteCloser {
+	wc, err := Write(ctx, url)
+	errorz.Check(err)
+	return wc
+}
+
+func MustWriteWithOptions(ctx context.Context, url *urlz.Url, opts WriteOptions) io.WriteCloser {
+	wc, err := WriteWithOptions(ctx, url, opts)
+	errorz.Check(err)
+	return wc
+}
+
+func Write(ctx context.Context, url *urlz.Url) (io.WriteCloser, error) {
+	return WriteWithOptions(ctx, url, WriteOptions{})
+}
+
+func WriteWithOptions(ctx context.Context, url *urlz.Url, opts WriteOptions) (io.WriteCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("context error during write: %w", err)
+	}
+	p, err := getProvider(url.Scheme)
+	if err != nil {
+		return nil, err
+	}
+	wc, err := p.Write(ctx, url, opts)
+	if err != nil {
+		return nil, err
+	}
+	cwc := &contextWriteCloser{wc: wc, ctx: ctx}
+	cwc.stop = context.AfterFunc(ctx, func() {
+		_ = cwc.Close()
+	})
+	return cwc, nil
+}
+
 func Stat(ctx context.Context, url *urlz.Url) (*FileStat, error) {
 	return StatWithOptions(ctx, url, StatOptions{})
 }
@@ -204,6 +239,31 @@ func (c *contextReadCloser) Close() error {
 		c.stop()
 	}
 	return c.rc.Close()
+}
+
+type contextWriteCloser struct {
+	wc   io.WriteCloser
+	ctx  context.Context
+	stop func() bool
+	once sync.Once
+	err  error
+}
+
+func (c *contextWriteCloser) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, fmt.Errorf("context error during write: %w", err)
+	}
+	return c.wc.Write(p)
+}
+
+func (c *contextWriteCloser) Close() error {
+	c.once.Do(func() {
+		if c.stop != nil {
+			c.stop()
+		}
+		c.err = c.wc.Close()
+	})
+	return c.err
 }
 
 type walkerPaginator struct {

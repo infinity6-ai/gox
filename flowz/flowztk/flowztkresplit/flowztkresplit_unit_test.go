@@ -537,5 +537,13 @@ func TestUnitResplitConcurrency(t *testing.T) {
 		collected := collector.Items()
 		require.Equal(t, items, collected)
 		require.Equal(t, int64(1000), callCount.Load())
+
+		// Verify outPipe telemetry metrics
+		pipeSnap := outPipe.GetMetrics()
+		require.Equal(t, int64(1000), pipeSnap.ElementsIn)
+		require.Equal(t, int64(1000), pipeSnap.ElementsOut)
+		require.NotNil(t, pipeSnap.TotalElements)
+		require.Equal(t, int64(1000), *pipeSnap.TotalElements)
+		require.Len(t, pipeSnap.Pipes, 1)
 	})
 }

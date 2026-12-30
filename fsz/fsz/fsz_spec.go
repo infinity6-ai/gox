@@ -54,6 +54,11 @@ type UploadOptions struct {
 	ContentType string
 }
 
+type WriteOptions struct {
+	Headers     http.Header
+	ContentType string
+}
+
 type DeleteOptions struct{}
 
 type CopyOptions struct{}
@@ -91,6 +96,7 @@ type FsProvider interface {
 	Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error)
 	Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*FileStat, error)
 	Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error
+	Write(ctx context.Context, url *urlz.Url, opts WriteOptions) (io.WriteCloser, error)
 	Delete(ctx context.Context, url *urlz.Url, opts DeleteOptions) error
 
 	Copy(ctx context.Context, src *urlz.Url, dest *urlz.Url, opts CopyOptions) error

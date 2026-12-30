@@ -63,6 +63,19 @@ func (p *pipeBuffer[T]) SetWorkDone(done int64) {
 	p.metrics.SetWorkDone(done)
 }
 
+type bufferCountingSplit[T any] struct {
+	Split[T]
+	counter *atomic.Int64
+}
+
+func (s *bufferCountingSplit[T]) Read(ctx context.Context, out []T, max int) (int, error) {
+	n, err := s.Split.Read(ctx, out, max)
+	if n > 0 && s.counter != nil {
+		s.counter.Add(int64(n))
+	}
+	return n, err
+}
+
 func (p *pipeBuffer[T]) SendSplits(ctx context.Context, splits []Split[T]) (int, error) {
 	if len(splits) == 0 {
 		return 0, nil
@@ -70,15 +83,15 @@ func (p *pipeBuffer[T]) SendSplits(ctx context.Context, splits []Split[T]) (int,
 
 	sent := 0
 	for _, split := range splits {
+		if l, ok := split.ElementTotal().Get(); ok && l >= 0 {
+			p.metrics.ElementsIn.Add(int64(l))
+		} else {
+			split = &bufferCountingSplit[T]{Split: split, counter: &p.metrics.ElementsIn}
+		}
 		if err := p.ch.Push(ctx, split); err != nil {
 			return sent, fmt.Errorf("pipe buffer send split: %w", err)
 		}
 		sent++
-		count := 1
-		if l, ok := split.ElementTotal().Get(); ok && l > 0 {
-			count = l
-		}
-		p.metrics.ElementsIn.Add(int64(count))
 	}
 	return sent, nil
 }
@@ -98,15 +111,13 @@ func (p *pipeBuffer[T]) IsFull() bool {
 func (p *pipeBuffer[T]) ReadSplits(ctx context.Context, dst []Split[T]) (int, error) {
 	n, err := p.ch.PopBatch(ctx, dst)
 	if n > 0 {
-		totalItems := 0
 		for i := 0; i < n; i++ {
-			if l, ok := dst[i].ElementTotal().Get(); ok && l > 0 {
-				totalItems += l
+			if l, ok := dst[i].ElementTotal().Get(); ok && l >= 0 {
+				p.metrics.ElementsOut.Add(int64(l))
 			} else {
-				totalItems++
+				dst[i] = &bufferCountingSplit[T]{Split: dst[i], counter: &p.metrics.ElementsOut}
 			}
 		}
-		p.metrics.ElementsOut.Add(int64(totalItems))
 	}
 	if err != nil && err != io.EOF {
 		return n, fmt.Errorf("pipe buffer read splits: %w", err)

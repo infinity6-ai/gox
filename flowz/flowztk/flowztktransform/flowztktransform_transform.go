@@ -104,8 +104,7 @@ func (p *transformPipe[I, O, S, P]) ReadSplits(ctx context.Context, dst []flowz.
 	}
 
 	for i := 0; i < n; i++ {
-		dst[i] = newTransformSplit(inSplits[i], p.opts, pipeState, hasSplitConfig, splitConfigs[i])
-		p.metrics.ElementsOut.Add(1)
+		dst[i] = newTransformSplit(p, inSplits[i], p.opts, pipeState, hasSplitConfig, splitConfigs[i])
 	}
 
 	if inErr == io.EOF {
@@ -171,7 +170,22 @@ func (p *transformPipe[I, O, S, P]) IsElementsOrdered() bool {
 }
 
 func (p *transformPipe[I, O, S, P]) GetMetrics() metric.TelemetrySnapshot {
-	return p.metrics.Snapshot()
+	snap := p.metrics.Snapshot()
+	if snap.TotalElements == nil && p.in != nil {
+		snap.TotalElements = p.in.GetMetrics().TotalElements
+	}
+	if snap.TotalWork == nil && p.in != nil {
+		snap.TotalWork = p.in.GetMetrics().TotalWork
+	}
+	if p.in != nil {
+		snap.Pipes = []metric.PipeSnapshot{
+			flowz.InPipeSnapshot(p.in),
+		}
+	}
+	if p.opts.Metrics != nil {
+		snap = p.opts.Metrics(snap)
+	}
+	return snap
 }
 
 func (p *transformPipe[I, O, S, P]) IsReadyNewSplits() int {
@@ -188,6 +202,7 @@ func (p *transformPipe[I, O, S, P]) IsFull() bool {
 
 type transformSplit[I, O, S, P any] struct {
 	flowz.MemoryFetcher[O]
+	pipe           *transformPipe[I, O, S, P]
 	sp             flowz.Split[I]
 	opts           Options[I, O, S, P]
 	pipeState      PipeState[P]
@@ -200,6 +215,7 @@ type transformSplit[I, O, S, P any] struct {
 }
 
 func newTransformSplit[I, O, S, P any](
+	pipe *transformPipe[I, O, S, P],
 	sp flowz.Split[I],
 	opts Options[I, O, S, P],
 	pipeState PipeState[P],
@@ -207,6 +223,7 @@ func newTransformSplit[I, O, S, P any](
 	splitConfig SplitConfig[S],
 ) flowz.Split[O] {
 	s := &transformSplit[I, O, S, P]{
+		pipe:           pipe,
 		sp:             sp,
 		opts:           opts,
 		pipeState:      pipeState,
@@ -241,17 +258,38 @@ func (s *transformSplit[I, O, S, P]) fetch(ctx context.Context, out []O, max int
 				chunk = make([]O, rem)
 			}
 
+			fetchFn := func(ctx context.Context, dst []I, max int) (int, error) {
+				n, err := s.sp.Read(ctx, dst, max)
+				if n > 0 && s.pipe != nil {
+					s.pipe.metrics.ElementsIn.Add(int64(n))
+					var zero I
+					sz := element.SizeOf(zero)
+					if sz > 0 {
+						s.pipe.metrics.BytesIn.Add(int64(n * sz))
+					}
+				}
+				return n, err
+			}
+
 			state := SplitState[I, S, P]{
 				Pipe:        s.pipeState,
 				InputSplit:  s.sp,
 				OutputSplit: s,
-				Fetch:       s.sp.Read,
+				Fetch:       fetchFn,
 				State:       s.splitConfig.State,
 			}
 
 			n, err := s.opts.EmitElements(ctx, state, chunk)
 			if n > 0 {
 				written += n
+				if s.pipe != nil {
+					s.pipe.metrics.ElementsOut.Add(int64(n))
+					var zero O
+					sz := element.SizeOf(zero)
+					if sz > 0 {
+						s.pipe.metrics.BytesOut.Add(int64(n * sz))
+					}
+				}
 			}
 			if err == io.EOF {
 				s.upstreamEOF = true
@@ -276,17 +314,29 @@ func (s *transformSplit[I, O, S, P]) fetch(ctx context.Context, out []O, max int
 					chunk = make([]O, rem)
 				}
 
+				fetchFn := func(ctx context.Context, dst []I, max int) (int, error) {
+					return 0, io.EOF // Already EOF
+				}
+
 				state := SplitState[I, S, P]{
 					Pipe:        s.pipeState,
 					InputSplit:  s.sp,
 					OutputSplit: s,
-					Fetch:       s.sp.Read,
+					Fetch:       fetchFn,
 					State:       s.splitConfig.State,
 				}
 
 				n, err := s.opts.EndSplit(ctx, state, chunk)
 				if n > 0 {
 					written += n
+					if s.pipe != nil {
+						s.pipe.metrics.ElementsOut.Add(int64(n))
+						var zero O
+						sz := element.SizeOf(zero)
+						if sz > 0 {
+							s.pipe.metrics.BytesOut.Add(int64(n * sz))
+						}
+					}
 				}
 				if err == io.EOF {
 					s.ended = true

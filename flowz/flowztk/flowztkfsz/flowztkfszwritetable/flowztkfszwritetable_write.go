@@ -38,27 +38,10 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-type writeTablePipe struct {
-	flowz.Pipe[*TableFile]
-	totalElements atomic.Pointer[int64]
-	elementsIn    atomic.Int64
-	bytesOut      atomic.Int64
-	activeSplits  atomic.Int64
-	seenUrls      sync.Map
-}
-
-func (w *writeTablePipe) GetMetrics() metric.TelemetrySnapshot {
-	snap := w.Pipe.GetMetrics()
-	count := w.elementsIn.Load()
-	snap.ElementsIn = count
-	snap.ElementsOut = count
-	snap.BytesOut = w.bytesOut.Load()
-	snap.InFlight = w.activeSplits.Load()
-	if tot := w.totalElements.Load(); tot != nil {
-		val := *tot
-		snap.TotalElements = &val
-	}
-	return snap
+type sharedWriteTableState struct {
+	activeSplits atomic.Int64
+	bytesOut     atomic.Int64
+	seenUrls     sync.Map
 }
 
 type partitionGroup[T any] struct {
@@ -288,14 +271,15 @@ func New[T any](in flowz.Pipe[T], u *urlz.Url, opts Options[T]) flowz.Pipe[*Tabl
 	}
 
 	var nextSplitIndex atomic.Int64
-	wp := &writeTablePipe{}
-	if tot := in.GetMetrics().TotalElements; tot != nil {
-		val := *tot
-		wp.totalElements.Store(&val)
-	}
+	shared := &sharedWriteTableState{}
 
-	wp.Pipe = flowztktransform.New(in, flowztktransform.Options[T, *TableFile, *splitWriteTableState[T], any]{
+	return flowztktransform.New(in, flowztktransform.Options[T, *TableFile, *splitWriteTableState[T], any]{
 		Name: stageName,
+		Metrics: func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot {
+			snap.BytesOut = shared.bytesOut.Load()
+			snap.InFlight = shared.activeSplits.Load()
+			return snap
+		},
 		BeginSplits: func(ctx context.Context, pipeState flowztktransform.PipeState[any], in []flowz.SplitInfo, out []flowztktransform.SplitConfig[*splitWriteTableState[T]]) (int, error) {
 			for i := range out {
 				idx := int(nextSplitIndex.Add(1) - 1)
@@ -321,8 +305,8 @@ func New[T any](in flowz.Pipe[T], u *urlz.Url, opts Options[T]) flowz.Pipe[*Tabl
 			}
 
 			if s.uploadedFiles == nil {
-				wp.activeSplits.Add(1)
-				defer wp.activeSplits.Add(-1)
+				shared.activeSplits.Add(1)
+				defer shared.activeSplits.Add(-1)
 
 				var groupOrder []*partitionGroup[T]
 				groupMap := make(map[string]*partitionGroup[T])
@@ -398,7 +382,7 @@ func New[T any](in flowz.Pipe[T], u *urlz.Url, opts Options[T]) flowz.Pipe[*Tabl
 					}
 
 					destUrlStr := urlString(destUrl)
-					if prevSplit, loaded := wp.seenUrls.LoadOrStore(destUrlStr, s.splitIndex); loaded {
+					if prevSplit, loaded := shared.seenUrls.LoadOrStore(destUrlStr, s.splitIndex); loaded {
 						dupErr := fmt.Errorf("duplicate destination url %q for split %d (already assigned to split %v)", destUrlStr, s.splitIndex, prevSplit)
 						if opts.OnError != nil {
 							handledErr := opts.OnError(destUrl, dupErr)
@@ -431,11 +415,10 @@ func New[T any](in flowz.Pipe[T], u *urlz.Url, opts Options[T]) flowz.Pipe[*Tabl
 						toCopy := min(len(values), len(items)-itemCursor)
 						copy(values[:toCopy], items[itemCursor:itemCursor+toCopy])
 						itemCursor += toCopy
-						wp.elementsIn.Add(int64(toCopy))
 						return toCopy, nil
 					}
 
-					stat, err := uploadFile(ctx, destUrl, opts.Header, serializer, source, &wp.bytesOut)
+					stat, err := uploadFile(ctx, destUrl, opts.Header, serializer, source, &shared.bytesOut)
 					if err != nil {
 						if opts.OnError != nil {
 							handledErr := opts.OnError(destUrl, err)
@@ -471,6 +454,4 @@ func New[T any](in flowz.Pipe[T], u *urlz.Url, opts Options[T]) flowz.Pipe[*Tabl
 			return toEmit, nil
 		},
 	})
-
-	return wp
 }
