@@ -31,7 +31,6 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkfszreadtable`** | `Read` | **`genflowz.New` + `flowztktransform.New`** | Pull-based partitioned table reader streaming typed `Element[T]` with File metadata and Hive partition keys |
 | **`flowztkfszwrite`** | `New` | **`flowztktransform.New`** | Pull-based streaming writer emitting elements to per-split files via `fsz.Upload` |
 | **`flowztkfszwritetable`** | `New` | **`flowztktransform.New`** | Pull-based streaming writer partitioning elements into Hive partition files per split |
-| **`flowztkfszroute`** | `New` | Custom `routePipe` | Pull-based dynamic element router streaming interleaved items to distinct files (`Pipe[*fsz.FileStat]`) concurrently without buffering the whole stream in memory |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkkey`** | `Map`, `KeyBy`, `KeyByOptional` | **`flowztktransform.New`** | Context- and error-aware key mapping and key extraction producing `KV[K, T]` pairs |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
@@ -58,6 +57,7 @@ These stages manage active background worker routines registered with and schedu
 | :--- | :--- | :---: | :--- |
 | **`flowztkcollect`** | `New` (`Collector`), `First` | `task.Base` | Drains upstream pipe into an in-memory slice or extracts the first element |
 | **`flowztktmp`** | `New`, `Stage` | `task.Base` + `Factory` | Drains pipe into temporary memory/disk storage and returns a replayable split-preserving Factory |
+| **`flowztktmptable`** | `New` | `task.Base` + `Factory` | Drains pipe into temporary Hive-partitioned table files on disk and returns a replayable Factory with `Elements()` and `Chunks()` |
 | **`flowztksort`** | `New` | Composite (`sortchunk` + `tmp` + `kway`) | End-to-end bounded-memory external sort spilling to disk and K-way merging into 1 sorted pipe |
 | **`flowztkreduce`** | `New` | Composite (`reducechunk` + `tmp` + `kway`) | End-to-end bounded-memory external reduction spilling to disk and K-way merging with Phase 2 streaming reduction |
 | **`flowztkkeyreduce`** | `New` | **`flowztkreduce.New`** | Bounded-memory external key-value reduction spilling to disk for `KV[K, V]` pairs |
