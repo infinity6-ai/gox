@@ -7,6 +7,7 @@ require (
 	github.com/infinity6-ai/gox/fsz v0.0.107
 	github.com/infinity6-ai/gox/msgz v0.0.107
 	github.com/infinity6-ai/gox/versionz v0.0.107
+	github.com/ncruces/go-sqlite3 v0.32.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 )
@@ -36,7 +37,6 @@ require (
 	github.com/googleapis/enterprise-certificate-proxy v0.3.22 // indirect
 	github.com/googleapis/gax-go/v2 v2.24.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/ncruces/go-sqlite3 v0.32.0 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
