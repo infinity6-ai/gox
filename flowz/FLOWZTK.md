@@ -29,6 +29,9 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkfszreadchunk`** | `New` | **`flowztktransform.New`** | Pull-based streaming chunk reader from `Pipe[*urlz.Url]` via `fsz.Read` |
 | **`flowztkdeserial`** | `New` | **`flowztktransform.New`** | Pull-based byte chunk deserializer converting `Pipe[flowztkfszreadchunk.Chunk]` into `Pipe[T]` with per-URL format auto-discovery |
 | **`flowztkfszreadtable`** | `Read` | **`genflowz.New` + `flowztktransform.New`** | Pull-based partitioned table reader streaming typed `Element[T]` with File metadata and Hive partition keys |
+| **`flowztkfszwrite`** | `New` | **`flowztktransform.New`** | Pull-based streaming writer emitting elements to per-split files via `fsz.Upload` |
+| **`flowztkfszwritetable`** | `New` | **`flowztktransform.New`** | Pull-based streaming writer partitioning elements into Hive partition files per split |
+| **`flowztkfszroute`** | `New` | Custom `routePipe` | Pull-based dynamic element router streaming interleaved items to distinct files (`Pipe[*fsz.FileStat]`) concurrently without buffering the whole stream in memory |
 | **`flowztkmap`** | `Map`, `MapOptional` | **`flowztktransform.New`** | 1-to-1 element projection and optional filtering |
 | **`flowztkkey`** | `Map`, `KeyBy`, `KeyByOptional` | **`flowztktransform.New`** | Context- and error-aware key mapping and key extraction producing `KV[K, T]` pairs |
 | **`flowztkfilter`** | `Filter` | **`flowztktransform.New`** | Lazy predicate-based element filtering |
