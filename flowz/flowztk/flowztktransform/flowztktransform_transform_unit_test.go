@@ -12,6 +12,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/stretchr/testify/require"
 )
 
@@ -344,4 +345,48 @@ func TestUnitTransformDeferzCleanupOnBeginSplitsError(t *testing.T) {
 	_, err := outPipe.ReadSplits(ctx, splitBuf[:])
 	require.Error(t, err)
 	require.True(t, ts.closed, "deferz must close inSplits when BeginSplits returns an error")
+}
+
+func TestUnitTransformMetrics(t *testing.T) {
+	ctx := context.Background()
+	src := sliceflowz.NewPipe([]int{1, 2, 3}, 3)
+
+	pipe := New(src, Options[int, int, any, any]{
+		EmitElements: func(ctx context.Context, state SplitState[int, any, any], out []int) (int, error) {
+			inBuf := make([]int, len(out))
+			n, err := state.Fetch(ctx, inBuf, len(out))
+			for i := 0; i < n; i++ {
+				out[i] = inBuf[i] * 2
+			}
+			return n, err
+		},
+		Metrics: func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot {
+			val := int64(100)
+			snap.TotalWork = &val
+			return snap
+		},
+	})
+
+	var splits [1]flowz.Split[int]
+	n, err := pipe.ReadSplits(ctx, splits[:])
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+
+	buf := make([]int, 5)
+	nr, err := splits[0].Read(ctx, buf, len(buf))
+	require.NoError(t, err)
+	require.Equal(t, 3, nr)
+
+	nrEOF, errEOF := splits[0].Read(ctx, buf, len(buf))
+	require.Equal(t, io.EOF, errEOF)
+	require.Equal(t, 0, nrEOF)
+
+	snap := pipe.GetMetrics()
+	require.Equal(t, int64(3), snap.ElementsIn)
+	require.Equal(t, int64(3), snap.ElementsOut)
+	require.NotNil(t, snap.TotalWork)
+	require.Equal(t, int64(100), *snap.TotalWork)
+	require.NotNil(t, snap.TotalElements)
+	require.Equal(t, int64(3), *snap.TotalElements)
+	require.Len(t, snap.Pipes, 1)
 }

@@ -389,7 +389,26 @@ func (p *transformNPipe[I, O, S, P]) IsElementsOrdered() bool {
 }
 
 func (p *transformNPipe[I, O, S, P]) GetMetrics() metric.TelemetrySnapshot {
-	return p.metrics.Snapshot()
+	snap := p.metrics.Snapshot()
+	if snap.TotalElements == nil && len(p.inputs) > 0 && p.inputs[0] != nil {
+		snap.TotalElements = p.inputs[0].GetMetrics().TotalElements
+	}
+	if snap.TotalWork == nil && len(p.inputs) > 0 && p.inputs[0] != nil {
+		snap.TotalWork = p.inputs[0].GetMetrics().TotalWork
+	}
+	if len(p.inputs) > 0 {
+		pipes := make([]metric.PipeSnapshot, 0, len(p.inputs))
+		for _, in := range p.inputs {
+			if in != nil {
+				pipes = append(pipes, flowz.InPipeSnapshot(in))
+			}
+		}
+		snap.Pipes = pipes
+	}
+	if p.opts.Metrics != nil {
+		snap = p.opts.Metrics(snap)
+	}
+	return snap
 }
 
 func (p *transformNPipe[I, O, S, P]) IsReadyNewSplits() int {

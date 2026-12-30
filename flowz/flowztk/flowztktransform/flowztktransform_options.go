@@ -19,6 +19,7 @@ import (
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
+	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
 // PipeParams provides pipe-level context and active metadata to reduction and transform hooks.
@@ -143,4 +144,8 @@ type Options[I, O, S, P any] struct {
 	// Concurrency:
 	//   - Executed SEQUENTIALLY at most once under pipe mutex synchronization during pipe finalization.
 	ClosePipe func(ctx context.Context, state PipeState[P])
+
+	// Metrics optionally intercepts and transforms telemetry snapshots.
+	// If non-nil, it receives the upstream TelemetrySnapshot and returns the modified snapshot.
+	Metrics func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot
 }
