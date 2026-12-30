@@ -41,8 +41,9 @@ type Options struct {
 	// ElementsOrdered specifies element ordering constraint override, or empty optional to preserve upstream.
 	ElementsOrdered optionalz.Optional[bool]
 
-	// TotalElements specifies total element budget override for telemetry observers, or empty optional to preserve upstream.
-	TotalElements optionalz.Optional[int64]
+	// Metrics optionally intercepts and transforms telemetry snapshots.
+	// If non-nil, it receives the upstream TelemetrySnapshot and returns the modified snapshot.
+	Metrics func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot
 
 	// BeforeSplit dynamically produces split configuration overrides as splits are read.
 	// When nil and ElementsOrdered is unset, splits pass through directly from upstream without wrapping overhead.
@@ -73,9 +74,8 @@ type reconfigPipe[T any] struct {
 func (p *reconfigPipe[T]) GetName() string { return p.name }
 func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	snap := p.in.GetMetrics()
-	if p.opts.TotalElements.IsPresent() {
-		val := p.opts.TotalElements.Must()
-		snap.TotalElements = &val
+	if p.opts.Metrics != nil {
+		snap = p.opts.Metrics(snap)
 	}
 	return snap
 }

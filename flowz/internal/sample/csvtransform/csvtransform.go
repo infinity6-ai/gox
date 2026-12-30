@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
@@ -18,6 +17,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszwrite"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkreconfig"
+	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/flowz/monitor/monitorconsole"
 	"github.com/infinity6-ai/gox/flowz/observer"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
@@ -181,7 +181,11 @@ func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url, opts Options)
 
 	// 3. Write back to outputUrl as compressed CSV (.csv.gz)
 	reconfigPipe := flowztkreconfig.Reconfig(transformedPipe, flowztkreconfig.Options{
-		TotalElements: optionalz.Present(int64(opts.RecordCount)),
+		Metrics: func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot {
+			tot := int64(opts.RecordCount)
+			snap.TotalElements = &tot
+			return snap
+		},
 	})
 
 	outputDir := outputUrl.Path.String()

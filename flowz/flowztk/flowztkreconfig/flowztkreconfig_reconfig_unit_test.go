@@ -11,6 +11,7 @@ import (
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkreconfig"
+	"github.com/infinity6-ai/gox/flowz/metric"
 )
 
 func TestUnitReconfig(t *testing.T) {
@@ -217,14 +218,26 @@ func TestUnitReconfigEdgeCases(t *testing.T) {
 	require.Equal(t, 0, n)
 }
 
-func TestUnitReconfigTotalElements(t *testing.T) {
+func TestUnitReconfigMetrics(t *testing.T) {
 	src := sliceflowz.NewPipe([]int{1, 2, 3}, 1)
 	require.NotNil(t, src.GetMetrics().TotalElements)
 	require.Equal(t, int64(3), *src.GetMetrics().TotalElements)
 
 	reconfigured := flowztkreconfig.Reconfig(src, flowztkreconfig.Options{
-		TotalElements: optionalz.Present(int64(1000)),
+		Metrics: func(snap metric.TelemetrySnapshot) metric.TelemetrySnapshot {
+			total := int64(1000)
+			work := int64(50000)
+			snap.TotalElements = &total
+			snap.TotalWork = &work
+			snap.WorkDone = 1234
+			return snap
+		},
 	})
-	require.NotNil(t, reconfigured.GetMetrics().TotalElements)
-	require.Equal(t, int64(1000), *reconfigured.GetMetrics().TotalElements)
+
+	snap := reconfigured.GetMetrics()
+	require.NotNil(t, snap.TotalElements)
+	require.Equal(t, int64(1000), *snap.TotalElements)
+	require.NotNil(t, snap.TotalWork)
+	require.Equal(t, int64(50000), *snap.TotalWork)
+	require.Equal(t, int64(1234), snap.WorkDone)
 }
