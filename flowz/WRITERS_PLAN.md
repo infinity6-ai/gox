@@ -27,7 +27,7 @@ flowztkfszreadtable  (*Url -> Element[T])
 | Package | Abstraction | Topological Role | Engine | Input $\to$ Output | Status |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | **`flowztkfszwrite`** | `flowz.Pipe[*fsz.FileStat]` | **Streaming File Sink:** Writes stream `T` or `Chunk` to `fsz` storage per split | `flowztktransform.New` | `Pipe[T]` $\to$ `Pipe[*fsz.FileStat]` | **Done** |
-| **`flowztkfszwritetable`** | `flowz.Pipe[*TableFile]` | **Partitioned Table Writer:** Routes partitions with Hive keys and writes files | `flowztkresplit` + `flowztkfszwrite` | `Pipe[T]` $\to$ `Pipe[*TableFile]` | **Planned** |
+| **`flowztkfszwritetable`** | `flowz.Pipe[*TableFile]` | **Partitioned Table Writer:** Routes partitions with Hive keys and writes files | `flowztktransform.New` | `Pipe[T]` $\to$ `Pipe[*TableFile]` | **Done** |
 | **`flowztkserial`** | `flowz.Pipe[Chunk]` | **Format Serializer:** Pure format & compression encoder | `flowztktransform.New` | `Pipe[T]` $\to$ `Pipe[Chunk]` | **Planned** |
 
 *Note: In accordance with `flowz/GEMINI.md` conventions ("No Redundant Aliases or Overloads"), terminal execution is handled canonically via `flowztkcollect.Collect` rather than package-specific `WriteAll` convenience wrappers.*
@@ -67,7 +67,7 @@ flowztkfszreadtable  (*Url -> Element[T])
 
 ---
 
-### 3.2 `flowztkfszwritetable` (Next Priority)
+### 3.2 `flowztkfszwritetable` (Completed)
 Direct counterpart to `flowztkfszreadtable`.
 
 - **Location:** `flowz/flowztk/flowztkfsz/flowztkfszwritetable/`
