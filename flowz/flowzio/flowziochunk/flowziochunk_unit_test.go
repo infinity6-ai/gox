@@ -122,3 +122,83 @@ func TestUnitChunkReaderClosed(t *testing.T) {
 	_, err := r.Read(buf)
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 }
+
+func TestUnitChunkGetData(t *testing.T) {
+	type embeddedChunk struct {
+		Name string
+		flowziochunk.Chunk
+	}
+
+	type testScenario struct {
+		input    any
+		expected []byte
+		wantErr  bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		got, err := flowziochunk.GetData(s.input)
+		if s.wantErr {
+			require.Error(t, err)
+			require.Nil(t, got)
+			return
+		}
+		require.NoError(t, err)
+		require.Equal(t, s.expected, got)
+	}
+
+	t.Run("chunk_value", func(t *testing.T) {
+		check(t, testScenario{
+			input:    flowziochunk.Chunk{Data: []byte("chunk-bytes")},
+			expected: []byte("chunk-bytes"),
+		})
+	})
+
+	t.Run("chunk_pointer", func(t *testing.T) {
+		check(t, testScenario{
+			input:    &flowziochunk.Chunk{Data: []byte("pointer-bytes")},
+			expected: []byte("pointer-bytes"),
+		})
+	})
+
+	t.Run("embedded_chunk", func(t *testing.T) {
+		check(t, testScenario{
+			input:    embeddedChunk{Name: "test", Chunk: flowziochunk.Chunk{Data: []byte("embedded-bytes")}},
+			expected: []byte("embedded-bytes"),
+		})
+	})
+
+	t.Run("raw_bytes", func(t *testing.T) {
+		check(t, testScenario{
+			input:    []byte("raw-bytes"),
+			expected: []byte("raw-bytes"),
+		})
+	})
+
+	t.Run("nil_input", func(t *testing.T) {
+		check(t, testScenario{
+			input:   nil,
+			wantErr: true,
+		})
+	})
+
+	t.Run("unsupported_type", func(t *testing.T) {
+		check(t, testScenario{
+			input:   12345,
+			wantErr: true,
+		})
+	})
+}
+
+func TestUnitChunkMustGetData(t *testing.T) {
+	t.Run("valid chunk returns data", func(t *testing.T) {
+		data := flowziochunk.MustGetData(flowziochunk.Chunk{Data: []byte("must-data")})
+		require.Equal(t, []byte("must-data"), data)
+	})
+
+	t.Run("invalid chunk panics", func(t *testing.T) {
+		require.Panics(t, func() {
+			flowziochunk.MustGetData(12345)
+		})
+	})
+}

@@ -18,7 +18,7 @@ type File[T any] struct {
 
 	// Serializer optionally overrides format and compression serialization.
 	// If nil:
-	// - If T is flowziochunk.Chunk, flowztkfszreadchunk.Chunk, or []byte: chunks are written directly,
+	// - If T is flowziochunk.ChunkData, flowziochunk.Chunk, or []byte: chunks are written directly,
 	//   wrapping any filename extension decorators (such as .gz).
 	// - For all other types: resolved automatically via flowzio.ByExt[T](nil, path).
 	Serializer *flowzio.Serializer[T]
