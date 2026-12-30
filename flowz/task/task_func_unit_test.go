@@ -99,7 +99,7 @@ func TestUnitFuncTaskCustomDemand(t *testing.T) {
 			},
 			Run: func(ctx context.Context, state TaskState[any]) error {
 				val := quota.Add(-1)
-				if val < 0 {
+				if val <= 0 {
 					return io.EOF
 				}
 				return nil
