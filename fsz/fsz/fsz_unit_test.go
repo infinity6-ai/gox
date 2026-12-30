@@ -1170,6 +1170,16 @@ func TestUnitFszStatDirectory(t *testing.T) {
 	require.Equal(t, uint64(0), stat.Size)
 }
 
+type mockWriteCloser struct {
+	bytes.Buffer
+	closed bool
+}
+
+func (m *mockWriteCloser) Close() error {
+	m.closed = true
+	return nil
+}
+
 type mockFsProvider struct{}
 
 func (m *mockFsProvider) Get(ctx context.Context, url *urlz.Url, opts fsz.GetOptions) (*fsz.FileStat, io.ReadCloser, error) {
@@ -1180,6 +1190,9 @@ func (m *mockFsProvider) Stat(ctx context.Context, url *urlz.Url, opts fsz.StatO
 }
 func (m *mockFsProvider) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts fsz.UploadOptions) error {
 	return nil
+}
+func (m *mockFsProvider) Write(ctx context.Context, url *urlz.Url, opts fsz.WriteOptions) (io.WriteCloser, error) {
+	return &mockWriteCloser{}, nil
 }
 func (m *mockFsProvider) Delete(ctx context.Context, url *urlz.Url, opts fsz.DeleteOptions) error {
 	return nil
@@ -1411,5 +1424,111 @@ func TestUnitFszGetRange(t *testing.T) {
 			length: optionalz.Present[uint64](100),
 			want:   "abcdef",
 		})
+	})
+}
+
+func TestUnitFszWrite(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-write-test")
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+
+	t.Run("Write and Read Back", func(t *testing.T) {
+		filePath := filepath.Join(tmpDir, "write_test.txt")
+		u, err := urlz.Parse("file://" + filePath)
+		require.NoError(t, err)
+
+		wc, err := fsz.Write(ctx, u)
+		require.NoError(t, err)
+		require.NotNil(t, wc)
+
+		content := "streaming write hello world"
+		_, err = wc.Write([]byte(content))
+		require.NoError(t, err)
+		require.NoError(t, wc.Close())
+
+		stat, rc, err := fsz.Get(ctx, u)
+		require.NoError(t, err)
+		defer rc.Close()
+		require.Equal(t, uint64(len(content)), stat.Size)
+
+		data, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.Equal(t, content, string(data))
+	})
+
+	t.Run("MustWrite and WriteWithOptions", func(t *testing.T) {
+		filePath := filepath.Join(tmpDir, "write_opts_test.txt")
+		u, err := urlz.Parse("file://" + filePath)
+		require.NoError(t, err)
+
+		headers := make(http.Header)
+		headers.Set("Content-Type", "text/plain")
+
+		wc := fsz.MustWriteWithOptions(ctx, u, fsz.WriteOptions{
+			Headers:     headers,
+			ContentType: "text/plain",
+		})
+		require.NotNil(t, wc)
+
+		content := "must write with options"
+		_, err = wc.Write([]byte(content))
+		require.NoError(t, err)
+		require.NoError(t, wc.Close())
+
+		stat, rc, err := fsz.Get(ctx, u)
+		require.NoError(t, err)
+		defer rc.Close()
+		require.Equal(t, uint64(len(content)), stat.Size)
+
+		data, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		require.Equal(t, content, string(data))
+	})
+
+	t.Run("MustWrite simple", func(t *testing.T) {
+		filePath := filepath.Join(tmpDir, "must_write_test.txt")
+		u, err := urlz.Parse("file://" + filePath)
+		require.NoError(t, err)
+
+		wc := fsz.MustWrite(ctx, u)
+		require.NotNil(t, wc)
+		_, err = wc.Write([]byte("simple must write"))
+		require.NoError(t, err)
+		require.NoError(t, wc.Close())
+	})
+}
+
+func TestUnitFszWriteContext(t *testing.T) {
+	tmpDir := filez.CreateTempDir("fsz-write-ctx-test")
+	defer os.RemoveAll(tmpDir)
+
+	filePath := filepath.Join(tmpDir, "write_ctx.txt")
+	u, err := urlz.Parse("file://" + filePath)
+	require.NoError(t, err)
+
+	t.Run("Pre-canceled context returns error", func(t *testing.T) {
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		wc, err := fsz.Write(canceledCtx, u)
+		require.Error(t, err)
+		require.Nil(t, wc)
+	})
+
+	t.Run("Context canceled during write returns error on write", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		wc, err := fsz.Write(ctx, u)
+		require.NoError(t, err)
+		require.NotNil(t, wc)
+
+		_, err = wc.Write([]byte("before cancel"))
+		require.NoError(t, err)
+
+		cancel()
+
+		_, err = wc.Write([]byte("after cancel"))
+		require.Error(t, err)
+		require.NoError(t, wc.Close())
 	})
 }

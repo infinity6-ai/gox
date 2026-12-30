@@ -460,3 +460,44 @@ func TestRemoteGsFindSetCursor(t *testing.T) {
 		require.True(t, p1Files[s.Url.String()], "reset page should contain initial items")
 	}
 }
+
+func TestRemoteGsProviderWrite(t *testing.T) {
+	ctx := context.Background()
+
+	testObjectName := fmt.Sprintf("test-provider-write-%d", time.Now().UnixNano())
+	testUrl, err := urlz.Parse(fmt.Sprintf("gs://%s/%s", testBucket, testObjectName))
+	require.NoError(t, err)
+
+	defer func() {
+		_ = fsz.Delete(ctx, testUrl)
+	}()
+
+	// 1. Streaming Write
+	content := "hello google cloud storage via streaming write"
+	wc, err := fsz.WriteWithOptions(ctx, testUrl, fsz.WriteOptions{
+		ContentType: "text/plain",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, wc)
+
+	_, err = wc.Write([]byte(content))
+	require.NoError(t, err)
+	require.NoError(t, wc.Close())
+
+	// 2. Stat
+	stat, err := fsz.Stat(ctx, testUrl)
+	require.NoError(t, err)
+	require.NotNil(t, stat)
+	require.Equal(t, uint64(len(content)), stat.Size)
+	require.Equal(t, "text/plain", stat.ContentType)
+
+	// 3. Download
+	var downloadedContent bytes.Buffer
+	err = fsz.Download(ctx, testUrl, func(found bool, headers http.Header, reader io.Reader) error {
+		require.True(t, found)
+		_, err := io.Copy(&downloadedContent, reader)
+		return err
+	})
+	require.NoError(t, err)
+	require.Equal(t, content, downloadedContent.String())
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/storage"
@@ -41,6 +42,28 @@ func (r *gsReadCloser) Close() error {
 	err := r.ReadCloser.Close()
 	r.cleanup()
 	return err
+}
+
+type gsWriteCloser struct {
+	wc      io.WriteCloser
+	cleanup func()
+	once    sync.Once
+	err     error
+}
+
+func (w *gsWriteCloser) Write(p []byte) (int, error) {
+	return w.wc.Write(p)
+}
+
+func (w *gsWriteCloser) Close() error {
+	w.once.Do(func() {
+		w.err = w.wc.Close()
+		w.cleanup()
+	})
+	if w.err != nil {
+		return fmt.Errorf("failed to close gcs writer: %w", w.err)
+	}
+	return nil
 }
 
 func (gf *gsFs) openClient(ctx context.Context) (*storage.Client, func(), error) {
@@ -107,12 +130,11 @@ func (gf *gsFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*Fil
 	}, nil
 }
 
-func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
+func (gf *gsFs) Write(ctx context.Context, url *urlz.Url, opts WriteOptions) (io.WriteCloser, error) {
 	client, cleanup, err := gf.openClient(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer cleanup()
 
 	bucket, object := bucketz.Url(url)
 
@@ -122,14 +144,12 @@ func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opt
 	} else if ct := opts.Headers.Get("Content-Type"); ct != "" {
 		wc.ContentType = ct
 	}
-	if _, err := io.Copy(wc, reader); err != nil {
-		return fmt.Errorf("failed to upload to gs://%s/%s: %w", bucket, object, err)
-	}
-	if err := wc.Close(); err != nil {
-		return fmt.Errorf("failed to close gcs writer for gs://%s/%s: %w", bucket, object, err)
-	}
 
-	return nil
+	return &gsWriteCloser{wc: wc, cleanup: cleanup}, nil
+}
+
+func (gf *gsFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
+	return UploadFromWriter(ctx, url, reader, opts, gf.Write)
 }
 
 func (gf *gsFs) Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error) {

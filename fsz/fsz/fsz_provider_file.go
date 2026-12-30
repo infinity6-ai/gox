@@ -59,15 +59,23 @@ func (ff *fileFs) Stat(ctx context.Context, url *urlz.Url, opts StatOptions) (*F
 	}, nil
 }
 
-func (ff *fileFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
+func (ff *fileFs) Write(ctx context.Context, url *urlz.Url, opts WriteOptions) (io.WriteCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("context error: %w", err)
+	}
 	p := url.Path.String()
 	if err := filez.CreateParentDirs(p); err != nil {
-		return fmt.Errorf("failed to create parent directories for %s: %w", p, err)
+		return nil, fmt.Errorf("failed to create parent directories for %s: %w", p, err)
 	}
-	if err := filez.WriteFromReader(p, reader); err != nil {
-		return fmt.Errorf("failed to write to file %s: %w", p, err)
+	file, err := os.Create(p)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create file %s: %w", p, err)
 	}
-	return nil
+	return file, nil
+}
+
+func (ff *fileFs) Upload(ctx context.Context, url *urlz.Url, reader io.Reader, opts UploadOptions) error {
+	return UploadFromWriter(ctx, url, reader, opts, ff.Write)
 }
 
 func (ff *fileFs) Get(ctx context.Context, url *urlz.Url, opts GetOptions) (*FileStat, io.ReadCloser, error) {
