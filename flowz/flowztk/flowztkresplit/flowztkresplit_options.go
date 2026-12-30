@@ -57,7 +57,7 @@ type Options[T any] struct {
 	// Defaults to 256 if <= 0.
 	BatchSize int
 
-	// EmitEmptySplits specifies whether partition buckets with zero elements still emit an empty Split.
-	// Defaults to true so that exactly numSplits splits are produced.
-	EmitEmptySplits *bool
+	// DropEmptySplits specifies whether partition buckets with zero elements are omitted from emission.
+	// Defaults to false so that exactly numSplits splits are produced.
+	DropEmptySplits bool
 }

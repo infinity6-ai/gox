@@ -306,11 +306,6 @@ func (t *Task[T]) RunFinalize(ctx context.Context) error {
 	pipeConfig := t.pipeConfig
 	t.mu.Unlock()
 
-	emitEmpty := true
-	if t.opts.EmitEmptySplits != nil {
-		emitEmpty = *t.opts.EmitEmptySplits
-	}
-
 	elementsOrdered := true
 	if pipeConfig.ElementsOrdered.IsPresent() {
 		elementsOrdered = pipeConfig.ElementsOrdered.Must()
@@ -321,7 +316,7 @@ func (t *Task[T]) RunFinalize(ctx context.Context) error {
 	splitsToSend := make([]flowz.Split[T], 0, t.numSplits)
 	for i := 0; i < t.numSplits; i++ {
 		items := buckets[i]
-		if len(items) == 0 && !emitEmpty {
+		if len(items) == 0 && t.opts.DropEmptySplits {
 			continue
 		}
 		sp := flowz.NewSliceSplit(items, elementsOrdered)

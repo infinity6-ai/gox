@@ -411,7 +411,7 @@ func TestUnitResplitOutOfRange(t *testing.T) {
 }
 
 func TestUnitResplitEmptyAndSingle(t *testing.T) {
-	t.Run("Scenario_EmptyInputDefaultEmitEmptySplits", func(t *testing.T) {
+	t.Run("Scenario_EmptyInputDefaultDropEmptySplitsFalse", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
@@ -431,14 +431,13 @@ func TestUnitResplitEmptyAndSingle(t *testing.T) {
 		}
 	})
 
-	t.Run("Scenario_EmptyInputOmitEmptySplits", func(t *testing.T) {
+	t.Run("Scenario_EmptyInputDropEmptySplitsTrue", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		emitEmpty := false
 		srcPipe := sliceflowz.NewPipe([]int{}, 10)
 		resplitTask, outPipe := flowztkresplit.New(srcPipe, 3, flowztkresplit.Options[int]{
-			EmitEmptySplits: &emitEmpty,
+			DropEmptySplits: true,
 		})
 
 		sched := scheduler.New(scheduler.Options{MaxRoutines: 2})
