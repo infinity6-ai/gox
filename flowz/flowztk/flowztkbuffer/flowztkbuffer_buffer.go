@@ -5,12 +5,26 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/dynchan"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/metric"
 )
+
+type bufferCountingSplit[T any] struct {
+	flowz.Split[T]
+	counter *atomic.Int64
+}
+
+func (s *bufferCountingSplit[T]) Read(ctx context.Context, out []T, max int) (int, error) {
+	n, err := s.Split.Read(ctx, out, max)
+	if n > 0 && s.counter != nil {
+		s.counter.Add(int64(n))
+	}
+	return n, err
+}
 
 // BufferOptions is an alias to flowz.BufferOptions for configuring stage buffer constraints.
 type BufferOptions = flowz.BufferOptions
@@ -51,10 +65,15 @@ func (b *BufferPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (i
 		n, err := b.in.ReadSplits(ctx, inSplits)
 		if n > 0 {
 			for i := 0; i < n; i++ {
-				if pushErr := b.ch.Push(ctx, inSplits[i]); pushErr != nil {
+				sp := inSplits[i]
+				if l, ok := sp.ElementTotal().Get(); ok && l >= 0 {
+					b.metrics.ElementsIn.Add(int64(l))
+				} else {
+					sp = &bufferCountingSplit[T]{Split: sp, counter: &b.metrics.ElementsIn}
+				}
+				if pushErr := b.ch.Push(ctx, sp); pushErr != nil {
 					return 0, fmt.Errorf("buffer stage push split: %w", pushErr)
 				}
-				b.metrics.ElementsIn.Add(1)
 			}
 		}
 		if err == io.EOF {
@@ -68,7 +87,13 @@ func (b *BufferPipe[T]) ReadSplits(ctx context.Context, dst []flowz.Split[T]) (i
 	// Pop available splits from buffer
 	n, err := b.ch.PopBatch(ctx, dst)
 	if n > 0 {
-		b.metrics.ElementsOut.Add(int64(n))
+		for i := 0; i < n; i++ {
+			if l, ok := dst[i].ElementTotal().Get(); ok && l >= 0 {
+				b.metrics.ElementsOut.Add(int64(l))
+			} else {
+				dst[i] = &bufferCountingSplit[T]{Split: dst[i], counter: &b.metrics.ElementsOut}
+			}
+		}
 	}
 	if err != nil && err != io.EOF {
 		return n, fmt.Errorf("buffer stage pop splits: %w", err)
@@ -103,6 +128,17 @@ func (b *BufferPipe[T]) IsElementsOrdered() bool {
 
 func (b *BufferPipe[T]) GetMetrics() metric.TelemetrySnapshot {
 	snap := b.metrics.Snapshot()
+	if snap.TotalElements == nil && b.in != nil {
+		snap.TotalElements = b.in.GetMetrics().TotalElements
+	}
+	if snap.TotalWork == nil && b.in != nil {
+		snap.TotalWork = b.in.GetMetrics().TotalWork
+	}
+	if b.in != nil {
+		snap.Pipes = []metric.PipeSnapshot{
+			flowz.InPipeSnapshot(b.in),
+		}
+	}
 	snap.BufferUsedBytes = b.ch.ByteSize()
 	snap.BufferLimitBytes = b.ch.Limit()
 	return snap
