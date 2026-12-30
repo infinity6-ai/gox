@@ -4,6 +4,7 @@ package flowztktmp
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -51,6 +52,10 @@ type Options[T any] struct {
 	// If nil, element.DefaultCodec[T]() is used.
 	Codec element.Codec[T]
 
+	// SkipCompress disables compression when spilling splits to temporary disk files.
+	// Defaults to false (splits on disk are compressed by default).
+	SkipCompress bool
+
 	// BatchSize specifies the element chunk buffer size when reading splits. Defaults to 256 if <= 0.
 	BatchSize int
 
@@ -84,12 +89,13 @@ type Task[T any] struct {
 }
 
 type stagedSplit[T any] struct {
-	seq       int
-	elemCount int
-	byteSize  int64
-	ordered   bool
-	items     []T
-	filePath  string
+	seq        int
+	elemCount  int
+	byteSize   int64
+	ordered    bool
+	compressed bool
+	items      []T
+	filePath   string
 }
 
 // New constructs a Task and its companion Factory attached to inPipe.
@@ -359,10 +365,21 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) (retErr error) {
 	}()
 
 	bw := bufio.NewWriter(f)
+	var targetWriter io.Writer = bw
+	var gw *gzip.Writer
+	if !t.opts.SkipCompress {
+		gz, gzErr := gzip.NewWriterLevel(bw, gzip.BestSpeed)
+		if gzErr != nil {
+			return fmt.Errorf("create flush gzip writer: %w", gzErr)
+		}
+		gw = gz
+		targetWriter = gw
+	}
+
 	var scratch []byte
 	var writtenBytes int64
 	for _, item := range sp.items {
-		enc, n, wErr := writeElement(bw, t.codec, item, scratch)
+		enc, n, wErr := writeElement(targetWriter, t.codec, item, scratch)
 		if wErr != nil {
 			return fmt.Errorf("flush write element: %w", wErr)
 		}
@@ -370,6 +387,11 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) (retErr error) {
 		writtenBytes += int64(n)
 	}
 
+	if gw != nil {
+		if err := gw.Close(); err != nil {
+			return fmt.Errorf("close flush gzip writer: %w", err)
+		}
+	}
 	if err := bw.Flush(); err != nil {
 		return fmt.Errorf("flush split writer: %w", err)
 	}
@@ -377,6 +399,7 @@ func (t *Task[T]) flushSplitToDisk(sp *stagedSplit[T]) (retErr error) {
 	sp.filePath = filePath
 	sp.items = nil
 	sp.byteSize = writtenBytes
+	sp.compressed = !t.opts.SkipCompress
 	return nil
 }
 
@@ -425,17 +448,19 @@ func (t *Task[T]) RunFinalize(ctx context.Context) error {
 
 // workerSplitWriter manages element writes for a single split.
 type workerSplitWriter[T any] struct {
-	task      *Task[T]
-	seq       int
-	ordered   bool
-	items     []T
-	file      *os.File
-	bufWriter *bufio.Writer
-	elemCount int
-	byteSize  int64
-	scratch   []byte
-	filePath  string
-	succeeded bool
+	task         *Task[T]
+	seq          int
+	ordered      bool
+	items        []T
+	file         *os.File
+	bufWriter    *bufio.Writer
+	gzipWriter   *gzip.Writer
+	targetWriter io.Writer
+	elemCount    int
+	byteSize     int64
+	scratch      []byte
+	filePath     string
+	succeeded    bool
 }
 
 func newSplitWriter[T any](t *Task[T], seq int, ordered bool) *workerSplitWriter[T] {
@@ -448,7 +473,7 @@ func newSplitWriter[T any](t *Task[T], seq int, ordered bool) *workerSplitWriter
 
 func (w *workerSplitWriter[T]) writeElement(val T) error {
 	if w.file != nil {
-		enc, n, err := writeElement(w.bufWriter, w.task.codec, val, w.scratch)
+		enc, n, err := writeElement(w.targetWriter, w.task.codec, val, w.scratch)
 		if err != nil {
 			return fmt.Errorf("write element to disk: %w", err)
 		}
@@ -462,7 +487,7 @@ func (w *workerSplitWriter[T]) writeElement(val T) error {
 		if err := w.switchToDisk(); err != nil {
 			return fmt.Errorf("switch to disk: %w", err)
 		}
-		enc, n, err := writeElement(w.bufWriter, w.task.codec, val, w.scratch)
+		enc, n, err := writeElement(w.targetWriter, w.task.codec, val, w.scratch)
 		if err != nil {
 			return fmt.Errorf("write element to disk after switch: %w", err)
 		}
@@ -486,7 +511,7 @@ func (w *workerSplitWriter[T]) writeElement(val T) error {
 		if err := w.switchToDisk(); err != nil {
 			return fmt.Errorf("switch to disk: %w", err)
 		}
-		enc, n, err := writeElement(w.bufWriter, w.task.codec, val, w.scratch)
+		enc, n, err := writeElement(w.targetWriter, w.task.codec, val, w.scratch)
 		if err != nil {
 			return fmt.Errorf("write element to disk after spill: %w", err)
 		}
@@ -512,12 +537,23 @@ func (w *workerSplitWriter[T]) switchToDisk() error {
 	w.bufWriter = bufio.NewWriter(f)
 	w.filePath = filePath
 
+	w.targetWriter = w.bufWriter
+	if !w.task.opts.SkipCompress {
+		gw, gzErr := gzip.NewWriterLevel(w.bufWriter, gzip.BestSpeed)
+		if gzErr != nil {
+			_ = f.Close()
+			return fmt.Errorf("create gzip writer: %w", gzErr)
+		}
+		w.gzipWriter = gw
+		w.targetWriter = gw
+	}
+
 	var writtenBytes int64
 	for _, item := range w.items {
-		enc, n, err := writeElement(w.bufWriter, w.task.codec, item, w.scratch)
-		if err != nil {
+		enc, n, wErr := writeElement(w.targetWriter, w.task.codec, item, w.scratch)
+		if wErr != nil {
 			_ = w.Close()
-			return fmt.Errorf("write existing item to file: %w", err)
+			return fmt.Errorf("write existing item to file: %w", wErr)
 		}
 		w.scratch = enc
 		writtenBytes += int64(n)
@@ -529,6 +565,11 @@ func (w *workerSplitWriter[T]) switchToDisk() error {
 
 func (w *workerSplitWriter[T]) finish() (*stagedSplit[T], error) {
 	if w.file != nil {
+		if w.gzipWriter != nil {
+			if err := w.gzipWriter.Close(); err != nil {
+				return nil, fmt.Errorf("close gzip writer: %w", err)
+			}
+		}
 		if err := w.bufWriter.Flush(); err != nil {
 			return nil, fmt.Errorf("flush split file: %w", err)
 		}
@@ -537,11 +578,12 @@ func (w *workerSplitWriter[T]) finish() (*stagedSplit[T], error) {
 			return nil, err
 		}
 		return &stagedSplit[T]{
-			seq:       w.seq,
-			elemCount: w.elemCount,
-			byteSize:  w.byteSize,
-			ordered:   w.ordered,
-			filePath:  w.filePath,
+			seq:        w.seq,
+			elemCount:  w.elemCount,
+			byteSize:   w.byteSize,
+			ordered:    w.ordered,
+			compressed: !w.task.opts.SkipCompress,
+			filePath:   w.filePath,
 		}, nil
 	}
 
@@ -556,17 +598,21 @@ func (w *workerSplitWriter[T]) finish() (*stagedSplit[T], error) {
 }
 
 func (w *workerSplitWriter[T]) Close() error {
+	var firstErr error
+	if w.gzipWriter != nil {
+		w.gzipWriter = nil // Handled in finish, just nullify here
+	}
 	if w.file != nil {
 		err := w.file.Close()
 		w.file = nil
 		if !w.succeeded && w.filePath != "" {
 			_ = os.Remove(w.filePath)
 		}
-		if err != nil {
-			return fmt.Errorf("close split file: %w", err)
+		if err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("close split file: %w", err)
 		}
 	}
-	return nil
+	return firstErr
 }
 
 // writeElement encodes val with length prefix framing.

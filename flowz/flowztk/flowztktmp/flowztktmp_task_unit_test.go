@@ -83,9 +83,10 @@ func TestUnitTmpInMemory(t *testing.T) {
 
 func TestUnitTmpDiskOnly(t *testing.T) {
 	type testScenario struct {
-		name     string
-		splits   [][]int
-		expected []int
+		name         string
+		splits       [][]int
+		skipCompress bool
+		expected     []int
 	}
 
 	check := func(t *testing.T, s testScenario) {
@@ -104,8 +105,9 @@ func TestUnitTmpDiskOnly(t *testing.T) {
 		pw.Close()
 
 		opts := Options[int]{
-			MaxMemory: 0, // Disk only
-			TempDir:   tmpDir,
+			MaxMemory:    0, // Disk only
+			TempDir:      tmpDir,
+			SkipCompress: s.skipCompress,
 		}
 
 		factory, err := Stage(ctx, pw.GetPipe(), opts, scheduler.Options{MaxRoutines: 2})
@@ -114,6 +116,34 @@ func TestUnitTmpDiskOnly(t *testing.T) {
 		require.True(t, factory.IsOnDisk())
 		require.Equal(t, len(s.splits), factory.SplitTotal())
 		require.Equal(t, len(s.expected), factory.ElementTotal())
+
+		// Verify magic bytes of the first spilled file if it exists
+		if len(s.splits) > 0 && len(s.splits[0]) > 0 {
+			entries, err := os.ReadDir(tmpDir)
+			require.NoError(t, err)
+			require.NotEmpty(t, entries)
+
+			// The task creates a flowztktmp-* subdirectory inside opts.TempDir
+			subDir := tmpDir + "/" + entries[0].Name()
+			subEntries, err := os.ReadDir(subDir)
+			require.NoError(t, err)
+			require.NotEmpty(t, subEntries)
+
+			f, err := os.Open(subDir + "/" + subEntries[0].Name())
+			require.NoError(t, err)
+			magic := make([]byte, 2)
+			_, err = f.Read(magic)
+			require.NoError(t, err)
+			f.Close()
+
+			if s.skipCompress {
+				// Raw binary framing uint32 length (not gzip magic)
+				require.NotEqual(t, []byte{0x1f, 0x8b}, magic)
+			} else {
+				// Gzip magic header
+				require.Equal(t, []byte{0x1f, 0x8b}, magic)
+			}
+		}
 
 		pipe, err := factory.NewPipe()
 		require.NoError(t, err)
@@ -130,19 +160,39 @@ func TestUnitTmpDiskOnly(t *testing.T) {
 		require.ErrorIs(t, err, ErrClosed)
 	}
 
-	t.Run("Scenario_DiskOnlySingleSplit", func(t *testing.T) {
+	t.Run("Scenario_DiskOnlySingleSplitDefaultCompressed", func(t *testing.T) {
 		check(t, testScenario{
-			name:     "disk only single split",
-			splits:   [][]int{{100, 200, 300}},
-			expected: []int{100, 200, 300},
+			name:         "disk only single split default compressed",
+			splits:       [][]int{{100, 200, 300}},
+			skipCompress: false,
+			expected:     []int{100, 200, 300},
 		})
 	})
 
-	t.Run("Scenario_DiskOnlyMultiSplits", func(t *testing.T) {
+	t.Run("Scenario_DiskOnlyMultiSplitsDefaultCompressed", func(t *testing.T) {
 		check(t, testScenario{
-			name:     "disk only multiple splits",
-			splits:   [][]int{{1, 2}, {3, 4, 5}, {6, 7, 8, 9}},
-			expected: []int{1, 2, 3, 4, 5, 6, 7, 8, 9},
+			name:         "disk only multiple splits default compressed",
+			splits:       [][]int{{1, 2}, {3, 4, 5}, {6, 7, 8, 9}},
+			skipCompress: false,
+			expected:     []int{1, 2, 3, 4, 5, 6, 7, 8, 9},
+		})
+	})
+
+	t.Run("Scenario_DiskOnlySingleSplitSkipCompress", func(t *testing.T) {
+		check(t, testScenario{
+			name:         "disk only single split raw uncompressed",
+			splits:       [][]int{{100, 200, 300}},
+			skipCompress: true,
+			expected:     []int{100, 200, 300},
+		})
+	})
+
+	t.Run("Scenario_DiskOnlyMultiSplitsSkipCompress", func(t *testing.T) {
+		check(t, testScenario{
+			name:         "disk only multiple splits raw uncompressed",
+			splits:       [][]int{{1, 2}, {3, 4, 5}, {6, 7, 8, 9}},
+			skipCompress: true,
+			expected:     []int{1, 2, 3, 4, 5, 6, 7, 8, 9},
 		})
 	})
 }
