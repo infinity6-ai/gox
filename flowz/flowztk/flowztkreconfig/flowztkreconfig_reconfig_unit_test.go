@@ -216,3 +216,15 @@ func TestUnitReconfigEdgeCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, n)
 }
+
+func TestUnitReconfigTotalElements(t *testing.T) {
+	src := sliceflowz.NewPipe([]int{1, 2, 3}, 1)
+	require.NotNil(t, src.GetMetrics().TotalElements)
+	require.Equal(t, int64(3), *src.GetMetrics().TotalElements)
+
+	reconfigured := flowztkreconfig.Reconfig(src, flowztkreconfig.Options{
+		TotalElements: optionalz.Present(int64(1000)),
+	})
+	require.NotNil(t, reconfigured.GetMetrics().TotalElements)
+	require.Equal(t, int64(1000), *reconfigured.GetMetrics().TotalElements)
+}

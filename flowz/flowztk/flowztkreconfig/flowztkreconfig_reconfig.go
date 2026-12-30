@@ -41,6 +41,9 @@ type Options struct {
 	// ElementsOrdered specifies element ordering constraint override, or empty optional to preserve upstream.
 	ElementsOrdered optionalz.Optional[bool]
 
+	// TotalElements specifies total element budget override for telemetry observers, or empty optional to preserve upstream.
+	TotalElements optionalz.Optional[int64]
+
 	// BeforeSplit dynamically produces split configuration overrides as splits are read.
 	// When nil and ElementsOrdered is unset, splits pass through directly from upstream without wrapping overhead.
 	BeforeSplit func(ctx context.Context, pipe flowz.PipeInfo, split flowz.SplitInfo) SplitConfig
@@ -67,9 +70,16 @@ type reconfigPipe[T any] struct {
 	needsSplitWrap bool
 }
 
-func (p *reconfigPipe[T]) GetName() string                      { return p.name }
-func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot { return p.in.GetMetrics() }
-func (p *reconfigPipe[T]) IsReadyNewSplits() int                { return p.in.IsReadyNewSplits() }
+func (p *reconfigPipe[T]) GetName() string { return p.name }
+func (p *reconfigPipe[T]) GetMetrics() metric.TelemetrySnapshot {
+	snap := p.in.GetMetrics()
+	if p.opts.TotalElements.IsPresent() {
+		val := p.opts.TotalElements.Must()
+		snap.TotalElements = &val
+	}
+	return snap
+}
+func (p *reconfigPipe[T]) IsReadyNewSplits() int { return p.in.IsReadyNewSplits() }
 func (p *reconfigPipe[T]) IsReadyToRead() int                   { return p.in.IsReadyToRead() }
 func (p *reconfigPipe[T]) IsFull() bool                         { return p.in.IsFull() }
 

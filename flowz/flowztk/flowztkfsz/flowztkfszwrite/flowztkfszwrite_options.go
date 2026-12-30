@@ -34,10 +34,6 @@ type Options[T any] struct {
 	// Defaults to 0 (no tap, tap slice is nil).
 	TapCount int
 
-	// TotalElements optionally informs telemetry observers of the total expected element count.
-	// If <= 0, inherited from input pipe if available.
-	TotalElements int64
-
 	// Split resolves destination File configuration (Url, Header, Serializer) for each split.
 	// It is called with the 0-based splitIndex and the tapped elements (if TapCount > 0).
 	// If Split returns nil, or a File with Url == nil, writing for this split is cleanly skipped.

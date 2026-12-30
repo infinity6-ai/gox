@@ -289,10 +289,7 @@ func New[T any](in flowz.Pipe[T], u *urlz.Url, opts Options[T]) flowz.Pipe[*Tabl
 
 	var nextSplitIndex atomic.Int64
 	wp := &writeTablePipe{}
-	if opts.TotalElements > 0 {
-		val := opts.TotalElements
-		wp.totalElements.Store(&val)
-	} else if tot := in.GetMetrics().TotalElements; tot != nil {
+	if tot := in.GetMetrics().TotalElements; tot != nil {
 		val := *tot
 		wp.totalElements.Store(&val)
 	}

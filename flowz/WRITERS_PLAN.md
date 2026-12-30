@@ -49,11 +49,10 @@ flowztkfszreadtable  (*Url -> Element[T])
   }
 
   type Options[T any] struct {
-      Name          string
-      TapCount      int
-      TotalElements int64
-      Split         func(ctx context.Context, splitIndex int, tap []T) (*File[T], error)
-      OnError       func(u *urlz.Url, err error) error
+      Name     string
+      TapCount int
+      Split    func(ctx context.Context, splitIndex int, tap []T) (*File[T], error)
+      OnError  func(u *urlz.Url, err error) error
   }
   ```
 - **Capabilities:**
@@ -63,7 +62,7 @@ flowztkfszreadtable  (*Url -> Element[T])
   - Automatically resolves format coders and compression decorators via `flowzio.ByExt[T]` or caller-provided `file.Serializer`.
   - Streams data through `io.Pipe()` into `fsz.Upload` on caller stack with zero goroutine leaks and cooperative cancellation.
   - Fail-fast duplicate URL collision protection across sequential and concurrent splits (`seenUrls sync.Map`).
-  - Integrated live telemetry metrics (`ElementsIn`, `ElementsOut`, `BytesOut`, `InFlight`, `TotalElements`).
+  - Integrated live telemetry metrics (`ElementsIn`, `ElementsOut`, `BytesOut`, `InFlight`, `TotalElements` inherited from upstream pipe or reconfigured via `flowztkreconfig`).
 
 ---
 

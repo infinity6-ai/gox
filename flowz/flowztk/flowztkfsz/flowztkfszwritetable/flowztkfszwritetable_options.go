@@ -31,10 +31,6 @@ type Options[T any] struct {
 	// If empty, defaults to "writetable[" + u.String() + "]".
 	Name string
 
-	// TotalElements optionally informs telemetry observers of the total expected element count.
-	// If <= 0, inherited from input pipe if available.
-	TotalElements int64
-
 	// Extension specifies the output part file extension and compression (e.g. ".ndjson.gz", ".csv", ".parquet").
 	// If empty, defaults to ".ndjson".
 	Extension string

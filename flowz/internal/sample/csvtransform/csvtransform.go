@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadtable"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszwrite"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
+	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkreconfig"
 	"github.com/infinity6-ai/gox/flowz/monitor/monitorconsole"
 	"github.com/infinity6-ai/gox/flowz/observer"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
@@ -105,8 +107,7 @@ func GenerateSampleData(ctx context.Context, inputDir string, opts Options) ([]*
 	rawPipe := sliceflowz.NewPipe(employees, batchSize)
 
 	genPipe := flowztkfszwrite.New(rawPipe, flowztkfszwrite.Options[EmployeeRaw]{
-		Name:          "csv_generator",
-		TotalElements: int64(recordCount),
+		Name: "csv_generator",
 		Split: func(ctx context.Context, splitIndex int, tap []EmployeeRaw) (*flowztkfszwrite.File[EmployeeRaw], error) {
 			filePath := filepath.Join(inputDir, fmt.Sprintf("raw_%05d.csv", splitIndex))
 			return &flowztkfszwrite.File[EmployeeRaw]{
@@ -179,10 +180,13 @@ func Transform(ctx context.Context, inputUrl, outputUrl *urlz.Url, opts Options)
 	})
 
 	// 3. Write back to outputUrl as compressed CSV (.csv.gz)
+	reconfigPipe := flowztkreconfig.Reconfig(transformedPipe, flowztkreconfig.Options{
+		TotalElements: optionalz.Present(int64(opts.RecordCount)),
+	})
+
 	outputDir := outputUrl.Path.String()
-	writeBackPipe := flowztkfszwrite.New(transformedPipe, flowztkfszwrite.Options[EmployeeProcessed]{
-		Name:          "csv_gzip_writer",
-		TotalElements: int64(opts.RecordCount),
+	writeBackPipe := flowztkfszwrite.New(reconfigPipe, flowztkfszwrite.Options[EmployeeProcessed]{
+		Name: "csv_gzip_writer",
 		Split: func(ctx context.Context, splitIndex int, tap []EmployeeProcessed) (*flowztkfszwrite.File[EmployeeProcessed], error) {
 			filePath := filepath.Join(outputDir, fmt.Sprintf("processed_%05d.csv.gz", splitIndex))
 			return &flowztkfszwrite.File[EmployeeProcessed]{

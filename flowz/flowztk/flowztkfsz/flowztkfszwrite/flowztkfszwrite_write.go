@@ -237,10 +237,7 @@ func New[T any](in flowz.Pipe[T], opts Options[T]) flowz.Pipe[*fsz.FileStat] {
 
 	var nextSplitIndex atomic.Int64
 	wp := &writePipe{}
-	if opts.TotalElements > 0 {
-		val := opts.TotalElements
-		wp.totalElements.Store(&val)
-	} else if tot := in.GetMetrics().TotalElements; tot != nil {
+	if tot := in.GetMetrics().TotalElements; tot != nil {
 		val := *tot
 		wp.totalElements.Store(&val)
 	}
