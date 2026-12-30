@@ -16,14 +16,14 @@ Telemetry in `flowz` powers live terminal saturation gauges (`monitorconsole`), 
 
 ## 2. Audit Findings & Bug Inventory
 
-| Component | Current Behavior | Problem | Priority |
-| :--- | :--- | :--- | :---: |
-| **`flowztktransform`** | `ReadSplits` increments `ElementsOut.Add(1)` per split. `fetch()` and `state.Fetch()` do not update metrics. `GetMetrics()` drops upstream `TotalElements` and `Pipes`. | **Critical Bug:** `ElementsOut` counts splits instead of records (e.g. 1 instead of 10,000 items). Downstream stages (`flowztkmap`, `flowztkfilter`, etc.) report 0 `ElementsIn` and inaccurate `ElementsOut`. | **P0** |
-| **`flowztktransformn`** | `ElementsOut` and `BytesOut` are tracked in `fetch()`. `ElementsIn` is not tracked. Upstream `TotalElements` and `Pipes` are not inherited. | **Partial Bug:** Missing `ElementsIn` telemetry and upstream inheritance. | **P1** |
-| **`genflowz`** | `ElementsOut` and `BytesOut` are tracked. No mechanism exists in `PipeConfig` or `Options` to declare `TotalElements`, `TotalWork`, or customize metrics. | **Missing Feature:** Generator pipes with known element counts cannot declare progress budgets. | **P1** |
-| **`pipeBuffer` / `flowztkbuffer`** | `SendSplits` and `ReadSplits` fall back to adding `1` per split if `ElementTotal()` is unknown. Elements flowing through splits are not tracked. | **Coarse Metric:** Counts splits rather than element stream flow unless splits declare static element counts. | **P2** |
-| **`flowztkresplit`** | `Task` tracks `ElementsIn` and `ElementsOut` on its internal metrics, but `resplitPipe.GetMetrics()` delegates directly to `p.inner.GetMetrics()` without injecting task metrics. | **Metric Disconnect:** Schedulers observing `resplitPipe` directly do not see `Task`'s partitioned item counts. | **P2** |
-| **`flowztkfszwrite` & `flowztkfszwritetable`** | Created custom `writePipe` and `writeTablePipe` wrappers with atomic counters to bypass `flowztktransform`'s metric bugs. | **Workaround Debt:** Unnecessary structural complexity that can be removed once `flowztktransform` behaves correctly. | **P2** |
+| Component | Current Behavior | Problem | Priority | Status |
+| :--- | :--- | :--- | :---: | :---: |
+| **`flowztktransform`** | Tracks actual `ElementsIn` / `ElementsOut` in fetch, inherits `TotalElements` / `TotalWork`, attaches `InPipeSnapshot`, exposes `Metrics` hook. | Fixed | **P0** | **Done** |
+| **`flowztktransformn`** | Tracks `ElementsIn` / `ElementsOut` in fetch, inherits metrics, exposes `Metrics` hook. | Fixed | **P1** | **Done** |
+| **`genflowz`** | `PipeConfig` supports `TotalElements` and `TotalWork`, `Options` exposes `Metrics` hook. | Fixed | **P1** | **Done** |
+| **`pipeBuffer` / `flowztkbuffer`** | Uses `bufferCountingSplit` for unknown splits, counts exact elements on push/pop, inherits upstream metrics. | Fixed | **P2** | **Done** |
+| **`flowztkresplit`** | `resplitPipe.GetMetrics()` blends task item metrics and attaches upstream input pipe. | Fixed | **P2** | **Done** |
+| **`flowztkfszwrite` & `flowztkfszwritetable`** | Removed custom wrapper pipes; use native `flowztktransform` metrics directly. | Cleaned | **P2** | **Done** |
 
 ---
 
@@ -184,7 +184,7 @@ Once `flowztktransform` implements automatic element counting, inheritance, and 
 
 ## 5. Implementation Roadmap & Verification Plan
 
-### Phase 1: Core Transform & Generator Engines
+### Phase 1: Core Transform & Generator Engines (Completed)
 1. Fix `flowztktransform`:
    - Fix `ElementsIn` and `ElementsOut` counting in `fetch` / `state.Fetch`.
    - Remove split count increment in `ReadSplits`.
@@ -198,16 +198,16 @@ Once `flowztktransform` implements automatic element counting, inheritance, and 
    - Add `TotalElements` / `TotalWork` in `PipeConfig` and `Metrics` callback to `Options`.
    - Add unit tests in `genflowz_test`.
 
-### Phase 2: Buffer and Partition Stages
+### Phase 2: Buffer and Partition Stages (Completed)
 1. Align `pipeBuffer` and `flowztkbuffer` metrics with element contracts.
 2. Update `flowztkresplit`'s `resplitPipe.GetMetrics()` to expose task item metrics.
 3. Validate with existing `flowztkbuffer` and `flowztkresplit` unit tests.
 
-### Phase 3: Sink Simplification & Standard Transforms
+### Phase 3: Sink Simplification & Standard Transforms (Completed)
 1. Refactor `flowztkfszwrite` to use native `flowztktransform` metrics (delete `writePipe`).
 2. Refactor `flowztkfszwritetable` to use native `flowztktransform` metrics (delete `writeTablePipe`).
 3. Verify `flowztkmap`, `flowztkfilter`, `flowztkflatmap` report accurate `ElementsIn` and `ElementsOut`.
 
-### Phase 4: End-to-End System Validation
+### Phase 4: End-to-End System Validation (Completed)
 1. Run `go test -timeout 30s -race ./flowz/...`.
 2. Verify with sample pipeline (`csvtransform`) that live console gauges render smoothly with 100% accurate element counts and progress percentages throughout.
