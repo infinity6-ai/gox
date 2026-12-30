@@ -346,9 +346,12 @@ func (t *Task[T]) RunOne(ctx context.Context) error {
 			continue
 		}
 
+		partsKey := grp.parts.FormatString()
+		partIdx := t.factory.nextPartIndex(partsKey)
+
 		destDir := t.factory.tmpDir
 		if grp.parts.PartsLen() > 0 {
-			destDir = filepath.Join(t.factory.tmpDir, grp.parts.FormatString())
+			destDir = filepath.Join(t.factory.tmpDir, partsKey)
 		}
 
 		if err := os.MkdirAll(destDir, 0755); err != nil {
@@ -358,7 +361,7 @@ func (t *Task[T]) RunOne(ctx context.Context) error {
 			return fmt.Errorf("create partition dir %s: %w", destDir, err)
 		}
 
-		fileName := fmt.Sprintf("part-%05d%s", splitIndex, t.extension)
+		fileName := fmt.Sprintf("part-%05d%s", partIdx, t.extension)
 		filePath := filepath.Join(destDir, fileName)
 
 		f, err := os.Create(filePath)
@@ -396,7 +399,11 @@ func (t *Task[T]) RunOne(ctx context.Context) error {
 		}
 		_ = f.Close()
 
-		t.factory.recordFile(filePath, grp.parts, len(items), size)
+		partRef := PartRef{
+			Hive:  partsKey,
+			Index: partIdx,
+		}
+		t.factory.recordFile(partRef, filePath, grp.parts, int64(len(items)), size)
 		t.metrics.ElementsOut.Add(int64(len(items)))
 		t.metrics.BytesOut.Add(int64(size))
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/infinity6-ai/gox/commonz/hivepartz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadtable"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktmptable"
 	"github.com/infinity6-ai/gox/flowz/scheduler"
 	"github.com/stretchr/testify/require"
@@ -26,7 +25,7 @@ func TestUnitTmpTableStagingAndReplay(t *testing.T) {
 	type testScenario struct {
 		name              string
 		input             []UserRecord
-		filterTenant      string // if non-empty, filter to only this tenant
+		resplit           flowztktmptable.ResplitFunc
 		expectedCount     int
 		expectedChunksMin int
 		expectErr         string
@@ -69,12 +68,7 @@ func TestUnitTmpTableStagingAndReplay(t *testing.T) {
 
 		// Test Elements replay
 		elemPipe, err := factory.Elements(flowztktmptable.ElementOptions[UserRecord]{
-			Filter: func(ctx context.Context, f *flowztkfszreadtable.File) (bool, error) {
-				if s.filterTenant != "" && f.Parts != nil {
-					return f.Parts.Get("tenant") != s.filterTenant, nil
-				}
-				return false, nil
-			},
+			Resplit: s.resplit,
 		})
 		require.NoError(t, err)
 
@@ -82,21 +76,9 @@ func TestUnitTmpTableStagingAndReplay(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, replayed, s.expectedCount)
 
-		for _, item := range replayed {
-			if s.filterTenant != "" {
-				require.Equal(t, s.filterTenant, item.Element.Tenant)
-				require.Equal(t, s.filterTenant, item.File.Parts.Get("tenant"))
-			}
-		}
-
 		// Test Chunks replay
 		chunkPipe, err := factory.Chunks(flowztktmptable.ChunkOptions{
-			Filter: func(ctx context.Context, f *flowztkfszreadtable.File) (bool, error) {
-				if s.filterTenant != "" && f.Parts != nil {
-					return f.Parts.Get("tenant") != s.filterTenant, nil
-				}
-				return false, nil
-			},
+			Resplit: s.resplit,
 		})
 		require.NoError(t, err)
 
@@ -110,9 +92,9 @@ func TestUnitTmpTableStagingAndReplay(t *testing.T) {
 		}
 	}
 
-	t.Run("stage multiple partitions and replay all elements and chunks", func(t *testing.T) {
+	t.Run("stage and replay all elements and chunks with identity resplit", func(t *testing.T) {
 		check(t, testScenario{
-			name: "stage multiple partitions and replay all elements and chunks",
+			name: "stage and replay all elements and chunks with identity resplit",
 			input: []UserRecord{
 				{ID: 1, Tenant: "alpha", Action: "login"},
 				{ID: 2, Tenant: "beta", Action: "click"},
@@ -120,21 +102,47 @@ func TestUnitTmpTableStagingAndReplay(t *testing.T) {
 				{ID: 4, Tenant: "SKIP", Action: "ignored"},
 				{ID: 5, Tenant: "gamma", Action: "view"},
 			},
-			expectedCount:     4, // SKIP was skipped
-			expectedChunksMin: 3, // at least 1 chunk per tenant (alpha, beta, gamma)
+			resplit:           nil, // default identity
+			expectedCount:     4,   // SKIP was omitted
+			expectedChunksMin: 3,
 		})
 	})
 
-	t.Run("stage and replay with partition filter pruning", func(t *testing.T) {
+	t.Run("coalesce all parts of each partition into single split via ResplitSingleFile", func(t *testing.T) {
 		check(t, testScenario{
-			name: "stage and replay with partition filter pruning",
+			name: "coalesce all parts of each partition into single split via ResplitSingleFile",
+			input: []UserRecord{
+				{ID: 1, Tenant: "alpha", Action: "login"},
+				{ID: 2, Tenant: "beta", Action: "click"},
+				{ID: 3, Tenant: "alpha", Action: "logout"},
+				{ID: 4, Tenant: "beta", Action: "hover"},
+				{ID: 5, Tenant: "alpha", Action: "relogin"},
+			},
+			resplit:           flowztktmptable.ResplitSingleFile(),
+			expectedCount:     5,
+			expectedChunksMin: 2, // at least 1 chunk per coalesced partition split
+		})
+	})
+
+	t.Run("filter and prune partitions via custom Resplit plan", func(t *testing.T) {
+		check(t, testScenario{
+			name: "filter and prune partitions via custom Resplit plan",
 			input: []UserRecord{
 				{ID: 1, Tenant: "alpha", Action: "login"},
 				{ID: 2, Tenant: "beta", Action: "click"},
 				{ID: 3, Tenant: "alpha", Action: "logout"},
 				{ID: 4, Tenant: "gamma", Action: "view"},
 			},
-			filterTenant:      "alpha",
+			resplit: func(ctx context.Context, discovered map[flowztktmptable.PartRef]flowztktmptable.PartInfo) (map[flowztktmptable.PartRef][]flowztktmptable.PartRef, error) {
+				plan := make(map[flowztktmptable.PartRef][]flowztktmptable.PartRef)
+				for part := range discovered {
+					// Only keep alpha partition, prune beta and gamma
+					if part.Hive == "tenant=alpha" {
+						plan[part] = []flowztktmptable.PartRef{part}
+					}
+				}
+				return plan, nil
+			},
 			expectedCount:     2, // only alpha records
 			expectedChunksMin: 1,
 		})

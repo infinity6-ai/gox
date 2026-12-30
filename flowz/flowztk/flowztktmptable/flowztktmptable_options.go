@@ -1,7 +1,9 @@
 package flowztktmptable
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/infinity6-ai/gox/commonz/hivepartz"
 	"github.com/infinity6-ai/gox/commonz/urlz"
@@ -20,6 +22,53 @@ type Info struct {
 
 	// ElementIndex is the 0-based index of the element within the current input Split.
 	ElementIndex int64
+}
+
+// PartRef uniquely identifies a part file within a specific Hive partition.
+type PartRef struct {
+	// Hive is the formatted Hive partition path (e.g. "tenant=alpha", "year=2026/month=12", or "" for root unpartitioned).
+	Hive string
+
+	// Index is the 0-based part file sequence index relative to this partition.
+	Index int
+}
+
+// PartInfo provides metadata regarding a staged partition part file.
+type PartInfo struct {
+	// Url is the file:// URL of the staged part file.
+	Url *urlz.Url
+
+	// Size is the total byte size of the staged part file.
+	Size uint64
+
+	// Elements is the total count of elements written to this part file.
+	Elements int64
+
+	// Parts contains the parsed Hive partition keys for this part file.
+	Parts *hivepartz.HiveParts
+}
+
+// ResplitFunc receives all discovered staged part files mapped by their PartRef,
+// and returns an execution plan mapping each target PartRef to an ordered list of source PartRefs.
+// Any source PartRef not included in the returned plan is cleanly omitted/pruned from replay.
+type ResplitFunc func(ctx context.Context, discovered map[PartRef]PartInfo) (map[PartRef][]PartRef, error)
+
+// ResplitSingleFile returns a ResplitFunc that coalesces all part files of each partition
+// into a single target split (Index 0).
+func ResplitSingleFile() ResplitFunc {
+	return func(ctx context.Context, discovered map[PartRef]PartInfo) (map[PartRef][]PartRef, error) {
+		plan := make(map[PartRef][]PartRef)
+		for part := range discovered {
+			target := PartRef{Hive: part.Hive, Index: 0}
+			plan[target] = append(plan[target], part)
+		}
+		for target := range plan {
+			slices.SortFunc(plan[target], func(a, b PartRef) int {
+				return cmp.Compare(a.Index, b.Index)
+			})
+		}
+		return plan, nil
+	}
 }
 
 // Options configures the flowztktmptable staging task.
@@ -60,7 +109,7 @@ type Options[T any] struct {
 	OnError func(u *urlz.Url, err error) error
 }
 
-// ElementOptions configures playback of staged partition files into typed records.
+// ElementOptions configures replay of staged partition files into typed records.
 type ElementOptions[T any] struct {
 	// Name specifies an optional human-readable stage identifier.
 	Name string
@@ -68,16 +117,16 @@ type ElementOptions[T any] struct {
 	// BatchSize specifies the item decode batch capacity. Defaults to 256 if <= 0.
 	BatchSize int
 
-	// Filter optionally controls partition directory pruning and file inclusion during traversal.
-	// - For directories: return fsz.ErrSkipDir to prune descending into this partition directory.
-	// - For files: return omit == true to skip reading this file.
-	Filter func(ctx context.Context, f *flowztkfszreadtable.File) (omit bool, err error)
+	// Resplit optionally organizes discovered part files into target replay splits.
+	// If nil, each discovered PartRef is emitted as an independent split.
+	// Any PartRef omitted from the returned plan is skipped.
+	Resplit ResplitFunc
 
 	// OnError optionally handles errors encountered when opening or decoding a file.
 	OnError func(f *flowztkfszreadtable.File, err error) error
 }
 
-// ChunkOptions configures playback of staged partition files into raw streamable byte chunks.
+// ChunkOptions configures replay of staged partition files into raw streamable byte chunks.
 type ChunkOptions struct {
 	// Name specifies an optional human-readable stage identifier.
 	Name string
@@ -85,10 +134,10 @@ type ChunkOptions struct {
 	// ChunkSize specifies the maximum size of each byte chunk. Defaults to 64KB (65536 bytes) if <= 0.
 	ChunkSize int
 
-	// Filter optionally controls partition directory pruning and file inclusion during traversal.
-	// - For directories: return fsz.ErrSkipDir to prune descending into this partition directory.
-	// - For files: return omit == true to skip reading this file.
-	Filter func(ctx context.Context, f *flowztkfszreadtable.File) (omit bool, err error)
+	// Resplit optionally organizes discovered part files into target replay splits.
+	// If nil, each discovered PartRef is emitted as an independent split.
+	// Any PartRef omitted from the returned plan is skipped.
+	Resplit ResplitFunc
 
 	// OnError optionally handles errors encountered when opening or reading a file URL.
 	OnError func(u *urlz.Url, err error) error
