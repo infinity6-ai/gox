@@ -13,6 +13,7 @@ import (
 	"github.com/infinity6-ai/gox/commonz/filez"
 	"github.com/infinity6-ai/gox/commonz/urlz"
 	"github.com/infinity6-ai/gox/flowz/adapter/sliceflowz"
+	"github.com/infinity6-ai/gox/flowz/flowzio/flowziochunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkcollect"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkmap"
@@ -481,3 +482,25 @@ func TestUnitChunkRealFszRead(t *testing.T) {
 	require.Equal(t, []byte("ij"), chunks[2].Data)
 	require.True(t, chunks[2].IsLast)
 }
+
+func TestUnitChunkImplementsChunkData(t *testing.T) {
+	chunk := flowztkfszreadchunk.Chunk{
+		Url: urlz.MustParse("file:///test.txt"),
+		Chunk: flowziochunk.Chunk{
+			Data: []byte("promoted-chunk-data"),
+		},
+	}
+
+	// Verify ChunkData interface satisfaction
+	var cd flowziochunk.ChunkData = chunk
+	require.Equal(t, []byte("promoted-chunk-data"), cd.ChunkData())
+
+	// Verify flowziochunk.GetData helper
+	data, err := flowziochunk.GetData(chunk)
+	require.NoError(t, err)
+	require.Equal(t, []byte("promoted-chunk-data"), data)
+
+	// Verify flowziochunk.MustGetData helper
+	require.Equal(t, []byte("promoted-chunk-data"), flowziochunk.MustGetData(chunk))
+}
+

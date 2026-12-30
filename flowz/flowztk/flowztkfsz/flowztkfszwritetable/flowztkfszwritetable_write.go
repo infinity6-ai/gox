@@ -19,7 +19,6 @@ import (
 	"github.com/infinity6-ai/gox/flowz/flowzio"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziochunk"
 	"github.com/infinity6-ai/gox/flowz/flowzio/flowziospec"
-	"github.com/infinity6-ai/gox/flowz/flowztk/flowztkfsz/flowztkfszreadchunk"
 	"github.com/infinity6-ai/gox/flowz/flowztk/flowztktransform"
 	"github.com/infinity6-ai/gox/flowz/metric"
 	"github.com/infinity6-ai/gox/fsz/fsz"
@@ -106,16 +105,9 @@ func makeChunkSerializer[T any](path string) (*flowzio.Serializer[T], error) {
 			n, err := source(ctx, buf)
 			if n > 0 {
 				for i := 0; i < n; i++ {
-					var data []byte
-					switch c := any(buf[i]).(type) {
-					case flowziochunk.Chunk:
-						data = c.Data
-					case flowztkfszreadchunk.Chunk:
-						data = c.Data
-					case []byte:
-						data = c
-					case interface{ ChunkData() []byte }:
-						data = c.ChunkData()
+					data, getErr := flowziochunk.GetData(buf[i])
+					if getErr != nil {
+						return fmt.Errorf("extract chunk data: %w", getErr)
 					}
 					if len(data) > 0 {
 						if _, writeErr := w.Write(data); writeErr != nil {
@@ -158,7 +150,7 @@ func resolveSerializer[T any](fileUrl *urlz.Url, custom *flowzio.Serializer[T]) 
 
 	var zero T
 	switch any(zero).(type) {
-	case flowziochunk.Chunk, flowztkfszreadchunk.Chunk, []byte:
+	case flowziochunk.ChunkData, []byte:
 		return makeChunkSerializer[T](path)
 	default:
 		serial, err := flowzio.ByExt[T](nil, path)

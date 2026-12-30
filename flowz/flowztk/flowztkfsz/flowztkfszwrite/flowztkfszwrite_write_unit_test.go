@@ -127,6 +127,42 @@ func TestUnitFszWriteRawChunks(t *testing.T) {
 	})
 }
 
+type customChunkItem struct {
+	Header string
+	flowziochunk.Chunk
+}
+
+func TestUnitFszWriteCustomChunkData(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	tmpDir := filez.CreateTempDir("flowztkfszwrite-custom-chunks")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	chunks := []customChunkItem{
+		{Header: "h1", Chunk: flowziochunk.Chunk{Data: []byte("custom-1-")}},
+		{Header: "h2", Chunk: flowziochunk.Chunk{Data: []byte("custom-2")}},
+	}
+	in := sliceflowz.NewPipe(chunks, len(chunks))
+	targetPath := filepathJoin(tmpDir, "out_custom.txt")
+	targetUrl := urlz.MustParse("file://" + targetPath)
+
+	writePipe := flowztkfszwrite.New(in, flowztkfszwrite.Options[customChunkItem]{
+		Split: func(ctx context.Context, splitIndex int, tap []customChunkItem) (*flowztkfszwrite.File[customChunkItem], error) {
+			return &flowztkfszwrite.File[customChunkItem]{
+				Url: targetUrl,
+			}, nil
+		},
+	})
+
+	stats, err := flowztkcollect.Collect(ctx, writePipe, scheduler.Options{MaxRoutines: 1})
+	require.NoError(t, err)
+	require.Len(t, stats, 1)
+
+	content := readLocalFile(t, targetPath)
+	require.Equal(t, "custom-1-custom-2", content)
+}
+
 func TestUnitFszWriteTypedRecords(t *testing.T) {
 	type testScenario struct {
 		name       string
