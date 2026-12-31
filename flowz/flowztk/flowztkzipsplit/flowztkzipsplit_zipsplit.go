@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/element"
 	"github.com/infinity6-ai/gox/flowz/flowz"
 	"github.com/infinity6-ai/gox/flowz/metric"
@@ -22,8 +23,57 @@ func New[I, O any](inputs []flowz.Pipe[I], opts Options[I, O]) flowz.Pipe[O] {
 	copiedInputs := make([]flowz.Pipe[I], len(inputs))
 	copy(copiedInputs, inputs)
 
+	names := make([]string, len(inputs))
+	pipeInfos := make([]flowz.PipeInfo, len(inputs))
+	allSplitOrdered := true
+	allElementOrdered := true
+
+	var maxTotal int
+	allTotalsKnown := true
+	if len(inputs) == 0 {
+		allTotalsKnown = true
+		maxTotal = 0
+	} else {
+		for i, in := range inputs {
+			names[i] = in.GetName()
+			pipeInfos[i] = in
+			if !in.IsSplitsOrdered() {
+				allSplitOrdered = false
+			}
+			if !in.IsElementsOrdered() {
+				allElementOrdered = false
+			}
+			if tot, ok := in.GetSplitTotal().Get(); ok {
+				if tot > maxTotal {
+					maxTotal = tot
+				}
+			} else {
+				allTotalsKnown = false
+			}
+		}
+	}
+
+	pipeConfig := PipeConfig{
+		Name:           fmt.Sprintf("zipsplit(%s)", strings.Join(names, ", ")),
+		SplitOrdered:   allSplitOrdered,
+		ElementOrdered: allElementOrdered,
+	}
+	if allTotalsKnown {
+		pipeConfig.SplitTotal = optionalz.Present(maxTotal)
+	} else {
+		pipeConfig.SplitTotal = optionalz.Empty[int]()
+	}
+
+	if opts.BeginPipe != nil {
+		if err := opts.BeginPipe(pipeInfos, &pipeConfig); err != nil {
+			panic(fmt.Sprintf("flowztkzipsplit: BeginPipe: %v", err))
+		}
+	}
+
 	return &zipSplitPipe[I, O]{
 		inputs:        copiedInputs,
+		pipeInfos:     pipeInfos,
+		pipeConfig:    pipeConfig,
 		opts:          opts,
 		pendingSplits: make([][]flowz.Split[I], len(inputs)),
 		branchEOF:     make([]bool, len(inputs)),
@@ -37,9 +87,6 @@ type zipSplitPipe[I, O any] struct {
 	opts          Options[I, O]
 	pendingSplits [][]flowz.Split[I]
 	branchEOF     []bool
-
-	initOnce      sync.Once
-	initErr       error
 	pipeConfig    PipeConfig
 
 	emittedSplits int
@@ -50,66 +97,11 @@ type zipSplitPipe[I, O any] struct {
 	metrics       metric.AtomicMetrics
 }
 
-func (p *zipSplitPipe[I, O]) ensureInit(ctx context.Context) {
-	p.initOnce.Do(func() {
-		if ctx == nil {
-			ctx = context.Background()
-		}
-
-		names := make([]string, len(p.inputs))
-		p.pipeInfos = make([]flowz.PipeInfo, len(p.inputs))
-		allSplitOrdered := true
-		allElementOrdered := true
-
-		var maxTotal int
-		allTotalsKnown := true
-		if len(p.inputs) == 0 {
-			allTotalsKnown = true
-			maxTotal = 0
-		} else {
-			for i, in := range p.inputs {
-				names[i] = in.GetName()
-				p.pipeInfos[i] = in
-				if !in.IsSplitsOrdered() {
-					allSplitOrdered = false
-				}
-				if !in.IsElementsOrdered() {
-					allElementOrdered = false
-				}
-				if tot, ok := in.GetSplitTotal().Get(); ok {
-					if tot > maxTotal {
-						maxTotal = tot
-					}
-				} else {
-					allTotalsKnown = false
-				}
-			}
-		}
-
-		p.pipeConfig = PipeConfig{
-			Name:           fmt.Sprintf("zipsplit(%s)", strings.Join(names, ", ")),
-			SplitOrdered:   allSplitOrdered,
-			ElementOrdered: allElementOrdered,
-		}
-		if allTotalsKnown {
-			p.pipeConfig.SplitTotal = optionalz.Present(maxTotal)
-		} else {
-			p.pipeConfig.SplitTotal = optionalz.Empty[int]()
-		}
-
-		if p.opts.BeginPipe != nil {
-			p.initErr = p.opts.BeginPipe(ctx, p.pipeInfos, &p.pipeConfig)
-		}
-	})
-}
-
 func (p *zipSplitPipe[I, O]) GetName() string {
-	p.ensureInit(context.Background())
 	return p.pipeConfig.Name
 }
 
 func (p *zipSplitPipe[I, O]) GetSplitTotal() optionalz.Optional[int] {
-	p.ensureInit(context.Background())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -124,12 +116,10 @@ func (p *zipSplitPipe[I, O]) GetSplitTotal() optionalz.Optional[int] {
 }
 
 func (p *zipSplitPipe[I, O]) IsSplitsOrdered() bool {
-	p.ensureInit(context.Background())
 	return p.pipeConfig.SplitOrdered
 }
 
 func (p *zipSplitPipe[I, O]) IsSplitsStatic() bool {
-	p.ensureInit(context.Background())
 	for _, in := range p.inputs {
 		if !in.IsSplitsStatic() {
 			return false
@@ -139,7 +129,6 @@ func (p *zipSplitPipe[I, O]) IsSplitsStatic() bool {
 }
 
 func (p *zipSplitPipe[I, O]) IsElementsOrdered() bool {
-	p.ensureInit(context.Background())
 	return p.pipeConfig.ElementOrdered
 }
 
@@ -158,7 +147,6 @@ func (p *zipSplitPipe[I, O]) GetMetrics() metric.TelemetrySnapshot {
 }
 
 func (p *zipSplitPipe[I, O]) IsReadyNewSplits() int {
-	p.ensureInit(context.Background())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -204,7 +192,6 @@ func (p *zipSplitPipe[I, O]) IsReadyNewSplits() int {
 }
 
 func (p *zipSplitPipe[I, O]) IsReadyToRead() int {
-	p.ensureInit(context.Background())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -229,7 +216,6 @@ func (p *zipSplitPipe[I, O]) IsReadyToRead() int {
 }
 
 func (p *zipSplitPipe[I, O]) IsFull() bool {
-	p.ensureInit(context.Background())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -247,11 +233,6 @@ func (p *zipSplitPipe[I, O]) ReadSplits(ctx context.Context, dst []flowz.Split[O
 	}
 	if len(dst) == 0 {
 		return 0, nil
-	}
-
-	p.ensureInit(ctx)
-	if p.initErr != nil {
-		return 0, fmt.Errorf("zipsplit pipe begin: %w", p.initErr)
 	}
 
 	p.mu.Lock()
@@ -328,6 +309,9 @@ func (p *zipSplitPipe[I, O]) ReadSplits(ctx context.Context, dst []flowz.Split[O
 		return 0, nil
 	}
 
+	dfz := deferz.New(ctx)
+	defer dfz.Close()
+
 	for i := 0; i < available; i++ {
 		splitInputs := make([]flowz.Split[I], len(p.inputs))
 		splitInfos := make([]flowz.SplitInfo, len(p.inputs))
@@ -337,6 +321,7 @@ func (p *zipSplitPipe[I, O]) ReadSplits(ctx context.Context, dst []flowz.Split[O
 				p.pendingSplits[k] = p.pendingSplits[k][1:]
 				splitInputs[k] = sp
 				splitInfos[k] = sp
+				dfz.AddCloserS(sp)
 			}
 		}
 
@@ -376,6 +361,7 @@ func (p *zipSplitPipe[I, O]) ReadSplits(ctx context.Context, dst []flowz.Split[O
 		dst[i] = newZipSplit(splitInputs, splitInfos, splitConfig, p.opts, p)
 		p.emittedSplits++
 		p.activeSplits++
+		dfz.Clean()
 	}
 
 	p.checkEOF(ctx)
@@ -426,7 +412,15 @@ func (p *zipSplitPipe[I, O]) closePipeLocked() {
 	if !p.pipeClosed {
 		p.pipeClosed = true
 		if p.opts.ClosePipe != nil {
-			p.opts.ClosePipe(context.Background(), p.pipeInfos)
+			defer p.opts.ClosePipe(p.pipeInfos)
+		}
+		for k := range p.pendingSplits {
+			for _, sp := range p.pendingSplits[k] {
+				if sp != nil {
+					_ = sp.Close()
+				}
+			}
+			p.pendingSplits[k] = nil
 		}
 	}
 }
@@ -630,7 +624,7 @@ func (s *zipSplit[I, O]) callEndSplit(ctx context.Context) error {
 	return nil
 }
 
-func (s *zipSplit[I, O]) Close() error {
+func (s *zipSplit[I, O]) Close() (retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -639,21 +633,23 @@ func (s *zipSplit[I, O]) Close() error {
 	}
 	s.closed = true
 
-	if s.opts.CloseSplit != nil {
-		s.opts.CloseSplit(context.Background(), s.splitInfos)
+	if s.pipe != nil {
+		defer s.pipe.onSplitClosed()
 	}
 
-	var firstErr error
+	if s.opts.CloseSplit != nil {
+		defer s.opts.CloseSplit(s.splitInfos)
+	}
+
 	for _, sp := range s.inputSplits {
 		if sp != nil {
-			if err := sp.Close(); err != nil && firstErr == nil {
-				firstErr = fmt.Errorf("zipsplit close input: %w", err)
+			if err := sp.Close(); err != nil && retErr == nil {
+				retErr = fmt.Errorf("zipsplit close input: %w", err)
 			}
 		}
 	}
 
-	s.pipe.onSplitClosed()
-	return firstErr
+	return retErr
 }
 
 func (s *zipSplit[I, O]) ElementTotal() optionalz.Optional[int] {

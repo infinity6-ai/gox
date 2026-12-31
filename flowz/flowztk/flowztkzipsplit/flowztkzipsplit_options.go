@@ -42,10 +42,10 @@ type Options[I, O any] struct {
 	// Defaults to 64 if <= 0.
 	BatchSize int
 
-	// BeginPipe initializes or customizes stage-wide configuration when the pipe begins.
+	// BeginPipe initializes or customizes stage-wide configuration when the pipe is created in New.
 	// pipeInfos contains metadata for each upstream input pipe.
 	// cfg arrives pre-populated with calculated defaults (max split total, AND of ordering flags).
-	BeginPipe func(ctx context.Context, pipeInfos []flowz.PipeInfo, cfg *PipeConfig) error
+	BeginPipe func(pipeInfos []flowz.PipeInfo, cfg *PipeConfig) error
 
 	// BeginSplit initializes or customizes per-split configuration when a paired split begins.
 	// splitInfos contains metadata for each branch feeding into this split (nil if branch reached EOF).
@@ -61,11 +61,11 @@ type Options[I, O any] struct {
 	EndSplit func(ctx context.Context, splitInfos []flowz.SplitInfo) ([]O, error)
 
 	// CloseSplit is an optional cleanup hook executed unconditionally when the split is closed.
-	CloseSplit func(ctx context.Context, splitInfos []flowz.SplitInfo)
+	CloseSplit func(splitInfos []flowz.SplitInfo)
 
 	// EndPipe is an optional hook invoked when all splits have finished emitting, before the pipe reaches EOF.
 	EndPipe func(ctx context.Context, pipeInfos []flowz.PipeInfo) error
 
 	// ClosePipe is an optional cleanup hook executed unconditionally when the pipe reaches EOF or is closed.
-	ClosePipe func(ctx context.Context, pipeInfos []flowz.PipeInfo)
+	ClosePipe func(pipeInfos []flowz.PipeInfo)
 }

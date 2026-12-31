@@ -153,7 +153,7 @@ func TestUnitZipSplit(t *testing.T) {
 			input2:  []int{10, 20, 30, 40},
 			splits2: 2,
 			opts: Options[int, string]{
-				BeginPipe: func(ctx context.Context, pipeInfos []flowz.PipeInfo, cfg *PipeConfig) error {
+				BeginPipe: func(pipeInfos []flowz.PipeInfo, cfg *PipeConfig) error {
 					cfg.SplitTotal = optionalz.Present(1) // Force stop after 1 split
 					return nil
 				},
@@ -224,7 +224,7 @@ func TestUnitZipSplitLifecycle(t *testing.T) {
 	var beginPipeCalled, beginSplitCalled, closeSplitCalled, endPipeCalled, closePipeCalled bool
 
 	zipped := New([]flowz.Pipe[int]{p1, p2}, Options[int, string]{
-		BeginPipe: func(ctx context.Context, pipeInfos []flowz.PipeInfo, cfg *PipeConfig) error {
+		BeginPipe: func(pipeInfos []flowz.PipeInfo, cfg *PipeConfig) error {
 			beginPipeCalled = true
 			return nil
 		},
@@ -235,14 +235,14 @@ func TestUnitZipSplitLifecycle(t *testing.T) {
 		Element: func(ctx context.Context, elements []*int) (string, error) {
 			return fmt.Sprintf("%d", *elements[0]), nil
 		},
-		CloseSplit: func(ctx context.Context, splitInfos []flowz.SplitInfo) {
+		CloseSplit: func(splitInfos []flowz.SplitInfo) {
 			closeSplitCalled = true
 		},
 		EndPipe: func(ctx context.Context, pipeInfos []flowz.PipeInfo) error {
 			endPipeCalled = true
 			return nil
 		},
-		ClosePipe: func(ctx context.Context, pipeInfos []flowz.PipeInfo) {
+		ClosePipe: func(pipeInfos []flowz.PipeInfo) {
 			closePipeCalled = true
 		},
 	})
@@ -277,4 +277,55 @@ func TestUnitZipSplitLifecycle(t *testing.T) {
 	require.True(t, closeSplitCalled)
 	require.True(t, endPipeCalled)
 	require.True(t, closePipeCalled)
+}
+
+type trackCloserSplit struct {
+	flowz.Split[int]
+	closed bool
+}
+
+func (t *trackCloserSplit) Close() error {
+	t.closed = true
+	return t.Split.Close()
+}
+
+type trackCloserPipe struct {
+	flowz.Pipe[int]
+	rawSplit *trackCloserSplit
+}
+
+func (p *trackCloserPipe) ReadSplits(ctx context.Context, dst []flowz.Split[int]) (int, error) {
+	if p.rawSplit != nil {
+		dst[0] = p.rawSplit
+		p.rawSplit = nil
+		return 1, nil
+	}
+	return 0, io.EOF
+}
+
+func TestUnitZipSplitDeferzCleanupOnBeginSplitError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawSp1 := &trackCloserSplit{Split: flowz.NewSliceSplit([]int{1, 2}, true)}
+	rawSp2 := &trackCloserSplit{Split: flowz.NewSliceSplit([]int{3, 4}, true)}
+
+	p1 := &trackCloserPipe{Pipe: sliceflowz.NewPipe([]int{1, 2}, 2), rawSplit: rawSp1}
+	p2 := &trackCloserPipe{Pipe: sliceflowz.NewPipe([]int{3, 4}, 2), rawSplit: rawSp2}
+
+	zipped := New([]flowz.Pipe[int]{p1, p2}, Options[int, string]{
+		BeginSplit: func(ctx context.Context, splitInfos []flowz.SplitInfo, cfg *SplitConfig) error {
+			return fmt.Errorf("simulated begin split failure")
+		},
+		Element: func(ctx context.Context, elements []*int) (string, error) {
+			return "", nil
+		},
+	})
+
+	var dst [1]flowz.Split[string]
+	_, err := zipped.ReadSplits(ctx, dst[:])
+	require.Error(t, err)
+
+	require.True(t, rawSp1.closed, "deferz must close input split 1 when BeginSplit returns error")
+	require.True(t, rawSp2.closed, "deferz must close input split 2 when BeginSplit returns error")
 }
