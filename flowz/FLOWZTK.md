@@ -24,6 +24,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | Package | Key Functions | Underlying Engine | Description |
 | :--- | :--- | :---: | :--- |
 | **`flowztkzip`** | `Zip2`, `Zip3`, `Zip` | **`flowztktransformn.New`** | Deadlock-free lockstep stream pairing across 2, 3, or N input pipes |
+| **`flowztkzipsplit`** | `New` | Custom `zipSplitPipe` | N-way lockstep stream zipping across split boundaries with longest termination, optional padding/truncation, and lifecycle hooks |
 | **`flowztkio`** | `Lines` | **`genflowz.FromFunc`** | Pure pull-based `bufio.Scanner` text line generator without background tasks |
 | **`flowztkfszfind`** | `Find` | **`genflowz.New`** | Pure pull-based recursive directory finder streaming local disk (`file://`) and cloud (`gs://`) into `Pipe[*fsz.FileStat]` without background goroutines |
 | **`flowztkfszreadchunk`** | `New` | **`flowztktransform.New`** | Pull-based streaming chunk reader from `Pipe[*urlz.Url]` via `fsz.Read` |
