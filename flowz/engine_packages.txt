@@ -1,0 +1,6 @@
+adapter/genflowz
+adapter/chanflowz
+adapter/sliceflowz
+flowztk/flowztktransform
+flowztk/flowztktransformn
+flowz/task
