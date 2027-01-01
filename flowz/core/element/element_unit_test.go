@@ -1,6 +1,6 @@
 package element_test
 
-import . "github.com/infinity6-ai/gox/flowz/element"
+import . "github.com/infinity6-ai/gox/flowz/core/element"
 
 import (
 	"testing"

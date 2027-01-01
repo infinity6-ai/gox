@@ -1,6 +1,6 @@
 package observer_test
 
-import . "github.com/infinity6-ai/gox/flowz/observer"
+import . "github.com/infinity6-ai/gox/flowz/core/observer"
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/infinity6-ai/gox/flowz/metric"
+	"github.com/infinity6-ai/gox/flowz/core/metric"
 	"github.com/stretchr/testify/require"
 )
 

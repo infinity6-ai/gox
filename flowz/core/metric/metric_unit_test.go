@@ -1,6 +1,6 @@
 package metric_test
 
-import . "github.com/infinity6-ai/gox/flowz/metric"
+import . "github.com/infinity6-ai/gox/flowz/core/metric"
 
 import (
 	"sync"

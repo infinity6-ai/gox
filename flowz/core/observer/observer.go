@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
-	"github.com/infinity6-ai/gox/flowz/metric"
+	"github.com/infinity6-ai/gox/flowz/core/metric"
 )
 
 // StageInfo identifies the full topological coordinates of a stage in the pipeline DAG.
