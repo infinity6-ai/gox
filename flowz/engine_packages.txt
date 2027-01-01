@@ -1,6 +1,101 @@
-adapter/genflowz
-adapter/chanflowz
-adapter/sliceflowz
-flowztk/flowztktransform
-flowztk/flowztktransformn
-flowz/task
+flowz Pipeline Dependency Tree
+==============================
+
+1. Foundational Origin Engines (0-to-1 Generators)
+   ├── genflowz.New
+   │   ├── genflowz.FromFunc
+   │   │   ├── genflowz.FromSource
+   │   │   └── flowztkio.Lines
+   │   ├── flowztkfszfind.Find
+   │   ├── flowztksqlite.Query
+   │   │   └── flowztksqlite.Table
+   │   │       └── flowztksqlite.DumpTable
+   │   │           └── flowztksqlite.Dump
+   │   └── flowztkfszreadtable.Read [*] (also uses flowztktransform.New)
+   ├── chanflowz.FromChan
+   └── sliceflowz.NewPipe
+       └── sliceflowz.NewSplit
+
+2. Foundational Unary Engine (1-to-1 Lazy Pull Decorator)
+   └── flowztktransform.New
+       ├── Projection & Mapping
+       │   ├── flowztkmap.Map
+       │   │   └── flowztksqlite.ToRowValues
+       │   ├── flowztkmap.MapOptional
+       │   ├── flowztkkey.KeyBy
+       │   ├── flowztkkey.KeyByOptional
+       │   └── flowztkkey.Map
+       ├── Filtering & Flattening
+       │   ├── flowztkfilter.Filter
+       │   └── flowztkflatmap.FlatMap
+       ├── Inspection & Side-Effects
+       │   └── flowztktap.Tap
+       ├── Windowing & Accumulation
+       │   └── flowztkwindow.New
+       │       ├── flowztkwindow.Tumbling
+       │       └── flowztkwindow.Sliding
+       └── Stream I/O & Deserialization / Serialization
+           ├── flowztkfszreadchunk.New
+           ├── flowztkdeserial.New
+           ├── flowztkfszwrite.New
+           ├── flowztkfszwritetable.New
+           └── flowztkfszreadtable.Read [*] (also uses genflowz.New)
+
+3. Foundational Multi-Input Engine (N-to-1 Coordinated Pull)
+   └── flowztktransformn.New
+       ├── flowztkzip.Zip2
+       ├── flowztkzip.Zip3
+       └── flowztkzip.Zip
+
+4. Specialized Custom Pull Engines (Zero-Goroutine Pipes)
+   ├── flowztkzipsplit.New (zipSplitPipe: N-way split boundary zipping)
+   ├── flowztkmerge.Merge (MergePipe: round-robin pointer routing)
+   ├── flowztkmergesplit.SingleWithOptions (SinglePipe: multi-split coalesce)
+   │   └── flowztkmergesplit.Single
+   ├── flowztkbroadcast.Broadcast (BroadcastBroadcaster: 1-to-2 stream tee)
+   ├── flowztkbuffer.Buffer (dynchan.DynChan: in-flight byte-bounded ring)
+   ├── flowztkreconfig.Reconfig (reconfigPipe: metadata overrides)
+   ├── flowztksortchunk.New (sortchunkPipe: in-memory run sorting)
+   ├── flowztkreducechunk.New (reducechunkPipe: in-memory run pre-reduction)
+   │   └── flowztkkeyreducechunk.New
+   └── flowztkkway.KWay / flowztkkway.KWayN (kwayPipe: min-heap tournament merge)
+
+5. Active Sinks & Scheduled Tasks (task.Base + scheduler.Scheduler)
+   ├── Direct Sinks & Worker Routines
+   │   ├── flowztkcollect.New
+   │   │   └── flowztkcollect.Collect
+   │   ├── flowztkchan.NewToChanTask
+   │   │   └── flowztkchan.ToChan
+   │   ├── flowztkmsgz.Ack
+   │   ├── flowztksqlite.NewCreate
+   │   │   └── flowztksqlite.Create
+   │   └── flowztkcluster.NewTask
+   │       └── flowztkcloudrun.NewTask
+   ├── Temporary Staging Storage (Replayable Factories)
+   │   ├── flowztktmp.New
+   │   │   └── flowztktmp.Stage
+   │   └── flowztktmptable.New
+   └── Buffered Partitioning & Grouping (task.Base + flowz.PipeWriter)
+       ├── flowztkkeygroupmem.Group
+       ├── flowztkkeygroupmem.Reduce
+       ├── flowztktopn.TopN
+       │   └── flowztktopn.New
+       ├── flowztkmsgz.PullLimited
+       └── flowztkresplit.New
+           ├── flowztkresplit.Resplit
+           ├── flowztkresplit.ResplitHash
+           ├── flowztkresplit.ResplitHashDirect
+           ├── flowztkresplit.ResplitBalance
+           └── flowztkresplit.ResplitRandom
+
+6. Composite External Pipeline Stages (Multi-Stage Topologies)
+   ├── flowztksort.New
+   │   ├── [Phase 1: Chunking] ──> flowztksortchunk.New
+   │   ├── [Phase 2: Staging]  ──> flowztktmp.New (task.Base)
+   │   └── [Phase 3: Merging]  ──> flowztkkway.KWay
+   │
+   └── flowztkreduce.New
+       ├── [Phase 1: Chunking] ──> flowztkreducechunk.New
+       ├── [Phase 2: Staging]  ──> flowztktmp.New (task.Base)
+       ├── [Phase 3: Merging]  ──> flowztkkway.KWay
+       └── [Keyed Wrapper]     ──> flowztkkeyreduce.New
