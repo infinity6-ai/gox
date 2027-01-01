@@ -136,7 +136,7 @@ type PipeWriter[T any] interface {
 	Close() error
 
 	// IsFull indicates whether the internal buffer cannot accept more splits/bytes.
-	IsFull() bool
+	IsFull(rt Runtime) (bool, error)
 
 	// SetTotalElements sets or updates the expected total elements for this stream at runtime.
 	SetTotalElements(total int64)
@@ -152,14 +152,14 @@ type PipeWriter[T any] interface {
 type ReadinessAware interface {
 	// IsReadyNewSplits returns how many splits are immediately available without blocking.
 	// When the pipe is closed and drained, it returns (0, io.EOF).
-	IsReadyNewSplits() (int, error)
+	IsReadyNewSplits(rt Runtime) (int, error)
 
 	// IsReadyToRead returns estimated element batch size available immediately.
 	// When the pipe is closed and drained, it returns (0, io.EOF).
-	IsReadyToRead() (int, error)
+	IsReadyToRead(rt Runtime) (int, error)
 
 	// IsFull indicates whether the pipe's internal buffer cannot accept more data.
-	IsFull() bool
+	IsFull(rt Runtime) (bool, error)
 }
 
 // PartialHandledError models partial stage failure while preserving sequential stream integrity.

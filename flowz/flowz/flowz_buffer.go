@@ -104,8 +104,11 @@ func (p *pipeBuffer[T]) Close() error {
 	return nil
 }
 
-func (p *pipeBuffer[T]) IsFull() bool {
-	return p.ch.IsFull()
+func (p *pipeBuffer[T]) IsFull(rt Runtime) (bool, error) {
+	if err := rt.Context().Err(); err != nil {
+		return false, fmt.Errorf("pipe buffer is-full context: %w", err)
+	}
+	return p.ch.IsFull(), nil
 }
 
 func (p *pipeBuffer[T]) ReadSplits(ctx context.Context, dst []Split[T]) (int, error) {
@@ -151,14 +154,20 @@ func (p *pipeBuffer[T]) GetMetrics() metric.TelemetrySnapshot {
 	return snap
 }
 
-func (p *pipeBuffer[T]) IsReadyNewSplits() (int, error) {
+func (p *pipeBuffer[T]) IsReadyNewSplits(rt Runtime) (int, error) {
+	if err := rt.Context().Err(); err != nil {
+		return 0, fmt.Errorf("pipe buffer is-ready-new-splits context: %w", err)
+	}
 	if p.closed.Load() && p.ch.Len() == 0 {
 		return 0, io.EOF
 	}
 	return p.ch.Len(), nil
 }
 
-func (p *pipeBuffer[T]) IsReadyToRead() (int, error) {
+func (p *pipeBuffer[T]) IsReadyToRead(rt Runtime) (int, error) {
+	if err := rt.Context().Err(); err != nil {
+		return 0, fmt.Errorf("pipe buffer is-ready-to-read context: %w", err)
+	}
 	if p.closed.Load() && p.ch.Len() == 0 {
 		return 0, io.EOF
 	}

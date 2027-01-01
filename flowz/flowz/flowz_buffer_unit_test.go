@@ -18,6 +18,7 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		ctx := context.Background()
+		rt := RuntimeFrom(ctx)
 
 		writer := NewPipe[int](BufferOptions{
 			MinBytes: 1024,
@@ -28,13 +29,15 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		// Verify readiness aware
 		readyAware, ok := reader.(ReadinessAware)
 		require.True(t, ok)
-		readySplits, err := readyAware.IsReadyNewSplits()
+		readySplits, err := readyAware.IsReadyNewSplits(rt)
 		require.NoError(t, err)
 		require.Equal(t, 0, readySplits)
-		readyRead, err := readyAware.IsReadyToRead()
+		readyRead, err := readyAware.IsReadyToRead(rt)
 		require.NoError(t, err)
 		require.Equal(t, 0, readyRead)
-		require.False(t, readyAware.IsFull())
+		isFull, err := readyAware.IsFull(rt)
+		require.NoError(t, err)
+		require.False(t, isFull)
 
 		// Send two splits
 		split1 := NewSliceSplit([]int{1, 2, 3}, true)
@@ -44,10 +47,10 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 2, sent)
 
-		readySplits, err = readyAware.IsReadyNewSplits()
+		readySplits, err = readyAware.IsReadyNewSplits(rt)
 		require.NoError(t, err)
 		require.Equal(t, 2, readySplits)
-		readyRead, err = readyAware.IsReadyToRead()
+		readyRead, err = readyAware.IsReadyToRead(rt)
 		require.NoError(t, err)
 		require.Equal(t, 2, readyRead)
 
@@ -55,7 +58,7 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		require.NoError(t, writer.Close())
 
 		// Splits are still in buffer, so readiness returns count without EOF
-		readySplits, err = readyAware.IsReadyNewSplits()
+		readySplits, err = readyAware.IsReadyNewSplits(rt)
 		require.NoError(t, err)
 		require.Equal(t, 2, readySplits)
 
@@ -66,10 +69,10 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		require.Equal(t, 2, n)
 
 		// Once drained, readiness returns (0, io.EOF)
-		readySplits, err = readyAware.IsReadyNewSplits()
+		readySplits, err = readyAware.IsReadyNewSplits(rt)
 		require.Equal(t, 0, readySplits)
 		require.ErrorIs(t, err, io.EOF)
-		readyRead, err = readyAware.IsReadyToRead()
+		readyRead, err = readyAware.IsReadyToRead(rt)
 		require.Equal(t, 0, readyRead)
 		require.ErrorIs(t, err, io.EOF)
 
@@ -208,6 +211,7 @@ func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
 	check := func(t *testing.T, s testScenario) {
 		t.Helper()
 		ctx := context.Background()
+		rt := RuntimeFrom(ctx)
 		pw := NewPipe[int](BufferOptions{})
 		p := pw.GetPipe()
 
@@ -227,7 +231,7 @@ func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
 			require.NoError(t, pw.Close())
 		}
 
-		ready, err := readyAware.IsReadyNewSplits()
+		ready, err := readyAware.IsReadyNewSplits(rt)
 		if s.wantErrPre != nil {
 			require.ErrorIs(t, err, s.wantErrPre)
 		} else {
@@ -235,7 +239,7 @@ func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
 		}
 		require.Equal(t, s.wantReadyPre, ready)
 
-		readyRead, err := readyAware.IsReadyToRead()
+		readyRead, err := readyAware.IsReadyToRead(rt)
 		if s.wantErrPre != nil {
 			require.ErrorIs(t, err, s.wantErrPre)
 		} else {
@@ -254,7 +258,7 @@ func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
 				require.Equal(t, s.initialSplits, n)
 			}
 
-			readyAfter, rErr := readyAware.IsReadyNewSplits()
+			readyAfter, rErr := readyAware.IsReadyNewSplits(rt)
 			if s.wantErrPost != nil {
 				require.ErrorIs(t, rErr, s.wantErrPost)
 			} else {
@@ -262,7 +266,7 @@ func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
 			}
 			require.Equal(t, s.wantReadyPost, readyAfter)
 
-			readyReadAfter, rErr := readyAware.IsReadyToRead()
+			readyReadAfter, rErr := readyAware.IsReadyToRead(rt)
 			if s.wantErrPost != nil {
 				require.ErrorIs(t, rErr, s.wantErrPost)
 			} else {
@@ -309,5 +313,42 @@ func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
 			wantReadyPost: 0,
 			wantErrPost:   io.EOF,
 		})
+	})
+}
+
+func TestUnitPipeBufferRuntimeCancellationAndZeroValuePanic(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rt := RuntimeFrom(ctx)
+
+	pw := NewPipe[int](BufferOptions{})
+	pipe := pw.GetPipe()
+
+	// Canceled context returns error
+	readySplits, err := pipe.IsReadyNewSplits(rt)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "context canceled")
+	require.Equal(t, 0, readySplits)
+
+	readyRead, err := pipe.IsReadyToRead(rt)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "context canceled")
+	require.Equal(t, 0, readyRead)
+
+	isFull, err := pipe.IsFull(rt)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "context canceled")
+	require.False(t, isFull)
+
+	// Zero-value runtime panics
+	var zeroRt Runtime
+	require.PanicsWithValue(t, "flowz: runtime context cannot be nil", func() {
+		_, _ = pipe.IsReadyNewSplits(zeroRt)
+	})
+	require.PanicsWithValue(t, "flowz: runtime context cannot be nil", func() {
+		_, _ = pipe.IsReadyToRead(zeroRt)
+	})
+	require.PanicsWithValue(t, "flowz: runtime context cannot be nil", func() {
+		_, _ = pipe.IsFull(zeroRt)
 	})
 }
