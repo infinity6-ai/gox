@@ -3,6 +3,7 @@ package flowz
 import (
 	"context"
 	"fmt"
+	"io"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
 	"github.com/infinity6-ai/gox/flowz/core/metric"
@@ -69,8 +70,25 @@ type Split[T any] interface {
 	SplitInfo
 	Fetcher[T]
 
-	// Close releases underlying resources. Callers must invoke defer split.Close().
-	Close() error
+	// Begin initializes underlying resources (e.g. file descriptors, network connections, database transactions)
+	// and returns an io.Closer that releases them when processing completes.
+	// Callers must invoke defer closer.Close(). The returned closer must be idempotent.
+	//
+	// Suggested implementation using commonz/deferz:
+	//
+	//	func (s *mySplit[T]) Begin(ctx context.Context) (io.Closer, error) {
+	//		def := deferz.New(ctx)
+	//		defer def.Close()
+	//
+	//		file, err := os.Open(s.filePath)
+	//		if err != nil {
+	//			return nil, fmt.Errorf("open split file %s: %w", s.filePath, err)
+	//		}
+	//		def.AddCloserS(file)
+	//
+	//		return def.Detach(), nil
+	//	}
+	Begin(ctx context.Context) (io.Closer, error)
 }
 
 // PipeInfo provides read-only structural metadata and ordering constraints about a Pipe.
@@ -133,10 +151,12 @@ type PipeWriter[T any] interface {
 // ReadinessAware is an optional interface exposed by Pipes and Buffers for non-blocking scheduling.
 type ReadinessAware interface {
 	// IsReadyNewSplits returns how many splits are immediately available without blocking.
-	IsReadyNewSplits() int
+	// When the pipe is closed and drained, it returns (0, io.EOF).
+	IsReadyNewSplits() (int, error)
 
 	// IsReadyToRead returns estimated element batch size available immediately.
-	IsReadyToRead() int
+	// When the pipe is closed and drained, it returns (0, io.EOF).
+	IsReadyToRead() (int, error)
 
 	// IsFull indicates whether the pipe's internal buffer cannot accept more data.
 	IsFull() bool

@@ -22,6 +22,10 @@ func TestUnitSliceSplit(t *testing.T) {
 		items := []int{10, 20, 30, 40, 50}
 		split := NewSliceSplit(items, true)
 
+		closer, err := split.Begin(ctx)
+		require.NoError(t, err)
+		defer closer.Close()
+
 		require.True(t, split.IsOrdered())
 		total, ok := split.ElementTotal().Get()
 		require.True(t, ok)
@@ -46,8 +50,8 @@ func TestUnitSliceSplit(t *testing.T) {
 		require.Equal(t, 0, n)
 		require.ErrorIs(t, err, io.EOF)
 
-		// Close releases slice
-		require.NoError(t, split.Close())
+		// Closer releases slice
+		require.NoError(t, closer.Close())
 		rem, ok := split.ElementTotal().Get()
 		require.True(t, ok)
 		require.Equal(t, 0, rem)
@@ -126,5 +130,71 @@ func TestUnitSliceSplitReadMaxExceedsLenPanic(t *testing.T) {
 
 	require.PanicsWithValue(t, "flowz: slice split read max exceeds out length", func() {
 		_, _ = split.Read(ctx, buf, 5)
+	})
+}
+
+func TestUnitSliceSplitBeginLifecycle(t *testing.T) {
+	type testScenario struct {
+		name          string
+		items         []int
+		cancelContext bool
+		multiClose    bool
+		wantErr       bool
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+		if s.cancelContext {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			cancel()
+		}
+
+		split := NewSliceSplit(s.items, true)
+		closer, err := split.Begin(ctx)
+		if s.wantErr {
+			require.Error(t, err)
+			require.Nil(t, closer)
+			return
+		}
+
+		require.NoError(t, err)
+		require.NotNil(t, closer)
+
+		// Check element total before close
+		total, ok := split.ElementTotal().Get()
+		require.True(t, ok)
+		require.Equal(t, len(s.items), total)
+
+		// First close releases resources
+		require.NoError(t, closer.Close())
+		rem, ok := split.ElementTotal().Get()
+		require.True(t, ok)
+		require.Equal(t, 0, rem)
+
+		// Subsequent close calls must be idempotent
+		if s.multiClose {
+			require.NoError(t, closer.Close())
+			require.NoError(t, closer.Close())
+		}
+	}
+
+	t.Run("successful_begin_and_idempotent_close", func(t *testing.T) {
+		check(t, testScenario{
+			name:       "successful begin and close",
+			items:      []int{1, 2, 3},
+			multiClose: true,
+			wantErr:    false,
+		})
+	})
+
+	t.Run("canceled_context_returns_error_on_begin", func(t *testing.T) {
+		check(t, testScenario{
+			name:          "canceled context on begin",
+			items:         []int{1, 2, 3},
+			cancelContext: true,
+			wantErr:       true,
+		})
 	})
 }

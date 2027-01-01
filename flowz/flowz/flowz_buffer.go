@@ -151,16 +151,16 @@ func (p *pipeBuffer[T]) GetMetrics() metric.TelemetrySnapshot {
 	return snap
 }
 
-func (p *pipeBuffer[T]) IsReadyNewSplits() int {
+func (p *pipeBuffer[T]) IsReadyNewSplits() (int, error) {
 	if p.closed.Load() && p.ch.Len() == 0 {
-		return 1
+		return 0, io.EOF
 	}
-	return p.ch.Len()
+	return p.ch.Len(), nil
 }
 
-func (p *pipeBuffer[T]) IsReadyToRead() int {
+func (p *pipeBuffer[T]) IsReadyToRead() (int, error) {
 	if p.closed.Load() && p.ch.Len() == 0 {
-		return 1
+		return 0, io.EOF
 	}
-	return p.ch.Len()
+	return p.ch.Len(), nil
 }

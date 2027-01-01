@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
+	"github.com/infinity6-ai/gox/commonz/deferz"
 	"github.com/infinity6-ai/gox/flowz/core/element"
 )
 
@@ -86,12 +87,18 @@ func (s *sliceSplit[T]) IsOrdered() bool {
 	return s.ordered
 }
 
-func (s *sliceSplit[T]) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.items = nil
-	s.cursor = 0
-	return nil
+func (s *sliceSplit[T]) Begin(ctx context.Context) (io.Closer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("slice split begin context: %w", err)
+	}
+	def := deferz.New(ctx)
+	def.Add(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.items = nil
+		s.cursor = 0
+	})
+	return def.Detach(), nil
 }
 
 func (s *sliceSplit[T]) ByteSize() int {

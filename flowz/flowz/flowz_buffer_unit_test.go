@@ -28,7 +28,12 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		// Verify readiness aware
 		readyAware, ok := reader.(ReadinessAware)
 		require.True(t, ok)
-		require.Equal(t, 0, readyAware.IsReadyNewSplits())
+		readySplits, err := readyAware.IsReadyNewSplits()
+		require.NoError(t, err)
+		require.Equal(t, 0, readySplits)
+		readyRead, err := readyAware.IsReadyToRead()
+		require.NoError(t, err)
+		require.Equal(t, 0, readyRead)
 		require.False(t, readyAware.IsFull())
 
 		// Send two splits
@@ -38,16 +43,35 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 		sent, err := writer.SendSplits(ctx, []Split[int]{split1, split2})
 		require.NoError(t, err)
 		require.Equal(t, 2, sent)
-		require.Equal(t, 2, readyAware.IsReadyNewSplits())
+
+		readySplits, err = readyAware.IsReadyNewSplits()
+		require.NoError(t, err)
+		require.Equal(t, 2, readySplits)
+		readyRead, err = readyAware.IsReadyToRead()
+		require.NoError(t, err)
+		require.Equal(t, 2, readyRead)
 
 		// Close writer
 		require.NoError(t, writer.Close())
+
+		// Splits are still in buffer, so readiness returns count without EOF
+		readySplits, err = readyAware.IsReadyNewSplits()
+		require.NoError(t, err)
+		require.Equal(t, 2, readySplits)
 
 		// Consumer reads splits
 		splitDst := make([]Split[int], 2)
 		n, err := reader.ReadSplits(ctx, splitDst)
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
+
+		// Once drained, readiness returns (0, io.EOF)
+		readySplits, err = readyAware.IsReadyNewSplits()
+		require.Equal(t, 0, readySplits)
+		require.ErrorIs(t, err, io.EOF)
+		readyRead, err = readyAware.IsReadyToRead()
+		require.Equal(t, 0, readyRead)
+		require.ErrorIs(t, err, io.EOF)
 
 		// Drained, next read returns io.EOF
 		n, err = reader.ReadSplits(ctx, splitDst)
@@ -165,6 +189,125 @@ func TestUnitPipeWriterSetWork(t *testing.T) {
 			name:      "Announce 50 MB total and 25 MB done",
 			totalWork: 50 * 1024 * 1024,
 			workDone:  25 * 1024 * 1024,
+		})
+	})
+}
+
+func TestUnitPipeBufferReadinessLifecycle(t *testing.T) {
+	type testScenario struct {
+		name          string
+		initialSplits int
+		closeEarly    bool
+		drainAfter    bool
+		wantReadyPre  int
+		wantErrPre    error
+		wantReadyPost int
+		wantErrPost   error
+	}
+
+	check := func(t *testing.T, s testScenario) {
+		t.Helper()
+		ctx := context.Background()
+		pw := NewPipe[int](BufferOptions{})
+		p := pw.GetPipe()
+
+		readyAware, ok := p.(ReadinessAware)
+		require.True(t, ok)
+
+		if s.initialSplits > 0 {
+			splits := make([]Split[int], s.initialSplits)
+			for i := 0; i < s.initialSplits; i++ {
+				splits[i] = NewSliceSplit([]int{i}, true)
+			}
+			_, err := pw.SendSplits(ctx, splits)
+			require.NoError(t, err)
+		}
+
+		if s.closeEarly {
+			require.NoError(t, pw.Close())
+		}
+
+		ready, err := readyAware.IsReadyNewSplits()
+		if s.wantErrPre != nil {
+			require.ErrorIs(t, err, s.wantErrPre)
+		} else {
+			require.NoError(t, err)
+		}
+		require.Equal(t, s.wantReadyPre, ready)
+
+		readyRead, err := readyAware.IsReadyToRead()
+		if s.wantErrPre != nil {
+			require.ErrorIs(t, err, s.wantErrPre)
+		} else {
+			require.NoError(t, err)
+		}
+		require.Equal(t, s.wantReadyPre, readyRead)
+
+		if s.drainAfter {
+			if !s.closeEarly {
+				require.NoError(t, pw.Close())
+			}
+			dst := make([]Split[int], s.initialSplits)
+			if s.initialSplits > 0 {
+				n, rErr := p.ReadSplits(ctx, dst)
+				require.NoError(t, rErr)
+				require.Equal(t, s.initialSplits, n)
+			}
+
+			readyAfter, rErr := readyAware.IsReadyNewSplits()
+			if s.wantErrPost != nil {
+				require.ErrorIs(t, rErr, s.wantErrPost)
+			} else {
+				require.NoError(t, rErr)
+			}
+			require.Equal(t, s.wantReadyPost, readyAfter)
+
+			readyReadAfter, rErr := readyAware.IsReadyToRead()
+			if s.wantErrPost != nil {
+				require.ErrorIs(t, rErr, s.wantErrPost)
+			} else {
+				require.NoError(t, rErr)
+			}
+			require.Equal(t, s.wantReadyPost, readyReadAfter)
+		}
+	}
+
+	t.Run("empty_open_pipe_returns_zero_and_nil", func(t *testing.T) {
+		check(t, testScenario{
+			name:         "empty open pipe",
+			wantReadyPre: 0,
+			wantErrPre:   nil,
+		})
+	})
+
+	t.Run("empty_closed_pipe_immediately_returns_eof", func(t *testing.T) {
+		check(t, testScenario{
+			name:         "empty closed pipe",
+			closeEarly:   true,
+			wantReadyPre: 0,
+			wantErrPre:   io.EOF,
+		})
+	})
+
+	t.Run("populated_open_pipe_returns_count", func(t *testing.T) {
+		check(t, testScenario{
+			name:          "populated open pipe",
+			initialSplits: 3,
+			wantReadyPre:  3,
+			wantErrPre:    nil,
+		})
+	})
+
+	t.Run("populated_closed_pipe_returns_count_until_drained_then_eof", func(t *testing.T) {
+		check(t, testScenario{
+			name:          "populated closed pipe drained",
+			initialSplits: 2,
+			closeEarly:    true,
+			drainAfter:    true,
+			wantReadyPre:  2,
+			wantErrPre:    nil,
+			wantReadyPost: 0,
+			wantErrPost:   io.EOF,
 		})
 	})
 }
