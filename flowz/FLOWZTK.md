@@ -11,6 +11,8 @@ These core engines form the structural foundation of the pipeline algebra:
 | Engine Package | Abstraction | Topological Role | Concurrency & Execution Model |
 | :--- | :--- | :--- | :--- |
 | **`adapter/genflowz`** | `flowz.Pipe[O]` | **0-to-1 Origin:** Creates pull pipes from scratch (closures, iterators, I/O streams) | Synchronous pull on caller stack (0 background goroutines, 0 channel buffers) |
+| **`adapter/chanflowz`** | `flowz.Pipe[O]` | **0-to-1 Origin:** Wraps Go receive channels (`<-chan T`) with `ReadinessAware` support | Synchronous pull on caller stack with channel backpressure |
+| **`adapter/sliceflowz`** | `flowz.Pipe[O]` | **0-to-1 Origin:** Streams in-memory slices in vectorized splits | Synchronous pull on caller stack with zero background routines |
 | **`flowztk/flowztktransform`** | `flowz.Pipe[O]` | **1-to-1 Unary Decorator:** Decorates an upstream pipe with lazy split & element hooks | Synchronous pull with vectorized zero-allocation lookahead buffering |
 | **`flowztk/flowztktransformn`** | `flowz.Pipe[O]` | **N-to-1 Multi-Input:** Coordinated multi-stream lockstep (`ReadinessAll`) and fan-in (`ReadinessAny`) | Barrier and arbitrated co-readiness pull engine |
 | **`flowz/task` (`task.Base`)** | `task.Task` | **Active Scheduled Task:** Background worker routines orchestrated by `scheduler.Scheduler` | Multi-goroutine worker pool with backpressure via `dynchan.DynChan` |
@@ -47,6 +49,7 @@ These stages are pull-based and execute directly on the consumer's call stack wi
 | **`flowztkreducechunk`** | `New` | Custom `reducechunkPipe` | Slices input splits into `MaxMemory` in-memory sorted and locally pre-reduced chunk splits |
 | **`flowztkkeyreducechunk`** | `New` | **`flowztkreducechunk.New`** | Bounded-memory sorted and pre-reduced chunking for `KV[K, V]` pairs |
 | **`flowztkkway`** | `KWay`, `KWayN` | Custom `kwayPipe` + `kwaySplit` | Merges all splits of a pipe (`KWay`) or multiple pipes (`KWayN`) into 1 globally sorted split via min-heap |
+| **`flowztksqlite`** | `Query`, `Table` | **`genflowz.New`** | Pull-based streaming query generator executing SQL queries against an SQLite database into `Pipe[map[string]any]` |
 
 ---
 
@@ -56,18 +59,20 @@ These stages manage active background worker routines registered with and schedu
 
 | Package | Key Functions | Underlying Primitives | Description |
 | :--- | :--- | :---: | :--- |
-| **`flowztkcollect`** | `New` (`Collector`), `First` | `task.Base` | Drains upstream pipe into an in-memory slice or extracts the first element |
+| **`flowztkcollect`** | `New` (`Collector`), `Collect`, `First` | `task.Base` | Drains upstream pipe into an in-memory slice or extracts the first element |
 | **`flowztktmp`** | `New`, `Stage` | `task.Base` + `Factory` | Drains pipe into temporary memory/disk storage and returns a replayable split-preserving Factory |
 | **`flowztktmptable`** | `New` | `task.Base` + `Factory` | Drains pipe into temporary Hive-partitioned table files on disk and returns a replayable Factory with `Elements()` and `Chunks()` |
 | **`flowztksort`** | `New` | Composite (`sortchunk` + `tmp` + `kway`) | End-to-end bounded-memory external sort spilling to disk and K-way merging into 1 sorted pipe |
 | **`flowztkreduce`** | `New` | Composite (`reducechunk` + `tmp` + `kway`) | End-to-end bounded-memory external reduction spilling to disk and K-way merging with Phase 2 streaming reduction |
 | **`flowztkkeyreduce`** | `New` | **`flowztkreduce.New`** | Bounded-memory external key-value reduction spilling to disk for `KV[K, V]` pairs |
 | **`flowztkkeygroupmem`** | `Group`, `Reduce` | `task.Base` + `PipeWriter` | In-memory key-partitioned grouping and stateful reductions |
-| **`flowztkresplit`** | `Resplit`, `ResplitHash`, `ResplitBalance`, `ResplitRandom` | `task.Base` + `PipeWriter` | Re-partitions stream elements into $N$ output splits via hash, round-robin, or custom routing |
+| **`flowztkresplit`** | `Resplit`, `ResplitHash`, `ResplitBalance`, `ResplitRandom`, `New` | `task.Base` + `PipeWriter` | Re-partitions stream elements into $N$ output splits via hash, round-robin, or custom routing |
 | **`flowztktopn`** | `TopN`, `New` | `task.Base` + `PipeWriter` | Global top-N selection accumulating and sorting elements |
 | **`flowztkchan`** | `ToChan` | `task.Base` | Drains pipe elements into native Go receive channels (`chan<- T`) |
 | **`flowztkcluster`** | `NewTask` | `task.Base` + Frame IO | Distributes work splits over network frames to remote cluster workers |
 | **`flowztkcloudrun`** | `NewTask` | `task.Base` + HTTP/2 | Dispatches work splits over HTTP to Google Cloud Run instances |
+| **`flowztkmsgz`** | `PullLimited`, `Ack` | `task.Base` + `PipeWriter` | Message queue stages: `PullLimited` polls up to $N$ messages from `msgz.Puller`; `Ack` batches and commits message acknowledgments |
+| **`flowztksqlite`** | `NewCreate` (`Create`), `Dump` | `task.Base` + `database/sql` | Bulk SQLite database generator streaming multiple table pipes with tuning pragmas, and `Dump` table exporter to JSON lines via `fszjson.Upload` |
 
 ---
 
