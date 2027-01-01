@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/infinity6-ai/gox/flowz/element"
+	"github.com/infinity6-ai/gox/flowz/core/element"
 )
 
 // MemoryFetcher provides an in-memory lookahead buffer supporting two-phase peek/discard and read operations.

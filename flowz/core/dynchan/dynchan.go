@@ -7,7 +7,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/infinity6-ai/gox/flowz/element"
+	"github.com/infinity6-ai/gox/flowz/core/element"
 )
 
 // ErrClosed is returned by operations on a closed DynChan when no data remains.

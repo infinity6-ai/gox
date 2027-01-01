@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
-	"github.com/infinity6-ai/gox/flowz/element"
+	"github.com/infinity6-ai/gox/flowz/core/element"
 )
 
 // sliceSplit implements Split[T] backed by an in-memory slice.

@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -64,48 +63,6 @@ func TestUnitPipeBufferAndReadiness(t *testing.T) {
 	t.Run("send_splits_read_splits_and_telemetry", func(t *testing.T) {
 		check(t, testScenario{
 			name: "PipeBuffer vectorized lifecycle",
-		})
-	})
-}
-
-func TestUnitProduce(t *testing.T) {
-	type testScenario struct {
-		name string
-	}
-
-	check := func(t *testing.T, s testScenario) {
-		t.Helper()
-		ctx := context.Background()
-
-		p := Produce(BufferOptions{MaxBytes: 64 * 1024}, func(ctx context.Context, w PipeWriter[int]) error {
-			split := NewSliceSplit([]int{100, 200, 300}, true)
-			_, err := w.SendSplits(ctx, []Split[int]{split})
-			return err
-		})
-
-		dst := make([]Split[int], 1)
-		// Poll with timeout for produce completion
-		var split Split[int]
-		for i := 0; i < 20; i++ {
-			n, _ := p.ReadSplits(ctx, dst)
-			if n > 0 {
-				split = dst[0]
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		require.NotNil(t, split)
-
-		buf := make([]int, 3)
-		n, err := split.Read(ctx, buf, len(buf))
-		require.NoError(t, err)
-		require.Equal(t, 3, n)
-		require.Equal(t, []int{100, 200, 300}, buf)
-	}
-
-	t.Run("produce_spawns_scoped_background_producer", func(t *testing.T) {
-		check(t, testScenario{
-			name: "flowz.Produce scoped execution",
 		})
 	})
 }

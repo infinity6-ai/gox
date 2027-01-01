@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
-	"github.com/infinity6-ai/gox/flowz/metric"
+	"github.com/infinity6-ai/gox/flowz/core/metric"
 )
 
 // BufferOptions configures dynamic memory buffer constraints and backpressure thresholds for an asynchronous Pipe.

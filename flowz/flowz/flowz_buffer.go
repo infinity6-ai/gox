@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 
 	"github.com/infinity6-ai/gox/commonz/constraintz/optionalz"
-	"github.com/infinity6-ai/gox/flowz/dynchan"
-	"github.com/infinity6-ai/gox/flowz/metric"
+	"github.com/infinity6-ai/gox/flowz/core/dynchan"
+	"github.com/infinity6-ai/gox/flowz/core/metric"
 )
 
 // pipeBuffer implements both Pipe[T], PipeWriter[T], and ReadinessAware.
@@ -163,19 +163,4 @@ func (p *pipeBuffer[T]) IsReadyToRead() int {
 		return 1
 	}
 	return p.ch.Len()
-}
-
-// ProduceWithContext creates a read-only Pipe driven by a scoped producer callback with context.
-func ProduceWithContext[T any](ctx context.Context, opts BufferOptions, fn func(ctx context.Context, w PipeWriter[T]) error) Pipe[T] {
-	writer := NewPipe[T](opts)
-	go func() {
-		defer writer.Close()
-		_ = fn(ctx, writer)
-	}()
-	return writer.GetPipe()
-}
-
-// Produce creates a read-only Pipe driven by a scoped producer callback.
-func Produce[T any](opts BufferOptions, fn func(ctx context.Context, w PipeWriter[T]) error) Pipe[T] {
-	return ProduceWithContext(context.Background(), opts, fn)
 }
